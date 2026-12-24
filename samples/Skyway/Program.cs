@@ -10,6 +10,7 @@ internal static class Program
     private static int Main(string[] args) => new GameCli<SkyGame, Drive>
     {
         SceneType = typeof(Course),
+        RegisterComponents = SkyGame.RegisterComponents,
         DefaultScene = Path.Combine(AppContext.BaseDirectory, "data", "level.json"),
         Load = path => new SkyGame(GameJson.Read<Course>(path)),
         Inspect = (game, id) => game.Snapshot(id),

@@ -1,9 +1,11 @@
 using System.Numerics;
+using System.Text.Json.Serialization;
 
 namespace Engine.ThreeD;
 
 public readonly record struct Box3D
 {
+    [JsonConstructor]
     public Box3D(Vector3 center, Vector3 size)
     {
         if (!float.IsFinite(center.LengthSquared())) throw new ArgumentOutOfRangeException(nameof(center));

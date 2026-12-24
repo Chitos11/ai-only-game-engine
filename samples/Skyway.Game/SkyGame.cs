@@ -28,8 +28,17 @@ public readonly record struct Drive
 
 public sealed class PowerCore(Vector3 position)
 {
+    [JsonConstructor]
+    public PowerCore(Vector3 position, bool taken) : this(position) => Taken = taken;
+
     public Vector3 Position { get; } = position;
     public bool Taken { get; internal set; }
+}
+
+public sealed class SkyProgress
+{
+    public int Collected { get; set; }
+    public Flight Status { get; set; }
 }
 
 public sealed class SkyGame : SystemSimulation<Drive>
@@ -37,12 +46,13 @@ public sealed class SkyGame : SystemSimulation<Drive>
     public static readonly Box3D Deck = new(new(0, -.5f, -14), new(10, 1, 36));
     public static readonly Vector3 Gate = new(0, .5f, -29);
 
-    private readonly Box3D[] _solids;
+    private Box3D[] _solids;
+    private SkyProgress Progress => World.GetResource<SkyProgress>();
     public Course Course { get; }
-    public BoxBody3D Player { get; } = new(new(0, .5f, 0), new(.8f, 1, .8f));
-    public int Collected { get; private set; }
+    public BoxBody3D Player { get; private set; } = new(new(0, .5f, 0), new(.8f, 1, .8f));
+    public int Collected => Progress.Collected;
     public int Total => World.Read<PowerCore>().Length;
-    public Flight Status { get; private set; }
+    public Flight Status => Progress.Status;
     public override bool Finished => Status != Flight.Running;
 
     public Camera3D Camera
@@ -54,12 +64,23 @@ public sealed class SkyGame : SystemSimulation<Drive>
         }
     }
 
+    public static void RegisterComponents(ComponentRegistry registry)
+    {
+        registry.Register<BoxBody3D>("engine.boxbody3d");
+        registry.Register<Box3D>("engine.box3d");
+        registry.Register<Vector3>("engine.vector3");
+        registry.Register<PowerCore>("skyway.powercore");
+        registry.RegisterResource<SkyProgress>("skyway.progress");
+    }
+
     public SkyGame(Course course) : base(60)
     {
         if (course.Cores.Length is < 1 or > 32 || course.Cores.Distinct().Count() != course.Cores.Length)
             throw new InvalidDataException("Provide 1 to 32 distinct cores.");
         if (course.Walls.Length > 32) throw new InvalidDataException("Too many walls.");
         Course = course;
+        RegisterComponents(Components);
+        World.AddResource(new SkyProgress());
         World.Spawn("pilot").Add(Player);
         World.Spawn("gate").Add(Gate);
         int index = 0;
@@ -72,7 +93,7 @@ public sealed class SkyGame : SystemSimulation<Drive>
             if (World.Components<Box3D>().Any(box.Overlaps)) throw new InvalidDataException("Walls overlap.");
             World.Spawn($"wall-{++index}").Add(box);
         }
-        _solids = [Deck, .. World.Components<Box3D>()];
+        _solids = BuildSolids();
         index = 0;
         foreach (var core in course.Cores)
         {
@@ -86,6 +107,15 @@ public sealed class SkyGame : SystemSimulation<Drive>
         AddSystem(_ => CheckTriggers());
     }
 
+    private Box3D[] BuildSolids() => [Deck, .. World.Components<Box3D>()];
+
+    protected override void OnRestored()
+    {
+        _ = Progress;
+        Player = World.Find("pilot").Get<BoxBody3D>();
+        _solids = BuildSolids();
+    }
+
     private void Move(Drive input)
     {
         var direction = new Vector3(input.X, 0, input.Z);
@@ -96,14 +126,15 @@ public sealed class SkyGame : SystemSimulation<Drive>
 
     private void CheckTriggers()
     {
+        var progress = Progress;
         foreach (var core in World.Read<PowerCore>())
         {
             if (core.Taken || !Player.Bounds.TouchesSphere(core.Position, .5f)) continue;
             core.Taken = true;
-            Collected++;
+            progress.Collected++;
         }
-        if (Player.Center.Y < -2.5f) Status = Flight.Fell;
-        else if (Collected == Total && Player.Bounds.TouchesSphere(Gate, .6f)) Status = Flight.Won;
+        if (Player.Center.Y < -2.5f) progress.Status = Flight.Fell;
+        else if (progress.Collected == Total && Player.Bounds.TouchesSphere(Gate, .6f)) progress.Status = Flight.Won;
     }
 
     public object Snapshot(string? id)

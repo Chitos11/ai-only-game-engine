@@ -1,6 +1,9 @@
 using System.Buffers;
+using System.Collections;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 
 namespace Engine.Core;
@@ -12,6 +15,30 @@ public sealed partial class ComponentRegistry
         SnapshotEntity[] Entities, IReadOnlyDictionary<string, JsonElement> Resources);
 
     private static readonly JsonSerializerOptions SnapshotJson = GameJson.CopyOptions();
+
+    private sealed record SnapshotChecks(string? RestoreError, string? SaveError, bool CheckRuntimeTypes);
+
+    private static SnapshotChecks GetSnapshotChecks(Type type, string name)
+    {
+        var declared = new HashSet<Type>();
+        string? restoreError = SnapshotContractError(type, name, declared);
+        // Keep format 1 readable. Newly detected omissions block only SaveSnapshot and StateHash.
+        string? saveError = restoreError;
+        if (saveError == null)
+        {
+            foreach (var memberType in declared)
+            {
+                if (memberType.IsInterface || memberType.IsAbstract)
+                    saveError = $"{name} needs a concrete type, found '{memberType}'.";
+                else if (Json.GetTypeInfo(memberType) is { Kind: JsonTypeInfoKind.Object } info &&
+                    UnsavedField(info) is { } field)
+                    saveError = $"{name} does not serialize field '{field.DeclaringType!.Name}.{field.Name}'.";
+                if (saveError != null) break;
+            }
+        }
+        // Even sealed arrays can be covariant. Fully sealed value graphs need no extra walk.
+        return new(restoreError, saveError, declared.Any(t => !t.IsSealed || t.IsArray));
+    }
 
     // Use the serializer's selected constructor, including its actual member bindings for structs.
     // Inspection can still expose these types. Only snapshots require the reverse mapping.
@@ -42,22 +69,91 @@ public sealed partial class ComponentRegistry
         return null;
     }
 
+    // JSON metadata uses the property, not its compiler-generated storage. Match the CLR
+    // declaration so that renamed properties and hidden members in base classes stay distinct.
+    private static FieldInfo? UnsavedField(JsonTypeInfo info)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public |
+            BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        static bool Ignored(MemberInfo member) =>
+            member.GetCustomAttribute<JsonIgnoreAttribute>()?.Condition == JsonIgnoreCondition.Always;
+
+        for (var type = info.Type; type != null; type = type.BaseType)
+        {
+            foreach (var field in type.GetFields(flags))
+            {
+                if (Ignored(field)) continue;
+                MemberInfo member = field;
+                if (field.IsDefined(typeof(CompilerGeneratedAttribute)) &&
+                    field.Name.EndsWith(">k__BackingField", StringComparison.Ordinal) &&
+                    type.GetProperty(field.Name[1..field.Name.IndexOf('>')], flags) is { } property)
+                {
+                    if (Ignored(property)) continue;
+                    member = property;
+                }
+                if (!info.Properties.Any(p => p.Get != null && p.AttributeProvider is MemberInfo source &&
+                    source.HasSameMetadataDefinitionAs(member))) return field;
+            }
+        }
+        return null;
+    }
+
+    private static void CheckRuntimeType(Type declared, object? value, string path, int depth = 0)
+    {
+        if (value == null) return;
+        declared = Nullable.GetUnderlyingType(declared) ?? declared;
+        if (value.GetType() != declared)
+            throw new InvalidDataException($"{path} declares '{declared}' but contains '{value.GetType()}'.");
+        // Bound the preflight just like the JSON writer, including self-referential graphs.
+        if (depth >= 64) throw new InvalidDataException($"{path} exceeds the snapshot depth limit.");
+        var info = Json.GetTypeInfo(declared);
+        if (info.ElementType is { } element)
+        {
+            IEnumerable items = value is IDictionary dictionary ? dictionary.Values : (IEnumerable)value;
+            // Generic-only dictionaries enumerate KeyValuePair<TKey, TValue>.
+            var valueProperty = info.KeyType is { } key && value is not IDictionary
+                ? typeof(KeyValuePair<,>).MakeGenericType(key, element).GetProperty("Value") : null;
+            int index = 0;
+            foreach (var item in items)
+                CheckRuntimeType(element, valueProperty == null ? item : valueProperty.GetValue(item),
+                    $"{path}[{index++}]", depth + 1);
+        }
+        else
+        {
+            foreach (var member in info.Properties)
+                if (member.Get != null)
+                    CheckRuntimeType(member.PropertyType, member.Get(value), $"{path}.{member.Name}", depth + 1);
+        }
+    }
+
     internal byte[] Save(World world, long tick)
     {
         var types = new Dictionary<string, int>(StringComparer.Ordinal);
         var errors = new List<string>();
-        void Check(Dictionary<Type, Entry> entries, Type type, string owner)
+        void Check(Dictionary<Type, Entry> entries, Type type, object value, string owner)
         {
             if (!entries.TryGetValue(type, out var entry))
+            {
                 errors.Add($"Unregistered {owner} '{type.Name}'.");
-            else if (types.TryAdd(entry.Name, entry.Version) && entry.SnapshotError != null)
-                errors.Add($"{owner}: {entry.SnapshotError}");
+                return;
+            }
+            if (entry.Checks.CheckRuntimeTypes)
+            {
+                try { CheckRuntimeType(type, value, "value"); }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    errors.Add($"{owner} '{entry.Name}': {ex.Message}");
+                    return;
+                }
+            }
+            if (types.TryAdd(entry.Name, entry.Version) && entry.Checks.SaveError != null)
+                errors.Add($"{owner}: {entry.Checks.SaveError}");
         }
         foreach (var entity in world.Entities)
-            foreach (var (type, _) in world.Attached(entity))
-                Check(_components, type, $"entity '{entity.Id}' component");
-        foreach (var type in world.Resources.Keys)
-            Check(_resources, type, "resource");
+            foreach (var (type, value) in world.Attached(entity))
+                Check(_components, type, value, $"entity '{entity.Id}' component");
+        foreach (var (type, value) in world.Resources)
+            Check(_resources, type, value, "resource");
         if (errors.Count != 0) throw new InvalidDataException(string.Join(" ", errors));
 
         var state = Inspect(world);
@@ -122,7 +218,7 @@ public sealed partial class ComponentRegistry
                 throw new InvalidDataException($"Unknown {(entity == null ? "resource" : "component")} '{name}'.");
             if (!snapshot.Types.TryGetValue(name, out int version) || version != entry.Version)
                 throw new InvalidDataException($"Missing or incompatible version for '{name}'.");
-            if (entry.SnapshotError != null) throw new InvalidDataException(entry.SnapshotError);
+            if (entry.Checks.RestoreError != null) throw new InvalidDataException(entry.Checks.RestoreError);
             used.Add(name);
             var value = data.Deserialize(entry.Type, Json);
             // Missing optional members and silently ignored input must not change the recovered state.

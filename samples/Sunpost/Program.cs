@@ -11,6 +11,7 @@ internal static class Program
     private static int Main(string[] args) => new GameCli<CourierGame, Input>
     {
         SceneType = typeof(Route),
+        RegisterComponents = CourierGame.RegisterComponents,
         DefaultScene = Path.Combine(AppContext.BaseDirectory, "data", "level.json"),
         Load = path => new CourierGame(GameJson.Read<Route>(path)),
         Inspect = (game, id) => game.Snapshot(id),

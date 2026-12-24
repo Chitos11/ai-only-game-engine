@@ -145,6 +145,9 @@ future spawns keep their sequence after removals. Object keys use ordinal
 order. Array order is significant. `StateHash()` computes lowercase SHA-256
 over these exact bytes on demand. `Step` does no hashing.
 
+Iteration order for `Dictionary` and `HashSet` can change after restoration.
+Keep game rules independent of that order. Use a list when order matters.
+
 Restore constructs a separate world, checks the format, names, versions,
 orders, IDs and serialized values, then swaps the world and tick. Invalid
 input leaves the previous state intact. Discard old world, entity and component
@@ -161,11 +164,27 @@ or null. Use finite numbers and store entity IDs in place of `Entity` or
 to the same object receive independent copies after restoration. Keep
 constructors and accessors free of side effects.
 
+`SaveSnapshot()` and `StateHash()` reject hidden instance fields, including
+private fields in base classes and nested values. A computed getter over a
+private field does not save that field. A serialized auto-property covers its
+backing field. Mark a disposable cache with `[JsonIgnore]` on the field or
+auto-property and recompute it after restore. Use the exact declared type
+for components, resources, members, list elements and dictionary values.
+Interfaces, abstract types and polymorphic values cannot be saved. You can
+still use `inspect` to see the registered JSON fields.
+
+SUNPOST keeps jump timing and delivery state in `sunpost.progress`. It rebinds
+the courier and follows its restored position. Its existing `Save` and `Resume`
+methods still use the input history. SKYWAY stores `skyway.progress`, rebinds
+the pilot and rebuilds collision boxes from the restored walls.
+
 ```powershell
 dotnet run --project samples/Relay -- snapshot --replay samples/Relay/data/hit.json --ticks 55
 dotnet run --project samples/Relay -- snapshot --scene samples/Relay/data/level.json --replay samples/Relay/data/hit.json --ticks 55 --out artifacts/relay-55.json
+dotnet run --project samples/Sunpost -- inspect --replay samples/Sunpost/data/win.json --ticks 100
+dotnet run --project samples/Skyway -- snapshot --replay samples/Skyway/data/win.json --ticks 100
 ```
 
-Both commands print `tick` and `hash`. The optional `--out` creates a new
+The `snapshot` command prints `tick` and `hash`. The optional `--out` creates a new
 `.json` file and refuses to overwrite one. Resume through the C# API with
 `game.RestoreSnapshot(File.ReadAllBytes(path))`.

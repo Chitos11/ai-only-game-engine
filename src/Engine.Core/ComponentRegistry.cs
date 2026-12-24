@@ -29,7 +29,7 @@ public sealed record ComponentInspection(IReadOnlyList<InspectedEntity> Entities
 public sealed partial class ComponentRegistry
 {
     private sealed record Entry(Type Type, string Name, int Version, JsonNode Schema, bool Resource,
-        Action<World, Entity?, object> Install, string? SnapshotError);
+        Action<World, Entity?, object> Install, SnapshotChecks Checks);
 
     private readonly Dictionary<Type, Entry> _components = [];
     private readonly Dictionary<Type, Entry> _resources = [];
@@ -59,7 +59,7 @@ public sealed partial class ComponentRegistry
         try
         {
             var schema = Json.GetJsonSchemaAsNode(type, SchemaOptions);
-            entry = new(type, name, version, schema, resource, install, SnapshotContractError(type, name, []));
+            entry = new(type, name, version, schema, resource, install, GetSnapshotChecks(type, name));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

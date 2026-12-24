@@ -24,26 +24,47 @@ public readonly record struct Control
 
 public sealed class Letter(Vector2 position)
 {
+    [JsonConstructor]
+    public Letter(Vector2 position, bool taken) : this(position) => Taken = taken;
+
     public Vector2 Position { get; } = position;
     public bool Taken { get; internal set; }
 }
 
+public sealed class CourierProgress
+{
+    public int Facing { get; set; } = 1;
+    public bool Grounded { get; set; }
+    public int Taken { get; set; }
+    public Delivery Status { get; set; }
+    public int Grace { get; set; }
+    public int Buffer { get; set; }
+    public bool Held { get; set; }
+}
+
 public sealed class CourierGame : SystemSimulation<Control>
 {
+    private CourierProgress Progress => World.GetResource<CourierProgress>();
     public Route Route { get; }
     public TileMap2D Map { get; }
     public Camera2D Camera { get; } = new(new(320, 192));
-    public BoxBody2D Player { get; }
+    public BoxBody2D Player { get; private set; }
     public Vector2 Destination { get; }
-    public int Facing { get; private set; } = 1;
-    public bool Grounded { get; private set; }
-    public int Taken { get; private set; }
+    public int Facing => Progress.Facing;
+    public bool Grounded => Progress.Grounded;
+    public int Taken => Progress.Taken;
     public int Total => World.Read<Letter>().Length;
-    public Delivery Status { get; private set; }
+    public Delivery Status => Progress.Status;
     public override bool Finished => Status != Delivery.Running;
     public long TicksLeft => Route.TimeLimit * TickRate - Tick;
-    private int _grace, _buffer;
-    private bool _held;
+
+    public static void RegisterComponents(ComponentRegistry registry)
+    {
+        registry.Register<BoxBody2D>("engine.boxbody2d");
+        registry.Register<Vector2>("engine.vector2");
+        registry.Register<Letter>("sunpost.letter");
+        registry.RegisterResource<CourierProgress>("sunpost.progress");
+    }
 
     public CourierGame(Route route) : base(60)
     {
@@ -63,27 +84,39 @@ public sealed class CourierGame : SystemSimulation<Control>
         int i = 0;
         foreach (var position in Map.Find('*')) World.Spawn($"letter-{++i}").Add(new Letter(position));
         if (Total == 0) throw new InvalidDataException("Place at least one letter * on the map.");
-        Grounded = Map.Solids.ToArray().Any(tile => tile.Contains(Player.Center + new Vector2(0, 7)));
+        RegisterComponents(Components);
+        World.AddResource(new CourierProgress
+        {
+            Grounded = Map.Solids.ToArray().Any(tile => tile.Contains(Player.Center + new Vector2(0, 7)))
+        });
         Track();
         AddSystem(Move);
         AddSystem(_ => Track());
         AddSystem(_ => Deliver());
     }
 
+    protected override void OnRestored()
+    {
+        _ = Progress;
+        Player = World.Find("courier").Get<BoxBody2D>();
+        Track();
+    }
+
     private void Move(Control input)
     {
-        if (input.X != 0) Facing = input.X;
-        _grace = Grounded ? 5 : Math.Max(0, _grace - 1);
-        _buffer = input.Jump && !_held ? 6 : Math.Max(0, _buffer - 1);
-        _held = input.Jump;
+        var progress = Progress;
+        if (input.X != 0) progress.Facing = input.X;
+        progress.Grace = progress.Grounded ? 5 : Math.Max(0, progress.Grace - 1);
+        progress.Buffer = input.Jump && !progress.Held ? 6 : Math.Max(0, progress.Buffer - 1);
+        progress.Held = input.Jump;
         float vertical = Player.Velocity.Y;
-        if (_buffer > 0 && _grace > 0)
+        if (progress.Buffer > 0 && progress.Grace > 0)
         {
             vertical = -240;
-            _buffer = _grace = 0;
+            progress.Buffer = progress.Grace = 0;
         }
         Player.Velocity = new(input.X * 120, Math.Min(360, vertical + 720 * DeltaSeconds));
-        Grounded = Player.Move(Map.Solids, DeltaSeconds).HasFlag(Contact2D.Down);
+        progress.Grounded = Player.Move(Map.Solids, DeltaSeconds).HasFlag(Contact2D.Down);
         Player.Center = new(Math.Clamp(Player.Center.X, 5, Map.Size.X - 5), Player.Center.Y);
     }
 
@@ -91,16 +124,17 @@ public sealed class CourierGame : SystemSimulation<Control>
 
     private void Deliver()
     {
+        var progress = Progress;
         foreach (var letter in World.Read<Letter>())
         {
             if (letter.Taken || Vector2.DistanceSquared(Player.Center, letter.Position) > 14 * 14) continue;
             letter.Taken = true;
-            Taken++;
+            progress.Taken++;
         }
-        if (Player.Center.Y > Map.Size.Y + 8) Status = Delivery.Fell;
-        else if (Taken == Total && Vector2.DistanceSquared(Player.Center, Destination) <= 14 * 14)
-            Status = Delivery.Delivered;
-        else if (TicksLeft == 1) Status = Delivery.Late;
+        if (Player.Center.Y > Map.Size.Y + 8) progress.Status = Delivery.Fell;
+        else if (progress.Taken == Total && Vector2.DistanceSquared(Player.Center, Destination) <= 14 * 14)
+            progress.Status = Delivery.Delivered;
+        else if (TicksLeft == 1) progress.Status = Delivery.Late;
     }
 
     public Journey Save(Recording<Control> tape)
