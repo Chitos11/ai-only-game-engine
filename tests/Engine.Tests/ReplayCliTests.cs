@@ -220,6 +220,40 @@ public sealed class ReplayCliTests : IDisposable
     }
 
     [Fact]
+    public void SeedDiagnosticsGiveBothValuesLocallyButOnlyAPlaceholderInDrafts()
+    {
+        var cli = new GameCli<Trial, int>
+        {
+            DefaultScene = Scene,
+            Load = _ => new Trial(null),
+            LoadWithSeed = (_, seed) => new Trial(seed),
+            Inspect = (game, _) => new { game.Tick }
+        };
+        Record(739245);
+        var result = Invoke(cli, 2, "report", "--out", Draft, "--replay", Tape, "--seed", "927381");
+        string draft = File.ReadAllText(Draft);
+        Assert.Contains("--seed SEED", draft);
+        Assert.DoesNotContain("739245", draft);
+        Assert.DoesNotContain("927381", draft);
+        Assert.Contains("739245", result["error"]!.ToString());
+        Assert.Contains("927381", result["error"]!.ToString());
+        var mismatch = Invoke(Cli(888221), 2, "run", "--replay", Tape)["error"]!.ToString();
+        Assert.Contains("739245", mismatch);
+        Assert.Contains("888221", mismatch);
+    }
+
+    [Theory]
+    [InlineData(null, 832145)]
+    [InlineData(832145, null)]
+    public void MissingSeedIsExplicit(long? recorded, long? current)
+    {
+        Record(recorded);
+        string error = Invoke(Cli(current), 2, "run", "--replay", Tape)["error"]!.ToString();
+        Assert.Contains("832145", error);
+        Assert.Contains("absent", error);
+    }
+
+    [Fact]
     public void RecordUsesTheInitialRandomResourceAndDraftRedactsSeedChecks()
     {
         var cli = Cli(468153, (game, tape) =>
