@@ -1,0 +1,170 @@
+"""Exercise the same games in both build modes. Run from the repository root."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+
+WINDOWS = os.name == "nt"
+GAMES = {
+    "Relay": {"win": (535, "won"), "hit": (56, "hit")},
+    "Sunpost": {"win": (410, "won"), "fall": (103, "fell")},
+    "Skyway": {"win": (380, "won"), "fall": (87, "fell")},
+}
+COMMANDS = {"describe", "validate", "run", "verify", "inspect", "snapshot", "trace", "diff", "report"}
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def cli(*args, codes=(0,)):
+    run = subprocess.run(["dotnet", *args], capture_output=True, encoding="utf-8", errors="replace", timeout=90)
+    require(run.returncode in codes, f"{args} exited {run.returncode}\n{run.stdout}\n{run.stderr}")
+    data = json.loads(run.stderr if run.returncode == 2 else run.stdout)
+    require(data["ok"] == (run.returncode == 0) and not data.get("warnings"), data)
+    return data
+
+
+def build(project, *options):
+    subprocess.run(["dotnet", "build", project, "-c", "Release", "-v:q", *options], check=True)
+
+
+def binary(project, name, desktop=WINDOWS):
+    return project / "bin/Release" / ("net10.0-windows" if desktop else "net10.0") / f"{name}.dll"
+
+
+def check_portable(app, tool=False):
+    require(app.exists(), f"Missing portable build of {app.name}")
+    config = app.with_suffix(".runtimeconfig.json").read_text(encoding="utf-8")
+    deps = app.with_suffix(".deps.json").read_text(encoding="utf-8")
+    require("Microsoft.NETCore.App" in config and "WindowsDesktop" not in config, config)
+    for prefix in ("Engine.Windows", "Engine.Audio", "Engine.Direct3D11", "Vortice", "SharpGen",
+                   "NAudio", "NVorbis", "System.Windows.Forms", "System.Drawing.Common"):
+        require(prefix not in deps and (tool or not list(app.parent.rglob(prefix + "*.dll"))),
+                f"{app.name} depends on {prefix}")
+    if tool:
+        return
+    help_text = cli(app, "--help")
+    require(set(help_text["commands"]) == COMMANDS and not help_text["renderers"], help_text)
+    require(cli(app) == help_text, "Headless startup must show help")
+    for name in ("play", "capture"):
+        error = cli(app, name, codes=(2,))
+        require("Windows build" in error["error"], error)
+
+
+def verify(app, data, relay):
+    replay = data / ("hit.json" if relay else "win.json")
+    extra = ["--entity", "player"] if relay else []
+    cli(app, "verify", "--checks", data / "checks.json", "--replay", replay, *extra)
+
+
+def samples():
+    for name, recordings in GAMES.items():
+        project = Path("samples") / name
+        data = project / "data"
+        build(project)
+        build(project, f"-p:EngineHeadless={str(WINDOWS).lower()}")
+        check_portable(binary(project, name, False))
+        require(binary(project, name, True).exists(), f"Missing Windows {name}")
+        build(project, "--no-restore")
+        app = binary(project, name)
+        help_text = cli("run", "--project", project, "-c", "Release", "--no-build", "--", "--help")
+        expected = COMMANDS | {"play", "capture"} if WINDOWS else COMMANDS
+        require(set(help_text["commands"]) == expected, help_text)
+        cli(app, "describe")
+        cli(app, "validate", "--scene", data / "level.json")
+        verify(app, data, name == "Relay")
+        for key, (tick, status) in recordings.items():
+            replay = data / f"{key}.json"
+            state = cli(app, "run", "--replay", replay)
+            require(state["finished"] and (state["tick"], state["state"]["status"]) == (tick, status), state)
+            for command in ("inspect", "snapshot"):
+                result = cli(app, command, "--replay", replay)
+                require(result["tick"] == tick, result)
+        with tempfile.TemporaryDirectory() as temp:
+            report = Path(temp) / "issue.md"
+            result = cli(app, "report", "--out", report)
+            require(not result["published"] and report.is_file(), result)
+            trace = Path(temp) / "win.jsonl"
+            win = data / "win.json"
+            cli(app, "trace", "--replay", win, "--out", trace)
+            diff = cli(app, "diff", "--before", trace, "--replay", win)
+            require(diff["comparedTicks"] == recordings["win"][0] + 1, diff)
+        print(f"{name} passed both builds and the native CLI")
+
+
+PHYSICS = """
+using Engine.Physics2D;
+using System.Numerics;
+using System.Runtime.CompilerServices;
+internal static class PhysicsProbe
+{
+    [ModuleInitializer]
+    internal static void Run()
+    {
+        var world = new PhysicsWorld2D(new(0, 10));
+        var ball = world.Create("ball", Vector2.Zero, Motion.Dynamic);
+        ball.Circle(1);
+        world.Step(1f / 60);
+        if (ball.Position.Y <= 0) throw new Exception("Physics step failed");
+    }
+}
+"""
+
+
+def projects():
+    with tempfile.TemporaryDirectory() as temp:
+        sdk = Path(temp) / "sdk"
+        subprocess.run(["dotnet", "publish", "src/Engine.Tool", "-c", "Release", "-o", sdk], check=True)
+        tool = sdk / "engine.dll"
+        check_portable(tool, tool=True)
+        templates = cli(tool, "templates")["templates"]
+        require(set(templates) == {"starter", "relay", "sunpost", "skyway"}, templates)
+        manifest = {}
+        for key in [*templates, "action2d"]:
+            project = Path(temp) / ("New " + key)
+            template = "sunpost" if key == "action2d" else key
+            extra = ["--modules", "action2d"] if key == "action2d" else []
+            cli(tool, "new", "--template", template, "--name", "TestGame", "--out", project, *extra)
+            # Compare all relative names and every text byte, before adding test code or building.
+            for file in project.rglob("*"):
+                if file.is_file():
+                    path = key + "/" + file.relative_to(project).as_posix()
+                    manifest[path] = None if file.suffix == ".dll" else hashlib.sha256(file.read_bytes()).hexdigest()
+            if key == "action2d":
+                (project / "PhysicsProbe.cs").write_text(PHYSICS, encoding="utf-8")
+            build(project, "-p:EngineHeadless=true")
+            app = binary(project, "TestGame", False)
+            check_portable(app)
+            data = project / "data"
+            replay = data / "win.json"
+            cli(app, "validate")
+            state = cli(app, "run", "--replay", replay)
+            verify(app, data, template == "relay")
+            trace = Path(temp) / f"{key}.jsonl"
+            cli(app, "trace", "--replay", replay, "--out", trace)
+            result = cli(app, "diff", "--before", trace, "--replay", replay)
+            require(result["comparedTicks"] == state["tick"] + 1 and state["finished"], result)
+            build(project, "-p:EngineHeadless=false")
+            build(project, "-p:EngineHeadless=true", "--no-restore")
+            print(f"{key} passed standalone checks")
+        digest = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
+        print(f"Generated files ({len(manifest)}) and content digest {digest}")
+        if "GITHUB_OUTPUT" in os.environ:
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                print(f"projects={digest}", file=output)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("check", choices=["samples", "projects"])
+    args = parser.parse_args()
+    if args.check == "samples":
+        samples()
+    else:
+        projects()
