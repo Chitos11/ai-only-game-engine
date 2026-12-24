@@ -197,6 +197,19 @@ class Contracts(unittest.TestCase):
         self.assertFalse((out / "attempts.json").exists())
         self.assertTrue(auth.read_text() == SECRET)
 
+    def test_preflight_diagnostics(self):
+        import preflight
+        for message, stage in (("bwrap: setting up uid map: Operation not permitted", "uid map"),
+                               ("bwrap: Operation not permitted", "namespace"),
+                               ("access-checked\n", "workload"),
+                               ("", "sandbox")):
+            failure = subprocess.CompletedProcess([], 1, stdout=message + SECRET)
+            with patch("preflight.prepare"), patch("preflight.isolated", return_value=failure):
+                with self.assertRaises(preflight.PreflightError) as caught:
+                    preflight.preflight(None, None)
+            self.assertIn(stage, str(caught.exception))
+            self.assertNotIn(SECRET, str(caught.exception))
+
     def test_preflight_root(self):
         import measure
         import io
