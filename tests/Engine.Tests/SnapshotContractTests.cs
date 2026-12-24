@@ -75,6 +75,20 @@ public class SnapshotContractTests
     }
 
     [Fact]
+    public void SaveOnlyChecksDoNotBlockReadingAnExistingFormatOneDocument()
+    {
+        var game = new Probe();
+        game.Components.RegisterResource<Hidden>("test.hidden");
+        game.RestoreSnapshot("""
+            {"format":1,"tick":2,"nextOrder":0,"types":{"test.hidden":1},
+             "entities":[],"resources":{"test.hidden":{}}}
+            """u8);
+        Assert.Equal(2, game.Tick);
+        Assert.True(game.Components.Inspect(game.World).Resources.ContainsKey("test.hidden"));
+        Assert.Contains("_hp", Assert.Throws<InvalidDataException>(() => game.SaveSnapshot()).Message);
+    }
+
+    [Fact]
     public void IgnoredCachesAndRenamedAutoPropertiesRoundTrip()
     {
         var game = new Probe();
@@ -109,6 +123,8 @@ public class SnapshotContractTests
         Reject(new List<Shape> { new(), new Circle() }, nameof(Shape), actual: nameof(Circle));
         Reject(new Dictionary<string, Shape> { ["c"] = new Circle() }, nameof(Shape), actual: nameof(Circle));
         Reject(new Slot<List<Shape[]>>([[new Circle()]]), nameof(Shape), actual: nameof(Circle));
+        Reject(new Slot<Shape[]>(new Circle[0]), "Shape[]", actual: "Circle[]");
+        Reject(new Slot<HashSet<Shape>>([new Circle()]), nameof(Shape), actual: nameof(Circle));
     }
 
     [Fact]
@@ -116,6 +132,7 @@ public class SnapshotContractTests
     {
         Reject(new Slot<IShape>(new Circle()), nameof(IShape), actual: nameof(Circle));
         Reject(new Slot<Figure>(new Circle()), nameof(Figure), actual: nameof(Circle));
+        Reject<IShape>(new Circle(), nameof(IShape), resource: true, actual: nameof(Circle));
         Reject(new Slot<IShape?>(null), nameof(IShape));
     }
 
