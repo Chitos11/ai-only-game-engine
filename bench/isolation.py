@@ -3,6 +3,7 @@ from contextlib import AbstractContextManager
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import tempfile
 
@@ -14,6 +15,16 @@ DOCS = ("README.md", "AGENTS.md", "docs/hybrid.md", "docs/platforms.md",
 COMMANDS = """bash sh cat cmp cp cut date diff dirname echo env false find git grep head id
 ls mkdir mv patch printf pwd python3 readlink realpath rm sed sort stat tail tee test touch
 tr true uname uniq wc xargs bwrap basename chmod ln sleep awk tar gzip timeout which""".split()
+
+
+def select_sdk(session, root):
+    # setup-dotnet can coexist with newer SDKs on the same hosted runner.
+    # Pin both the generator's ancestor and the private root, never the checkout.
+    config = {"version": "10.0.100", "rollForward": "latestFeature", "allowPrerelease": False}
+    (root / "global.json").write_text(json.dumps({"sdk": config}))
+    version = session.call(root, "dotnet", "--version").stdout.strip().splitlines()
+    if not version or not re.fullmatch(r"10\.0\.\d+", version[-1].strip()):
+        raise RuntimeError("expected .NET 10")
 
 
 def identity(root):
@@ -35,8 +46,7 @@ class Assets(AbstractContextManager):
                 raise RuntimeError("use scratch space outside the checkout")
             session = Session(540)
             self.sdk = Path(shutil.which("dotnet") or "").resolve().parent
-            if not session.call(self.root, "dotnet", "--version").stdout.startswith("10."):
-                raise RuntimeError("expected .NET 10")
+            select_sdk(session, self.root)
             tool = build_tool(session, self.root)
             self.packages(session)
             os.environ["PILOT_ENGINE_TOOL"] = str(tool)
@@ -128,6 +138,7 @@ def isolated(assets, work, engine, command, *, stdin="", timeout=60, gateway=Non
     env = dict(HOME="/home/test", LANG="C.UTF-8", PATH="/opt/bin:/opt/sdk:/usr/bin:/bin",
                TMPDIR="/tmp", SHELL="/bin/sh", GIT_CONFIG_NOSYSTEM="1", PYTHONDONTWRITEBYTECODE="1")
     if engine == "engine":
+        mount(assets.root / "global.json", "/global.json")
         for name in ("dotnet", "host", "sdk", "shared", "packs", "sdk-manifests", "templates"):
             if (assets.sdk / name).exists():
                 mount(assets.sdk / name, "/opt/sdk/" + name)

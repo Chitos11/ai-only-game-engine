@@ -36,6 +36,19 @@ class Contracts(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.folder = Path(tmp.name)
 
+    def test_sdk_selection(self):
+        from isolation import select_sdk
+        from unittest.mock import Mock
+        session = Mock()
+        session.call.return_value.stdout = "startup message\n10.0.405\n"
+        select_sdk(session, self.folder)
+        config = json.loads((self.folder / "global.json").read_text())["sdk"]
+        self.assertEqual(config, {"version": "10.0.100", "rollForward": "latestFeature",
+                                  "allowPrerelease": False})
+        session.call.return_value.stdout = "11.0.100\n"
+        with self.assertRaises(RuntimeError):
+            select_sdk(session, self.folder)
+
     def test_plan(self):
         import measure
         trial = json.loads((HERE / "trial.json").read_text())
@@ -298,7 +311,8 @@ for dst in ('github.com','www.google.com','fake.test.example','fake.test@github.
         from isolation import isolated
         from processes import Session
         for task, engine, cmd in [
-                ("engine-loot", "engine", "dotnet run -- run --replay data/win.json"),
+                ("engine-loot", "engine", "dotnet --version | grep '^10[.]' && "
+                                          "dotnet run -- run --replay data/win.json"),
                 ("engine-order", "engine", "dotnet test tests/Engine.Tests -c Release"),
                 ("shared-gate", "godot", "test -f /docs/Node.xml && godot --headless --import "
                                          "&& godot --headless --quit-after 5")]:
