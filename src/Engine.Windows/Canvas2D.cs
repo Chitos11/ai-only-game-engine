@@ -58,6 +58,13 @@ public sealed class Canvas2D(Graphics graphics)
         return scope;
     }
 
+    public IDisposable Clip(RectangleF area)
+    {
+        var scope = new Scope(graphics, graphics.Save());
+        graphics.SetClip(area, CombineMode.Intersect);
+        return scope;
+    }
+
     public void Sprite(SpriteSheet sheet, int frame, RectangleF area, bool flipX = false, float radians = 0)
     {
         var source = sheet.Source(frame);

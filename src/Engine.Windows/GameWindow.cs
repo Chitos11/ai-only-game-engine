@@ -15,6 +15,10 @@ public sealed class GameWindow : Form
     private Point? _pointer;
     private PointF? _click;
     public bool Pressed(Keys key) => _pressed.Contains(key);
+    [System.ComponentModel.DefaultValue(Keys.Escape)]
+    public Keys? CloseKey { get; set; } = Keys.Escape;
+    [System.ComponentModel.DefaultValue(Keys.R)]
+    public Keys? RestartKey { get; set; } = Keys.R;
     public PointF? Pointer => _pointer.HasValue ? Map(_pointer.Value) : null;
     public bool Clicked(RectangleF target) => _click.HasValue && target.Contains(_click.Value);
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 8 };
@@ -98,10 +102,10 @@ public sealed class GameWindow : Form
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
-        if (e.KeyCode == Keys.Escape) { Close(); return; }
+        if (e.KeyCode == CloseKey) { Close(); return; }
         bool firstPress = _keys.Add(e.KeyCode);
         if (firstPress) _pressed.Add(e.KeyCode);
-        if (firstPress && e.KeyCode == Keys.R)
+        if (firstPress && e.KeyCode == RestartKey)
         {
             ClearEdges();
             _clock.Reset();

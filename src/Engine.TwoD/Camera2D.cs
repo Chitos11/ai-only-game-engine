@@ -22,9 +22,22 @@ public sealed class Camera2D
         set => field = float.IsFinite(value) && value > 0 ? value : throw new ArgumentOutOfRangeException(nameof(value));
     } = 1;
 
-    public Matrix3x2 Transform => Matrix3x2.CreateTranslation(-Center)
+    public Matrix3x2 Transform => LayerTransform(1);
+
+    /// <summary>Use 1 for world sprites, smaller factors for distant layers. Shake is in screen pixels.</summary>
+    public Matrix3x2 LayerTransform(float parallax, Vector2 shake = default) =>
+        Matrix3x2.CreateTranslation(-Center * parallax)
         * Matrix3x2.CreateRotation(-Rotation) * Matrix3x2.CreateScale(Zoom)
-        * Matrix3x2.CreateTranslation(Viewport * 0.5f);
+        * Matrix3x2.CreateTranslation(Viewport * 0.5f + shake);
+
+    public void FollowSmooth(Vector2 target, Rect2D limits, float seconds, float halfLife)
+    {
+        if (!float.IsFinite(seconds) || seconds < 0) throw new ArgumentOutOfRangeException(nameof(seconds));
+        if (!float.IsFinite(halfLife) || halfLife < 0) throw new ArgumentOutOfRangeException(nameof(halfLife));
+        var start = Center;
+        Follow(target, limits);
+        if (halfLife > 0) Follow(Vector2.Lerp(Center, start, MathF.Pow(.5f, seconds / halfLife)), limits);
+    }
 
     public Vector2 Project(Vector2 world) => Vector2.Transform(world, Transform);
     public Vector2 Unproject(Vector2 pixel) =>
