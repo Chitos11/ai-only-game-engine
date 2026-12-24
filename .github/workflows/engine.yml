@@ -77,6 +77,8 @@ jobs:
       - name: Verify standalone headless games and inventory the generated files
         id: scaffold
         run: python tests/check_platform.py projects
+      - name: Publish and capture all seven standalone benchmark games
+        run: python -X utf8 bench/check_desktop.py
       - name: Trace Windows games and probes
         run: python tests/check_platform.py record artifacts/traces
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -158,6 +160,39 @@ jobs:
           - group: stage
             suite: check_extra.py
             tests: Extra.test_stage
+          - group: names
+            suite: check_engine.py
+            tests: Engine.test_names
+          - group: platform
+            suite: check_engine.py
+            tests: Engine.test_platform
+          - group: loot
+            suite: check_engine.py
+            tests: Engine.test_loot
+          - group: dash
+            suite: check_engine.py
+            tests: Engine.test_dash
+          - group: trace
+            suite: check_engine.py
+            tests: Engine.test_trace
+          - group: rooms
+            suite: check_engine.py
+            tests: Engine.test_rooms
+          - group: gate3d
+            suite: check_engine.py
+            tests: Engine.test_gate3d
+          - group: links
+            suite: check_engine.py
+            tests: Engine.test_links
+          - group: order
+            suite: check_engine.py
+            tests: Engine.test_order
+          - group: memo
+            suite: check_engine.py
+            tests: Engine.test_memo
+          - group: longdiff
+            suite: check_engine.py
+            tests: Engine.test_longdiff
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

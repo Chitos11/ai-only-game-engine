@@ -119,6 +119,8 @@ def attempt(task, engine, results, *, answer=None, command=None, timeout=480, pl
                         before = fingerprint(work)
                         grading = Session(log=logs["grading.log"] if keep else None)
                         failures, observations = grade(grading, work, task, engine, play_limit)
+                        if hasattr(grading, "allocation_ratios"):
+                            row["allocation_ratios"] = grading.allocation_ratios
                         if fingerprint(work) != before:
                             raise RuntimeError("grader wrote into submission")
                     row.update(reason="incorrect" if failures else "passed", failed=failures,

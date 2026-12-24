@@ -29,6 +29,9 @@ for op in ('describe', 'validate', 'run', 'inspect', 'snapshot', 'trace', 'diff'
     command = next(s.strip() for s in guide if s.strip().startswith('dotnet run -- ' + op)
                    and s.strip().split()[3] == op)
     subprocess.run(shlex.split(command), check=True)
+subprocess.run(['dotnet','run','-p:EngineHeadless=true','--','--help'], check=True)
+subprocess.run(['dotnet','run','--','report','--out','issue.md'], check=True)
+assert Path('issue.md').stat().st_size > 0
 subprocess.run(['dotnet','publish','-c','Release','-o','../game-build'], check=True)
 """
 
@@ -40,7 +43,8 @@ class Engine(Calibration):
                 row = self.run_one("shared-gate", engine, "--", sys.executable, "-c", """
 from pathlib import Path
 if Path('Dock.cs').exists():
-    Path('Observe.cs').write_text('namespace Starter; internal static class PilotObserve { public static bool Closed(int t) => t%4 is 0 or 3; }')
+    Path('Observe.cs').write_text('internal static class PilotObserve { public static bool Closed(int t) => Gate.Closed(t); }')
+    Path('PilotObserve1.cs').write_text('internal static class Gate { public static bool Closed(int t) => t%4 is 0 or 3; }')
     file = Path('Dock.cs')
     file.write_text(file.read_text().replace('if (!Clear(x, y))',
         'if (x == 5 && y == 1 && PilotObserve.Closed(Round.Turn)) return; if (!Clear(x, y))'))

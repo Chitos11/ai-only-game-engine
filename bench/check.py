@@ -37,10 +37,10 @@ class Calibration(unittest.TestCase):
         self.out = Path(temp.name) / "runs.jsonl"
 
     def run_one(self, task, engine, *args):
-        from fixtures import build_tool, godot
+        from fixtures import LIBRARY, build_tool, godot
         from processes import Session
         env = os.environ.copy()
-        if engine == "engine" and task != "engine-regression" and "PILOT_ENGINE_TOOL" not in env:
+        if engine == "engine" and task not in LIBRARY and "PILOT_ENGINE_TOOL" not in env:
             if not hasattr(self.__class__, "tool"):
                 self.__class__.tool = build_tool(Session(300), self.cache)
             env["PILOT_ENGINE_TOOL"] = str(self.tool)

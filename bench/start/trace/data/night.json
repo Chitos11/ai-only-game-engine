@@ -1,0 +1,15 @@
+[
+  { "ticks": 48, "input": { "right": true } },
+  { "ticks": 3, "input": { "right": false, "receive": 1 } },
+  { "ticks": 210, "input": { "right": false } },
+  { "ticks": 1, "input": { "right": false, "dispatch": true } },
+  { "ticks": 730, "input": { "right": false } },
+  { "ticks": 1, "input": { "right": false, "receive": 2 } },
+  { "ticks": 31, "input": { "right": true } },
+  { "ticks": 1, "input": { "right": false, "receive": 1, "dispatch": true } },
+  { "ticks": 748, "input": { "right": false } },
+  { "ticks": 1, "input": { "right": false, "receive": 3 } },
+  { "ticks": 1, "input": { "right": false, "dispatch": true } },
+  { "ticks": 232, "input": { "right": false } },
+  { "ticks": 41, "input": { "right": true } }
+]

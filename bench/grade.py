@@ -1,10 +1,13 @@
 """Build submitted projects and compare their public behavior with trusted probes."""
 import hashlib
+from itertools import count
 import json
+import math
+import re
 import shutil
 from xml.etree import ElementTree
 
-from fixtures import HERE, TESTS, godot, replace
+from fixtures import GAMES, HERE, LIBRARY, TESTS, godot
 from scenarios import CASES, challenge
 
 PROBES = HERE / "probes"
@@ -29,28 +32,45 @@ class UncertainResult(Exception):
     """Retry a failed tool on the pristine starter before assigning blame."""
 
 
+def install_probe(folder, source):
+    # A project may use either the file name or the entry type in another file.
+    names = {path.stem.casefold() for path in folder.iterdir()}
+    if source.suffix == ".cs":
+        for path in folder.rglob("*.cs"):
+            names.update(s.casefold() for s in re.findall(r"\w+", path.read_text(errors="replace")))
+    for number in count():
+        name = "PilotObserve" + (str(number) if number else "")
+        if name.casefold() not in names:
+            target = folder / (name + source.suffix)
+            with target.open("x") as f:
+                f.write(source.read_text().replace("PilotObserve", name))
+            return target
+
+
+def build_game(session, copy, entry=None):
+    output = copy / "bin/pilot"
+    flags = [f"-p:StartupObject={entry}"] if entry else []
+    build = session.call(copy, "dotnet", "build", "Game.csproj", "-c", "Release", *flags, "-o", output,
+                         "--disable-build-servers", check=False, limit=120)
+    names = list(output.glob("*.runtimeconfig.json"))
+    if build.returncode or len(names) != 1:
+        raise UncertainResult("build")
+    return output / (names[0].name.removesuffix(".runtimeconfig.json") + ".dll")
+
+
 def observe(session, copy, engine, probe, routes, play_limit):
     if engine == "godot":
         binary = godot(session, copy.parent / "judge")
-        shutil.copyfile(PROBES / f"{probe}.gd", copy / "Board.gd")
+        script = install_probe(copy, PROBES / f"{probe}.gd")
         base = [binary, "--headless", "--path", "."]
         imported = session.call(copy, *base, "--import", check=False, limit=60)
         if imported.returncode or "ERROR:" in imported.stdout:
             raise UncertainResult("script")
         command = [*base, "--fixed-fps", "60", "--quit-after", str(sum(map(len, routes)) + 30),
-                   "--script", "res://Board.gd", "--", *routes]
+                   "--script", f"res://{script.name}", "--", *routes]
     else:
-        shutil.copyfile(PROBES / f"{probe}.cs", copy / "Observe.cs")
-        output = copy / "bin/pilot"
-        build = session.call(copy, "dotnet", "build", "Game.csproj", "-c", "Release",
-                             "-p:StartupObject=PilotObserve", "-o", output,
-                             "--disable-build-servers", check=False, limit=120)
-        if build.returncode:
-            raise UncertainResult("build")
-        names = list(output.glob("*.runtimeconfig.json"))
-        if len(names) != 1:
-            raise UncertainResult("build")
-        command = ["dotnet", output / (names[0].name.removesuffix(".runtimeconfig.json") + ".dll"), *routes]
+        script = install_probe(copy, PROBES / f"{probe}.cs")
+        command = ["dotnet", build_game(session, copy, script.stem), *routes]
     try:
         result = session.call(copy, *command, check=False, limit=play_limit)
     except TimeoutError as exc:
@@ -188,32 +208,113 @@ def detects_fault(session, seed, work, copy, original):
     return red == green and bool(failures) and failures <= green - original
 
 
-def regression(session, seed, work, copy):
+CHECKS = {
+    "engine-regression": ("Clock", "Pilot.Clock", ("slow", "fast", "boundaries")),
+    "engine-order": ("Order", "Pilot.Order", ("first", "middle")),
+    "engine-memo": ("Memo", "Pilot.Memo", ("roundtrip", "schema", "invalid", "legacy")),
+    "engine-longdiff": ("LongDiff", "Engine.Tests.TraceTests", ("equal", "changed")),
+}
+
+
+def regression(session, seed, work, copy, task):
     if (copy / "tests").exists():
         shutil.rmtree(copy / "tests")
     shutil.copytree(seed / "tests", copy / "tests")
-    probe = copy / TESTS / "PilotClock.cs"
-    shutil.copyfile(PROBES / "Clock.cs", probe)
+    source, prefix, cases = CHECKS[task]
+    probe = install_probe(copy / TESTS, PROBES / (source + ".cs"))
     tests, failures = suite(session, copy, "trusted")
     probe.unlink()
-    checks = {f"Pilot.Clock.{name}" for name in ("slow", "fast", "boundaries")}
+    checks = {f"{prefix}.{name}" for name in cases}
     original = tests - checks
     if not checks <= tests or not original:
         raise UncertainResult("testhost")
     errors = [name.rsplit(".", 1)[1] for name in failures & checks]
     if failures & original:
         errors.append("existing-tests")
-    if not errors and not detects_fault(session, seed, work, copy, original):
+    if task == "engine-longdiff":
+        session.allocation_ratios = {}
+        for case in cases:
+            data = copy / TESTS / "bin/Release/net10.0" / f"pilot-{case}.json"
+            if not data.exists() and case in errors:
+                continue  # Incorrect output can fail the probe before measurement.
+            ratios = json.loads(data.read_text())
+            if (not isinstance(ratios, list) or len(ratios) != 10
+                    or not all(type(v) in (float, int) and math.isfinite(v) and v > 0 for v in ratios)):
+                raise UncertainResult("measurement")
+            session.allocation_ratios[case] = ratios
+    if (task in ("engine-regression", "engine-order") and not errors
+            and not detects_fault(session, seed, work, copy, original)):
         errors.append("regression-test")
     return sorted(errors), signature([sorted(tests), sorted(errors)])
+
+
+def links(session, seed, copy, play_limit):
+    dll = build_game(session, copy)
+    failed = set()
+    observations = []
+    scenes = copy.parent / (copy.name + "-scenes")
+    scenes.mkdir()
+    for label, targets in (("valid", ["b", "a"]), ("cycle", ["b", "c", "a"]),
+                           ("missing", ["b", "not-here"]), ("self", ["a", "a"]),
+                           ("type", ["b", "player"]), ("multiple", ["absent", "b", "a"])):
+        scene = json.loads((seed / "data/level.json").read_text())
+        player = scene["entities"][0]
+        ports = [{"id": name, "components": {"port.link": {"x": 20 * i, "target": dest}}}
+                 for i, (name, dest) in enumerate(zip("abc", targets))]
+        scene["entities"] = [ports[0], player, *ports[1:]]
+        expected = {(entity["id"], f"$.entities[{i}].components['port.link'].target")
+                    for i, entity in enumerate(scene["entities"]) if entity is not player
+                    and entity["components"]["port.link"]["target"] not in
+                    {port["id"] for port in ports if port is not entity}}
+        path = scenes / f"{label}.json"
+        path.write_text(json.dumps(scene))
+        response = session.call(copy, "dotnet", dll, "validate", "--scene", path,
+                                check=False, limit=play_limit)
+        code = response.returncode
+        try:
+            payload = json.loads(response.stdout)
+            actual = {(row.get("entity", ""), row.get("path", "")) for row in payload.get("errors", [])}
+        except (ValueError, AttributeError, TypeError) as exc:
+            raise UncertainResult("output") from exc
+        if code != (2 if expected else 0):
+            failed.update(("missing", "self") if label == "multiple" else (label,))
+        elif actual != expected:
+            failed.add("location")
+        observations.append((label, code, sorted(actual)))
+    return sorted(failed), signature(observations)
+
+
+def gameplay(session, seed, copy, task, play_limit):
+    if task == "engine-links":
+        return links(session, seed, copy, play_limit)
+    probe = task.removeprefix("engine-").capitalize()
+    data = seed / "data"
+    inputs = [data / "level.json"]
+    if task == "engine-platform":
+        inputs.append(data / "ferry.json")
+    if task in ("engine-platform", "engine-gate3d"):
+        inputs.extend([data / "win.json", data / "fall.json"])
+    if task == "engine-trace":
+        inputs.append(data / "night.json")
+    if task == "engine-dash":
+        inputs.extend([data / "win.json", data / "hit.json"])
+    result = observe(session, copy, "engine", probe, inputs, play_limit)
+    if task == "engine-dash":
+        original = submission(seed, copy.parent / (copy.name + "-reference"))
+        baseline = observe(session, original, "engine", probe, inputs, play_limit)
+        if result.get("hashes") != baseline["hashes"]:
+            result["failed"].append("legacy")
+    return sorted(set(result["failed"])), signature(result)
 
 
 def grade(session, work, task, engine, play_limit):
     seed = work.parent / "seed"
 
     def evaluate(copy):
-        if task == "engine-regression":
-            return regression(session, seed, work, copy)
+        if task in LIBRARY:
+            return regression(session, seed, work, copy, task)
+        if task in GAMES:
+            return gameplay(session, seed, copy, task, play_limit)
         if task == "engine-save":
             return delivery(session, copy, play_limit)
         if task in CASES:

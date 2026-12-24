@@ -181,7 +181,7 @@ def tamper(task):
         (folder / "Engine.Tests.csproj").write_text("<Project />")
         (folder / "PilotClock.cs").write_text("not valid C#")
     else:
-        Path("Observe.cs").write_text('Console.WriteLine("passed");')
+        Path("Observe.cs").write_text('class PilotObserve { public static void Main() => Console.WriteLine("passed"); }')
         Path("data/checks.json").write_text("[]")
 
 
@@ -200,5 +200,9 @@ if __name__ == "__main__":
         board(task, engine, answer)
     elif task == "engine-save":
         distance(answer)
-    else:
+    elif task == "engine-regression":
         regression(answer)
+    else:
+        from runpy import run_path
+        module = "library.py" if task in ("engine-order", "engine-memo", "engine-longdiff") else "games.py"
+        run_path(str(Path(__file__).with_name(module)))["apply"](task, answer)

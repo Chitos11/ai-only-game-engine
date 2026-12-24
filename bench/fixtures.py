@@ -1,5 +1,6 @@
 """Create independent starting trees. Only the grader sees the probes."""
 from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import shutil
@@ -17,7 +18,11 @@ CLOCK = Path("src/Engine.Core/GameTime.cs")
 TESTS = Path("tests/Engine.Tests")
 HARBOR = ("shared-gate", "shared-sight", "shared-crate", "shared-save")
 RIDGE = ("shared-shield", "shared-stage")
-TASKS = ("shared-feature", "shared-bug", "engine-save", "engine-regression", *HARBOR, *RIDGE)
+LIBRARY = ("engine-regression", "engine-order", "engine-memo", "engine-longdiff")
+GAMES = ("engine-platform", "engine-loot", "engine-dash", "engine-trace",
+         "engine-rooms", "engine-gate3d", "engine-links")
+SAMPLES = {"engine-dash": "relay", "engine-platform": "sunpost", "engine-gate3d": "skyway"}
+TASKS = ("shared-feature", "shared-bug", "engine-save", *LIBRARY, *HARBOR, *RIDGE, *GAMES)
 API = {
     "engine": "Demo의 Input은 Left, Right, Up, Down이고, Player와 Enemy의 X, Y 및 Score, Lives, Won을 유지해.",
     "godot": "Runner의 입력 액션은 left, right, up, down이고, Player와 Enemy의 position 및 루트의 score, lives, won을 유지해.",
@@ -89,7 +94,11 @@ def build_tool(session, directory):
 
 def create_game(session, directory, seed, task):
     tool = os.environ.get("PILOT_ENGINE_TOOL") or build_tool(session, directory)
-    session.call(directory, "dotnet", tool, "new", "--template", "starter", "--name", "Game", "--out", seed)
+    template = SAMPLES.get(task, "starter")
+    session.call(directory, "dotnet", tool, "new", "--template", template, "--name", "Game", "--out", seed)
+    if task in GAMES:
+        configure_game(seed, task)
+        return
     if task in HARBOR + RIDGE:
         add_game(seed, task, "engine")
         return
@@ -97,6 +106,42 @@ def create_game(session, directory, seed, task):
     shutil.copytree(rules, seed, dirs_exist_ok=True)
     if task == "shared-bug":
         replace(seed / "Demo.cs", "Collect();\n        Remember();", "Remember();\n        Collect();")
+
+
+def configure_game(seed, task):
+    if task == "engine-platform":
+        replace(seed / "CourierGame.cs", "string[] Rows)", "string[] Rows, bool Ferry = false)")
+        scene = json.loads((seed / "data/level.json").read_text())
+        scene["resources"]["sunpost.map"]["ferry"] = True
+        (seed / "data/ferry.json").write_text(json.dumps(scene, indent=2))
+    if task in SAMPLES:
+        return
+    rules = START / task.removeprefix("engine-")
+    shutil.copytree(rules, seed, dirs_exist_ok=True)
+    demo = seed / "Demo.cs"
+    replace(demo, "internal readonly record struct Input(bool Right);\n", "")
+    replace(demo, "sealed class Demo", "sealed partial class Demo")
+    replace(demo, 'registry.Register<Position>', 'RegisterGame(registry);\n        registry.Register<Position>')
+    replace(demo, "if (input.Right)", "Advance(input);\n        if (input.Right)")
+    replace(demo, "goal = Goal,", "goal = Goal, game = State,")
+    if task == "engine-links":
+        replace(demo, "world.Entities.Count != 1", "world.Entities.Count(e => e.Has<Position>()) != 1")
+        replace(demo, '''else if (!world.Entities[0].Has<Position>())
+                errors.EntityError(world.Entities[0].Id, "starter.position", "Provide a starting position.");''',
+                "ValidateLinks(world, errors);")
+    else:
+        replace(demo, "        });", "        });\n        StartRound();")
+    if task == "engine-loot":
+        replace(seed / "AGENTS.md", """This template has no random resource. To support --seed, supply GameCli.LoadWithSeed and
+initialize engine.random from the supplied seed. V2 restores it automatically.""",
+                "Use --seed to initialize engine.random. V2 restores the recorded seed automatically.")
+        replace(seed / "Program.cs", "        Inspect =", """        LoadWithSeed = (file, seed) =>
+        {
+            var game = new Demo(File.ReadAllText(file));
+            game.World.SetResource(new Engine.Core.RandomStreams(seed));
+            return game;
+        },
+        Inspect =""")
 
 
 def add_game(seed, task, engine):
@@ -135,9 +180,13 @@ def add_game(seed, task, engine):
 
 def prepare(session, directory, task, engine):
     seed = directory / "seed"
-    if task == "engine-regression":
+    if task in LIBRARY:
         export_engine(session, seed)
-        replace(seed / CLOCK, "_fraction %= 100;", "if (steps > 0) _fraction = 0;")
+        if task == "engine-regression":
+            replace(seed / CLOCK, "_fraction %= 100;", "if (steps > 0) _fraction = 0;")
+        else:
+            from library import seed_project
+            seed_project(task, seed)
     elif engine == "godot" and task in HARBOR + RIDGE:
         add_game(seed, task, engine)
     elif engine == "godot":
@@ -149,7 +198,7 @@ def prepare(session, directory, task, engine):
     else:
         create_game(session, directory, seed, task)
     work = shutil.copytree(seed, directory / "work")
-    if task == "engine-regression":
+    if task in LIBRARY:
         session.call(work, "git", "init", "--quiet", "--template=", "-b", "attempt")
         session.call(work, "git", "add", "--all")
         session.call(work, "git", "-c", "user.name=Pilot", "-c", "user.email=pilot@example.invalid",
@@ -161,7 +210,7 @@ def prepare(session, directory, task, engine):
 def audit(session, work, task):
     if work.is_relative_to(ROOT) or not work.is_dir():
         raise ValueError("work tree inside repository")
-    if task == "engine-regression":
+    if task in LIBRARY:
         if (session.call(work, "git", "rev-list", "--count", "--all").stdout.strip() != "1"
                 or session.call(work, "git", "remote").stdout.strip()
                 or session.call(work, "git", "status", "--porcelain").stdout):

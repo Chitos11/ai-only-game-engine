@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "resources": { "starter.rules": { "goal": 120 } },
+  "entities": [
+    { "id": "player", "components": { "starter.position": { "x": 0 } } },
+    { "id": "quay", "components": { "port.link": { "x": 0, "target": "pier" } } },
+    { "id": "pier", "components": { "port.link": { "x": 86, "target": "quay" } } }
+  ]
+}
