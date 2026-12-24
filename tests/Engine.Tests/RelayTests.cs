@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Engine.Cli;
 using Engine.Core;
@@ -45,6 +46,96 @@ public class RelayTests
         Assert.True(root.GetProperty("finished").GetBoolean());
         if (status == "won") Assert.Equal(6, state.GetProperty("collected").GetInt32());
         else Assert.Equal("west", state.GetProperty("hitBy").GetString());
+    }
+
+    [Fact]
+    public void SnapshotCommandReportsTheHashOfTheExactNewFileAndExposesProgress()
+    {
+        using var description = JsonDocument.Parse(Execute("describe"));
+        var resource = Assert.Single(description.RootElement.GetProperty("resources").EnumerateArray());
+        Assert.Equal("relay.progress", resource.GetProperty("name").GetString());
+        Assert.Equal(1, resource.GetProperty("version").GetInt32());
+        Assert.True(resource.GetProperty("schema").GetProperty("properties").TryGetProperty("hitBy", out _));
+        string[] replay = ["--scene", Data("level.json"), "--replay", Data("win.json"), "--ticks", "100"];
+        using var inspected = JsonDocument.Parse(Execute(["inspect", .. replay]));
+        var progress = inspected.RootElement.GetProperty("resources").GetProperty("relay.progress");
+        Assert.Equal(1, progress.GetProperty("collected").GetInt32());
+        string path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.json");
+        try
+        {
+            using var result = JsonDocument.Parse(Execute(["snapshot", .. replay, "--out", path]));
+            byte[] saved = File.ReadAllBytes(path);
+            Assert.Equal(100, result.RootElement.GetProperty("tick").GetInt32());
+            Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(saved)), result.RootElement.GetProperty("hash").GetString());
+            Assert.Equal(result.RootElement.GetRawText(), Execute(["snapshot", .. replay]).Trim());
+            Assert.Equal(2, Cli.Run(["snapshot", "--out", path], TextWriter.Null, TextWriter.Null));
+            Assert.Equal(saved, File.ReadAllBytes(path));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void RewindRebindsTheShipAndRestoresCollectedNodesAndProgress()
+    {
+        var game = new RelayGame(GameJson.Read<Level>(Data("level.json")));
+        var inputs = Inputs("win.json");
+        foreach (var input in inputs.Take(100)) game.Step(input);
+        var snapshot = game.SaveSnapshot();
+        var original = game.Ship;
+        var expected = inputs.Skip(100).Take(200).Select(move =>
+        {
+            game.Step(move);
+            return game.StateHash();
+        }).ToArray();
+        Assert.True(game.Collected > 1);
+        game.RestoreSnapshot(snapshot);
+        Assert.Equal(1, game.Collected);
+        Assert.True(game.World.Find("n1").Get<Actor>().Collected);
+        Assert.NotSame(original, game.Ship);
+        Assert.Same(game.World.Find("player").Get<Engine.TwoD.CircleBody2D>(), game.Ship);
+        var start = game.Ship.Position;
+        for (int i = 0; i < expected.Length; i++)
+        {
+            game.Step(inputs[100 + i]);
+            Assert.Equal(expected[i], game.StateHash());
+        }
+        Assert.NotEqual(start, game.Ship.Position);
+    }
+
+    private static Move[] Inputs(string replay) => GameJson.Read<Segment<Move>[]>(Data(replay))
+        .SelectMany(s => Enumerable.Repeat(s.Input, s.Ticks)).ToArray();
+
+    [Theory]
+    [InlineData("win.json", 0)]
+    [InlineData("win.json", 1)]
+    [InlineData("win.json", 100)]
+    [InlineData("win.json", 300)]
+    [InlineData("win.json", 534)]
+    [InlineData("hit.json", 0)]
+    [InlineData("hit.json", 55)]
+    public void RestoredInstanceMatchesEveryRemainingReplayHash(string replay, int tick)
+    {
+        var level = GameJson.Read<Level>(Data("level.json"));
+        var reference = new RelayGame(level);
+        var inputs = Inputs(replay);
+        for (int i = 0; i < tick; i++) reference.Step(inputs[i]);
+        var restored = new RelayGame(level);
+        restored.RestoreSnapshot(reference.SaveSnapshot());
+        Assert.Equal(tick, restored.Tick);
+        Assert.Equal(reference.StateHash(), restored.StateHash());
+        for (int i = tick; i < inputs.Length && !reference.Finished; i++)
+        {
+            reference.Step(inputs[i]);
+            restored.Step(inputs[i]);
+            Assert.Equal(reference.StateHash(), restored.StateHash());
+        }
+        Assert.Equal(replay == "win.json" ? 535 : 56, restored.Tick);
+        Assert.True(restored.Finished);
+        var terminal = new RelayGame(level);
+        terminal.RestoreSnapshot(restored.SaveSnapshot());
+        Assert.Equal(reference.Status, terminal.Status);
+        Assert.Equal(reference.HitBy, terminal.HitBy);
+        Assert.Equal(reference.StateHash(), terminal.StateHash());
     }
 
     [Fact]
@@ -113,6 +204,8 @@ public class RelayTests
     [InlineData("run", "--ticks", "-5")]
     [InlineData("validate", "--scene", "file-that-does-not-exist.json")]
     [InlineData("run", "--unknown", "2")]
+    [InlineData("snapshot", "--out", "invalid-extension.txt")]
+    [InlineData("snapshot", "--entity", "player")]
     public void InvalidRequestsUseStructuredErrorsAndNonZeroExit(string command, string flag, string value)
     {
         using var output = new StringWriter();

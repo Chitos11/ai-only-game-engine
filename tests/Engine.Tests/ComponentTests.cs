@@ -131,7 +131,9 @@ public class ComponentTests
             Assert.Equal(0, cli.Run([command], output));
             using var doc = JsonDocument.Parse(output.ToString());
             Assert.False(doc.RootElement.GetProperty("commands").TryGetProperty("inspect", out _));
+            Assert.False(doc.RootElement.GetProperty("commands").TryGetProperty("snapshot", out _));
         }
         Assert.Equal(2, cli.Run(["inspect"], TextWriter.Null, TextWriter.Null));
+        Assert.Equal(2, cli.Run(["snapshot"], TextWriter.Null, TextWriter.Null));
     }
 }
