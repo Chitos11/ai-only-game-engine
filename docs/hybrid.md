@@ -90,7 +90,7 @@ unregistered components by `entity` ID and CLR `type` name. With
 `--component`, only matching entities and the requested component appear.
 Unknown IDs, unknown component names and filters with no matching instance
 produce a JSON error on stderr and exit code 2. Games without registrations
-omit `inspect` and `snapshot`. The existing `Inspect` callback still supplies the game's own
+omit `inspect`, `snapshot`, `trace` and `diff`. The existing `Inspect` callback still supplies the game's own
 snapshot for `run` and `verify`.
 
 ## Loading a registered scene
@@ -313,14 +313,78 @@ seed, and a conflicting explicit seed fails. A game with only `Load` can
 still have a fixed random resource. Its seed is recorded and must match on
 playback. None of the four templates requires randomness or accepts `--seed`.
 
-`run`, `verify`, `validate`, `inspect`, `snapshot`, `capture` and `report`
+`run`, `verify`, `validate`, `inspect`, `snapshot`, `capture`, `report`, `trace` and `diff --replay`
 check v2 before advancing. Different scenes fail with exit 2 and both
 hashes. Use `--scene-mismatch allow` only for a deliberate comparison.
 It cannot override a tick rate or seed mismatch, including a missing seed.
 The engine and game versions come from the Core and simulation assemblies.
 Differences before the first `+` produce warnings with both versions.
-The JSON `warnings` array appears only for version differences and allowed
-scene differences. A failed checkpoint still reports its warnings and exits 1.
+The JSON `warnings` array includes version differences and allowed scene differences.
+A failed checkpoint still reports its warnings and exits 1.
+
+## Comparing traces
+
+Before editing, run `trace` with a reproducible input. After editing, run `diff`
+with the same replay. The second command uses the baseline selection in memory.
+
+```powershell
+dotnet run --project samples/Relay -- trace --replay samples/Relay/data/win.json --out artifacts/before.jsonl
+# Edit and rebuild the game.
+dotnet run --project samples/Relay -- diff --before artifacts/before.jsonl --replay samples/Relay/data/win.json
+```
+
+For two saved runs, use `diff --before windows.jsonl --after linux.jsonl`.
+This mode reads both files through their final lines without loading a scene.
+Only live replay accepts `--scene`, `--scene-mismatch allow` and, for seeded games,
+`--seed`. The v2 replay checks above still apply. Trace headers can differ in
+engine version, game version, scene hash or seed. Inspect both values in
+`conditions` even on exit 0. The tick rate and selection must match.
+
+### Choosing what to record
+
+```powershell
+dotnet run --project samples/Relay -- trace --replay samples/Relay/data/win.json --from 90 --to 110 --every 3 --entity player --fields "engine.circle2d.position.x,relay.progress" --out artifacts/part.jsonl
+```
+
+- Tick 0 is the initial world. The inclusive defaults are 0 through the replay
+  length, or 0 through 0 without a replay. Beyond the inputs the game receives
+  default input. Sampling starts at `--from`. A positive `--every` defaults to 1.
+  The final tick is always recorded, including when the game finishes early.
+- Without filters each frame contains all registered entities and resources.
+  `--entity ID` selects just that entity. Add resource names to `--fields` to
+  include them. An entity can spawn or disappear between samples. If it never
+  appears in the range, the command exits 2 and removes the new file.
+- Field paths begin with a two-part registered name. Use dots for nested
+  properties and zero-based brackets for array indices, e.g. `sunpost.map.rows[2]`.
+  Unselected slots before a selected index appear as null. A whole registration
+  selects its full value. Unknown registrations fail. A field never present in
+  the range produces a warning in the summary.
+
+### Reading the result
+
+`trace` creates a new UTF-8 JSON Lines file and prints one summary. The format 1
+header records the initial conditions and `selection`. Each frame contains `tick`,
+the `input` that produced it (omitted at 0), the full `snapshot` hash in `hash`,
+and the selected `inspect` values in `entities` and `resources`. All snapshot
+validation rules apply. The last line records `tick` and `reason` (`range`,
+`finished` or `exception`). A failed update leaves the last good frame followed
+by the failed tick and exception type. Check `traceSaved` on stderr at exit 3.
+Traces may contain private data. The issue draft never embeds them.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | All `comparedTicks` samples and both endings match. |
+| 1 | Read `tick` and `differences` for the first changed state. `input` separately identifies the first input change. Check `beforeEnd` and `afterEnd` for different endings. |
+| 2 | Check stderr for invalid input, incompatible selections or tick rates, malformed rows, missing ticks or an incomplete file. |
+
+Entities match by ID. A change in relative order is reported once. Fields
+use exact tokens, including the sign of zero. The first 20 changes appear
+in deterministic order with `differenceCount` for the total. A missing side
+is marked by `missing`. If only the hash differs, `unselected` points outside
+the selected values. With a full trace, `hashOnly` points to snapshot metadata
+such as the next spawn order. For input-only or ending-only changes, `tick`
+identifies that change. With sparse sampling the actual change can be earlier.
+Record every tick from `lastEqualTick` to `tick` to narrow it down.
 
 ## Saving, restoring and comparing state
 

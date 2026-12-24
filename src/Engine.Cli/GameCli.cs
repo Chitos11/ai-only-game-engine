@@ -15,13 +15,14 @@ public interface IGameView<TGame, TInput> : IDisposable where TInput : struct
 }
 
 internal sealed class GameFailure(Exception error, long tick, string phase,
-    bool? recordingSaved = null, string? recordingError = null) : Exception(error.Message, error)
+    bool? recordingSaved = null, string? recordingError = null, bool traceSaved = false) : Exception(error.Message, error)
 {
     public Exception Error => InnerException!;
     public long Tick { get; } = tick;
     public string Phase { get; } = phase;
     public bool? RecordingSaved { get; } = recordingSaved;
     public string? RecordingError { get; } = recordingError;
+    public bool TraceSaved { get; } = traceSaved;
 }
 
 /// <summary>Games supply the scene format, the public state and optional presentation hooks.</summary>
@@ -49,16 +50,23 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         {
             var result = Execute(args, diagnostics);
             output.WriteLine(diagnostics.Serialize(result));
-            return result is Mismatch ? 1 : 0;
+            return result is Mismatch or TraceComparison { Ok: false } ? 1 : 0;
         }
         catch (GameFailure failure)
         {
             var ex = failure.Error;
-            error.WriteLine(diagnostics.Serialize(new
+            var body = new
             {
                 ok = false, error = ex.Message, exception = ex.GetType().Name, failure.Tick, failure.Phase,
                 ex.StackTrace, failure.RecordingSaved, failure.RecordingError, issueGuide = IssueReport.Support
-            }));
+            };
+            if (args.FirstOrDefault() == "trace")
+            {
+                var traceError = JsonObject.Create(GameJson.ToElement(body))!;
+                traceError["traceSaved"] = failure.TraceSaved;
+                error.WriteLine(diagnostics.Serialize(traceError));
+            }
+            else error.WriteLine(diagnostics.Serialize(body));
             return 3;
         }
         catch (SceneLoadException ex)
@@ -118,7 +126,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         };
         ComponentRegistry? registry = null;
         if (RegisterComponents != null &&
-            args.FirstOrDefault() is null or "help" or "--help" or "describe" or "inspect" or "snapshot")
+            args.FirstOrDefault() is null or "help" or "--help" or "describe" or "inspect" or "snapshot" or "trace" or "diff")
         {
             registry = new();
             RegisterComponents(registry);
@@ -126,6 +134,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             {
                 commands["inspect"] = ["--scene", "--replay", "--ticks", "--entity", "--component"];
                 commands["snapshot"] = ["--scene", "--replay", "--ticks", "--out"];
+                commands["trace"] = ["--scene", "--replay", "--out", "--from", "--to", "--every", "--entity", "--fields"];
+                commands["diff"] = ["--before", "--after", "--scene", "--replay"];
             }
         }
         if (Play != null) commands["play"] = ["--scene", "--record"];
@@ -142,6 +152,11 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         }
         if (args.Length == 0 || args[0] is "help" or "--help")
             return new { ok = true, commands, support = IssueReport.Support, defaultScene = DefaultScene,
+                workflow = commands.ContainsKey("trace")
+                    ? "Before editing, run trace --replay FILE --out before.jsonl. " +
+                      "After editing, run diff --before before.jsonl --replay FILE. " +
+                      "To compare files, run diff --before A --after B."
+                    : null,
                 replay = new { formats = new[] { 1, 2 }, recordFormat = 2, sceneMismatch = "--scene-mismatch allow",
                     seed = LoadWithSeed == null ? null : new { minimum = 0, maximum = RandomStreams.MaxSeed, defaultValue = 0 } },
                 Renderers, captureRequires = commands.ContainsKey("capture") ? "--out FILE.png" : null };
@@ -176,11 +191,26 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             throw new ArgumentException($"Expected --seed from 0 to {RandomStreams.MaxSeed}.");
         if (command == "report")
             return IssueReport.Write(options, nested => Execute(nested, diagnostics), diagnostics);
+        if (command == "diff")
+        {
+            if (!options.TryGetValue("--before", out var path) ||
+                options.ContainsKey("--after") == options.ContainsKey("--replay"))
+                throw new ArgumentException("diff requires --before FILE and exactly one of --after FILE or --replay FILE.");
+            using var before = TraceFile.Open(path);
+            if (options.TryGetValue("--after", out var other))
+            {
+                if (options.ContainsKey("--scene") || requested != null)
+                    throw new ArgumentException("--scene and --seed require --replay in diff.");
+                using var after = TraceFile.Open(other);
+                return TraceDiff.Compare(before, after);
+            }
+            return StartGame(command, options, diagnostics, requested == null ? null : seed, before);
+        }
         return StartGame(command, options, diagnostics, requested == null ? null : seed);
     }
 
     private object StartGame(string command, Dictionary<string, string> options, ReplayDiagnostics diagnostics,
-        long? requestedSeed)
+        long? requestedSeed, TraceFile? before = null)
     {
         // Resolve the recording before construction so the loader gets the right seed and a
         // changed scene is diagnosed even if it no longer passes game-specific validation.
@@ -196,7 +226,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         long seed = recorded?.Seed ?? requestedSeed ?? 0;
         string scene = options.GetValueOrDefault("--scene", DefaultScene);
         string? hash = null;
-        if (recorded != null || options.ContainsKey("--record") || command == "validate" && replay == null)
+        if (recorded != null || options.ContainsKey("--record") || command is "trace" or "diff" ||
+            command == "validate" && replay == null)
         {
             // Some legacy loaders accept a logical scene name without a backing file.
             hash = File.Exists(scene) ? SceneHash.FromFile(scene) : SceneHash.Compute(Encoding.UTF8.GetBytes(scene));
@@ -212,7 +243,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         {
             var initial = hash == null ? null : ReplayMetadata.Capture(game, hash);
             if (recorded != null) diagnostics.CheckGame(recorded, initial!);
-            return RunGame(game, command, options, replay?.Inputs ?? [], initial);
+            return RunGame(game, command, options, replay?.Inputs ?? [], initial, diagnostics, before);
         }
         catch (Exception ex) when (IsGameError(ex))
         {
@@ -221,9 +252,9 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     }
 
     private object RunGame(TGame game, string command, Dictionary<string, string> options,
-        Segment<TInput>[] replay, ReplayMetadata? initial)
+        Segment<TInput>[] replay, ReplayMetadata? initial, ReplayDiagnostics diagnostics, TraceFile? before)
     {
-        if (command is "inspect" or "snapshot" && game.Components.Count == 0)
+        if (command is "inspect" or "snapshot" or "trace" or "diff" && game.Components.Count == 0)
             throw new ArgumentException("This game has no registered components or resources.");
         long ticks = replay.Sum(segment => (long)segment.Ticks);
         if (options.TryGetValue("--ticks", out string? count) &&
@@ -273,17 +304,25 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
 
         int index = 0;
         long end = replay.Length == 0 ? 0 : replay[0].Ticks;
+        TInput NextInput()
+        {
+            if (index < replay.Length && game.Tick == end)
+            {
+                index++;
+                if (index < replay.Length) end += replay[index].Ticks;
+            }
+            return index < replay.Length ? replay[index].Input : default;
+        }
+        if (command is "trace" or "diff")
+        {
+            var selection = before?.Header.Selection ?? TraceSelection.Parse(options, ticks);
+            var run = new TraceRun<TInput>(game, NextInput, initial!, selection);
+            return before == null ? run.Write(path, diagnostics) : TraceDiff.Compare(before, run);
+        }
         void Advance(long target)
         {
             while (game.Tick < target && !game.Finished)
-            {
-                if (index < replay.Length && game.Tick == end)
-                {
-                    index++;
-                    if (index < replay.Length) end += replay[index].Ticks;
-                }
-                game.Step(index < replay.Length ? replay[index].Input : default);
-            }
+                game.Step(NextInput());
         }
         if (command == "verify")
         {

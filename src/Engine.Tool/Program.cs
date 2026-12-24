@@ -170,6 +170,20 @@ internal static class Program
         Keep the lib directory for builds and ship ENGINE-LICENSE.txt.
         Use verify after changes. Preserve the first differing tick and entity ID if a check fails.
 
+        ## Comparing changes
+
+        Before editing code or a scene, save a baseline to a new file.
+
+            dotnet run -- trace --replay data/win.json --out before.jsonl
+
+        After editing, rerun the same inputs and check the first changed tick and field.
+
+            dotnet run -- diff --before before.jsonl --replay data/win.json
+
+        Exit 0 means the sampled values, hashes, inputs and endings match. On exit 1, read
+        tick, differences and input. Use --after other.jsonl instead of --replay to compare files.
+        Keep traces local. They can contain private scene data, inputs and seeds.
+
         ## Recording and replay
 
         Pick a new recording filename each time. The bundled v1 files are input arrays.

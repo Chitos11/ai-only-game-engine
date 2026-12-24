@@ -23,6 +23,9 @@ dotnet publish -c Release -o ../Courier-build
 
 Use `play --record round.json` to save a new v2 recording. Replay it with `run --replay round.json`. Keep the original scene. The bundled v1 input arrays also work. See [recording and replay](docs/hybrid.md#recording-and-replay) for the file format, compatibility checks and seed support.
 
+Before editing, run `dotnet run -- trace --replay data/win.json --out before.jsonl`.
+After editing, run `dotnet run -- diff --before before.jsonl --replay data/win.json` to find the first changed tick, entity and field. See [comparing traces](docs/hybrid.md#comparing-traces).
+
 Choose `starter` for minimal code, `relay` for top-down movement, `sunpost` for a platform game or `skyway` for [basic 3D](docs/3d.md). Choose a new directory for each project. Run `dotnet run -- report --out issue.md` to prepare a local bug report.
 
 All four templates load `data/level.json` as a [registered scene](docs/hybrid.md#loading-a-registered-scene). In [starter](templates/starter/data/level.json), set `goal` in the `starter.rules` resource to a value from 1 to 500. Set the player's initial `x` in `starter.position`. Use `describe` for the scene schema and `validate` for game rules.
@@ -115,6 +118,20 @@ $hit = "samples/Relay/data/hit.json"
 - 명령 성공 시 표준 출력에 JSON 한 줄과 종료 코드 0을 반환한다. 입력 오류는 표준 오류에 JSON과 코드 2를 반환한다. 승패는 `state.status`로 판정한다.
 - `describe`로 레벨과 입력의 구조를 JSON Schema로 조회한다. 수치 범위 등 게임 규칙은 `validate`로 확인한다. `verify`는 틱 순서대로 `expect`에 지정한 상태 필드만 비교한다. 배열의 길이와 순서도 검사한다. 첫 불일치가 발생하면 표준 출력에 틱, 경로, 기대값, 실제값을 기록하고 코드 1로 종료한다.
 - 저장소의 [v1 입력 파일](samples/Relay/data/win.json)은 양의 틱 수와 이동 방향을 담은 구간의 배열이다. 각 축은 -1, 0, 1 중 하나이며 오른쪽과 아래쪽이 양수다. 대각선 이동 속도는 정규화한다.
+
+### 수정 전후 비교
+
+고치기 전에 `trace`로 기준 기록을 만들고, 고친 뒤 `diff`로 같은 입력을 다시 실행한다. 예를 들어 RELAY 씬에서 `relay.rules.speed`를 240에서 241로 바꾸면 이동 전인 0틱부터 리소스의 `speed`가 달라진다.
+
+```powershell
+dotnet run --project samples/Relay -- trace --replay samples/Relay/data/win.json --out artifacts/before.jsonl
+# 코드나 씬을 수정한 뒤 실행한다.
+dotnet run --project samples/Relay -- diff --before artifacts/before.jsonl --replay samples/Relay/data/win.json
+```
+
+같으면 종료 코드 0과 비교한 틱 수를 반환한다. 다르면 코드 1과 함께 `tick`, `differences`의 경로와 양쪽 값, 첫 입력 차이인 `input`을 확인한다. 두 파일을 비교할 때는 `--replay` 대신 `--after artifacts/after.jsonl`을 쓴다.
+
+파일은 새 이름으로 만든다. `--from 90 --to 110 --every 2 --entity player --fields engine.circle2d.position.x,relay.progress`로 범위를 좁힐 수 있다. 간격이 크면 `lastEqualTick`부터 차이가 발견된 틱까지 매 틱 다시 기록한다. 선택한 값이 같아도 전체 해시가 다르면 차이로 처리한다. 추적 파일에는 씬의 값과 입력, 시드가 포함될 수 있으므로 공개 전에 내용을 확인한다.
 
 ### 기록 v2와 재생 조건
 

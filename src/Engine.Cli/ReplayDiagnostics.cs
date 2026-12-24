@@ -15,6 +15,8 @@ internal sealed class ReplayDiagnostics
 
     public IEnumerable<string> WarningFields => _warnings.Select(w => w.Field);
 
+    public void Warn(string field, string message) => _warnings.Add((field, message));
+
     public void CheckScene(string recorded, string current, bool allow)
     {
         if (recorded == current) return;
