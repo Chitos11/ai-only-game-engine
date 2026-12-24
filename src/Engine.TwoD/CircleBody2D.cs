@@ -55,7 +55,7 @@ public sealed class Bounds2D
         if (!float.IsFinite(seconds) || seconds < 0)
             throw new ArgumentOutOfRangeException(nameof(seconds));
 
-        foreach (var body in world.Components<CircleBody2D>())
+        foreach (var body in world.Read<CircleBody2D>())
         {
             Vector2 p = body.Position + body.Velocity * seconds;
             Vector2 v = body.Velocity;

@@ -25,14 +25,16 @@ public readonly record struct Move
 public sealed record Spawn(string Id, Kind Kind, int X, int Y, int Vx = 0, int Vy = 0);
 public sealed record Level(int TimeLimitSeconds, int Speed, Spawn[] Entities);
 
-public sealed class Actor(Kind kind)
+public struct Actor(Kind kind)
 {
     public Kind Kind { get; } = kind;
     public bool Collected { get; internal set; }
 }
 
-public sealed class RelayGame : Simulation<Move>
+public sealed class RelayGame : SystemSimulation<Move>
 {
+    private readonly ComponentAction<Actor, CircleBody2D> _contact;
+    public IEnumerable<Entity> Actors => World.Entities.Where(IsActor);
     public Bounds2D Area { get; } = new(1120, 560);
     public Level Level { get; }
     public CircleBody2D Ship { get; }
@@ -73,35 +75,50 @@ public sealed class RelayGame : Simulation<Move>
         Ship = ships[0].Get<CircleBody2D>();
         Total = World.Components<Actor>().Count(a => a.Kind == Kind.Node);
         if (Total == 0) throw new InvalidDataException("At least one node is required.");
+
+        _contact = ResolveContact;
+        AddSystem(ApplyInput);
+        AddSystem(_ => Area.Move(World, DeltaSeconds));
+        AddSystem(_ => World.ForEach(_contact));
+        AddSystem(_ => CheckOutcome());
     }
 
-    protected override void Update(Move input)
+    private static bool IsActor(Entity entity) => entity.Has<Actor>() && entity.Has<CircleBody2D>();
+
+    private void ApplyInput(Move input)
     {
         var direction = new Vector2(input.X, input.Y);
         Ship.Velocity = direction == Vector2.Zero ? direction : Vector2.Normalize(direction) * Level.Speed;
-        Area.Move(World, DeltaSeconds);
+    }
 
-        foreach (var entity in World.Entities)
+    private void ResolveContact(Entity entity, ref Actor actor, ref CircleBody2D body)
+    {
+        if (Finished || actor.Kind == Kind.Ship || actor.Collected || !Ship.Touches(body)) return;
+        if (actor.Kind == Kind.Drone)
         {
-            var actor = entity.Get<Actor>();
-            if (actor.Kind == Kind.Ship || actor.Collected || !Ship.Touches(entity.Get<CircleBody2D>()))
-                continue;
-            if (actor.Kind == Kind.Drone)
-            {
-                Status = Outcome.Hit;
-                HitBy = entity.Id;
-                return;
-            }
-            actor.Collected = true;
-            Collected++;
+            Status = Outcome.Hit;
+            HitBy = entity.Id;
+            return;
         }
+        actor.Collected = true;
+        Collected++;
+    }
+
+    private void CheckOutcome()
+    {
         if (Collected == Total) Status = Outcome.Won;
         else if (TicksLeft == 1) Status = Outcome.Timeout;
     }
 
     public object Snapshot(string? id)
     {
-        IReadOnlyList<Entity> selection = id is null ? World.Entities : [World.Find(id)];
+        IEnumerable<Entity> selection = Actors;
+        if (id != null)
+        {
+            var actor = World.Find(id);
+            if (!IsActor(actor)) throw new KeyNotFoundException($"'{id}' is not a RELAY actor.");
+            selection = [actor];
+        }
         return new
         {
             Status, HitBy, TicksLeft, Collected, Total,

@@ -2,7 +2,7 @@
 
 A modular C# game engine for AI agents. Build a game, run a fixed number of ticks, inspect JSON state, and replay a bug without touching an editor.
 
-[Agent guide](AGENTS.md) · [Report an issue](https://github.com/Chitos11/ai-only-game-engine/issues/new?template=agent-report.yml) · [MIT license](LICENSE)
+[Agent guide](AGENTS.md) · [Hybrid API](docs/hybrid.md) · [Report an issue](https://github.com/Chitos11/ai-only-game-engine/issues/new?template=agent-report.yml) · [MIT license](LICENSE)
 
 C#으로 만든 AI 에이전트용 게임 엔진의 첫 프로토타입이다. Windows PC에서 **RELAY**를 직접 플레이하거나 같은 게임 로직을 창 없이 실행할 수 있다. AI는 JSON으로 입력을 재현하고 한 틱의 상태를 조회해 코드를 수정한 뒤, 같은 기록으로 결과를 비교한다.
 
@@ -54,14 +54,16 @@ $hit = "samples/Relay/data/hit.json"
 
 | 프로젝트 | 책임 |
 | --- | --- |
-| [Engine.Core](src/Engine.Core) | 고유 ID, 타입별 컴포넌트, 고정 틱, 입력 기록, JSON 처리 |
+| [Engine.Core](src/Engine.Core) | 고유 ID, 타입별 컴포넌트 저장소, 시스템 실행 순서, 고정 틱, 입력 기록, JSON 처리 |
 | [Engine.TwoD](src/Engine.TwoD) | 2D 좌표와 속도, 원 접촉, 사각 영역의 경계 제한과 반사 |
 | [Engine.Cli](src/Engine.Cli) | 명령 해석, 레벨 검사, 입력 재생, JSON 응답 |
 | [Engine.Windows](src/Engine.Windows) | WinForms 창, 키 입력, 화면 비율 유지, PNG 출력 |
 | [Relay.Game](samples/Relay.Game) | 60Hz 게임 규칙, 레벨 형식, 승패, AI가 읽을 수 있는 상태 |
 | [Relay](samples/Relay) | 모듈 조합, 실제 조작, GDI+ 샘플 렌더링 |
 
-각 게임은 필요한 프로젝트를 참조해 모듈을 조합한다. 새 게임은 `Simulation<TInput>`의 `Update`에 규칙을 작성하고 `GameCli`에 로더와 상태 조회 함수를 연결한다. 같은 입력으로 재현하려면 시스템 시간과 화면의 다시 그리기 횟수에 따라 게임 상태를 바꾸지 않는다.
+각 게임은 필요한 프로젝트를 참조해 모듈을 조합한다. 단순한 게임은 `Simulation<TInput>.Update`에 규칙을 작성한다. RELAY는 `SystemSimulation<Move>`에 입력 → 이동 → 접촉 → 승패 판정을 등록한다. 두 방식 모두 `GameCli`에 로더와 상태 조회 함수를 연결한다.
+
+객체를 만들 때는 `Spawn().Add()`를 사용한다. 실행 중에는 타입별로 모인 컴포넌트를 `Read<T>()`로 읽거나 `ForEach<T, U>()`로 두 컴포넌트를 함께 처리한다. 구조체는 `ref`로 수정하고 객체 생성과 삭제는 순회 사이에 처리한다. [예제와 제약](docs/hybrid.md)을 참고한다.
 
 향후 3D가 필요하면 `Engine.Core`를 참조하는 `Engine.ThreeD`를 추가한다. 공간 좌표, 카메라, 충돌은 해당 모듈에 두고 공통 코어의 틱과 입력 기록은 재사용한다. 코어의 2D 및 Windows 의존성은 [테스트](tests/Engine.Tests/CoreTests.cs)에서 검사한다.
 

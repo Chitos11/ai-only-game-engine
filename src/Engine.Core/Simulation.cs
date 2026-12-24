@@ -25,6 +25,30 @@ public abstract class Simulation<TInput>
     protected abstract void Update(TInput input);
 }
 
+/// <summary>Optional pipeline for games that split a tick into ordered systems.</summary>
+public abstract class SystemSimulation<TInput>(int tickRate) : Simulation<TInput>(tickRate)
+{
+    private readonly List<Action<TInput>> _systems = [];
+    private bool _started;
+
+    protected void AddSystem(Action<TInput> system)
+    {
+        ArgumentNullException.ThrowIfNull(system);
+        if (_started) throw new InvalidOperationException("Register systems before the first tick.");
+        _systems.Add(system);
+    }
+
+    protected sealed override void Update(TInput input)
+    {
+        _started = true;
+        foreach (var system in _systems)
+        {
+            system(input);
+            if (Finished) break;
+        }
+    }
+}
+
 /// <summary>Convert elapsed wall time to whole simulation steps without rounding each frame.</summary>
 public sealed class FixedStepClock
 {

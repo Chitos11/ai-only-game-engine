@@ -1,24 +1,31 @@
 namespace Engine.Core;
 
+public delegate void ComponentAction<T>(Entity entity, ref T component) where T : notnull;
+public delegate void ComponentAction<T, U>(Entity entity, ref T first, ref U second)
+    where T : notnull where U : notnull;
+
 public sealed class Entity
 {
-    private readonly Dictionary<Type, object> _components = [];
+    private World? _world;
 
-    internal Entity(string id) => Id = id;
+    internal Entity(World world, string id, long order) => (_world, Id, Order) = (world, id, order);
+    internal long Order { get; }
+    internal void Detach() => _world = null;
     public string Id { get; }
 
-    public Entity Add<T>(T component) where T : class
+    public Entity Add<T>(T component) where T : notnull
     {
         ArgumentNullException.ThrowIfNull(component);
-        if (!_components.TryAdd(typeof(T), component))
-            throw new InvalidOperationException($"'{Id}' already has a {typeof(T).Name}.");
+        if (_world is null) throw new InvalidOperationException($"'{Id}' has been removed.");
+        _world.Attach(this, component);
         return this;
     }
 
-    public bool Has<T>() where T : class => _components.ContainsKey(typeof(T));
+    public bool Has<T>() where T : notnull => _world?.Pool<T>()?.Has(this) == true;
 
-    public T Get<T>() where T : class =>
-        _components.TryGetValue(typeof(T), out var value) ? (T)value
+    /// <summary>For structs this returns a copy. Use World.ForEach to mutate a stored value.</summary>
+    public T Get<T>() where T : notnull =>
+        _world?.Pool<T>() is { } pool ? pool.Get(this)
             : throw new KeyNotFoundException($"'{Id}' has no {typeof(T).Name}.");
 }
 
@@ -27,14 +34,18 @@ public sealed class World
 {
     private readonly Dictionary<string, Entity> _byId = new(StringComparer.Ordinal);
     private readonly List<Entity> _ordered = [];
+    private readonly Dictionary<Type, IComponentPool> _pools = [];
+    private long _nextOrder;
+    private int _queryDepth;
     public IReadOnlyList<Entity> Entities { get; }
 
     public World() => Entities = _ordered.AsReadOnly();
 
     public Entity Spawn(string id)
     {
+        EnsureMutable();
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
-        var entity = new Entity(id);
+        var entity = new Entity(this, id, _nextOrder++);
         if (!_byId.TryAdd(id, entity))
             throw new ArgumentException($"Duplicate entity ID '{id}'.", nameof(id));
         _ordered.Add(entity);
@@ -45,13 +56,76 @@ public sealed class World
         _byId.TryGetValue(id, out var entity) ? entity
             : throw new KeyNotFoundException($"Unknown entity '{id}'.");
 
-    public bool Remove(string id) =>
-        _byId.Remove(id, out var entity) && _ordered.Remove(entity);
-
-    public IEnumerable<T> Components<T>() where T : class
+    public bool Remove(string id)
     {
-        foreach (var entity in _ordered)
-            if (entity.Has<T>())
-                yield return entity.Get<T>();
+        EnsureMutable();
+        if (!_byId.Remove(id, out var entity)) return false;
+        foreach (var pool in _pools.Values) pool.Remove(entity);
+        _ordered.Remove(entity);
+        entity.Detach();
+        return true;
+    }
+
+    internal ComponentPool<T>? Pool<T>() where T : notnull =>
+        (ComponentPool<T>?)_pools.GetValueOrDefault(typeof(T));
+
+    internal void Attach<T>(Entity entity, T value) where T : notnull
+    {
+        EnsureMutable();
+        var pool = Pool<T>();
+        if (pool is null) _pools.Add(typeof(T), pool = new ComponentPool<T>());
+        pool.Add(entity, value);
+    }
+
+    public IEnumerable<T> Components<T>() where T : notnull => Pool<T>()?.Items ?? [];
+
+    /// <summary>View of one column, valid until the next structural change to the world.</summary>
+    public ReadOnlySpan<T> Read<T>() where T : notnull =>
+        Pool<T>() is { } pool ? pool.Values : ReadOnlySpan<T>.Empty;
+
+    public void ForEach<T>(ComponentAction<T> visit) where T : notnull
+    {
+        ArgumentNullException.ThrowIfNull(visit);
+        if (Pool<T>() is not { } pool) return;
+        _queryDepth++;
+        try
+        {
+            var values = pool.Values;
+            var owners = pool.Owners;
+            for (int i = 0; i < values.Length; i++) visit(owners[i], ref values[i]);
+        }
+        finally { _queryDepth--; }
+    }
+
+    /// <summary>Merge two ordered columns without hashing or fetching unrelated entities.</summary>
+    public void ForEach<T, U>(ComponentAction<T, U> visit) where T : notnull where U : notnull
+    {
+        ArgumentNullException.ThrowIfNull(visit);
+        if (typeof(T) == typeof(U)) throw new ArgumentException("Query two distinct component types.");
+        if (Pool<T>() is not { } first || Pool<U>() is not { } second) return;
+        _queryDepth++;
+        try
+        {
+            var a = first.Owners;
+            var b = second.Owners;
+            var av = first.Values;
+            var bv = second.Values;
+            int i = 0, j = 0;
+            while (i < a.Length && j < b.Length)
+            {
+                if (a[i].Order < b[j].Order) { i++; continue; }
+                if (a[i].Order > b[j].Order) { j++; continue; }
+                visit(a[i], ref av[i], ref bv[j]);
+                i++;
+                j++;
+            }
+        }
+        finally { _queryDepth--; }
+    }
+
+    private void EnsureMutable()
+    {
+        if (_queryDepth != 0)
+            throw new InvalidOperationException("Spawn, attach and remove entities between queries.");
     }
 }

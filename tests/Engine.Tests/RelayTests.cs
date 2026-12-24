@@ -47,6 +47,17 @@ public class RelayTests
     }
 
     [Fact]
+    public void NonGameplayEntitiesCanShareTheWorldWithoutParticipatingInContacts()
+    {
+        var game = new RelayGame(GameJson.Read<Level>(Data("level.json")));
+        game.World.Spawn("camera").Add("debug marker");
+        game.Step(new(1, 0));
+        Assert.Equal(116, game.Ship.Position.X);
+        Assert.Equal(Outcome.Running, game.Status);
+        Assert.DoesNotContain("camera", GameJson.Write(game.Snapshot(null)));
+    }
+
+    [Fact]
     public void SingleEntityCanBeInspectedAtTimeOfInterest()
     {
         using var result = JsonDocument.Parse(Execute("run", "--replay", Data("win.json"),

@@ -24,7 +24,7 @@ internal static class RelayView
         int w = (int)game.Area.Size.X, h = (int)game.Area.Size.Y;
         g.SetClip(new Rectangle(0, 0, w, h));
         DrawGrid(g, w, h);
-        foreach (var entity in game.World.Entities)
+        foreach (var entity in game.Actors)
         {
             var actor = entity.Get<Actor>();
             var body = entity.Get<CircleBody2D>();
