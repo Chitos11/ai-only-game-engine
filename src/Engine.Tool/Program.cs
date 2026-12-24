@@ -70,28 +70,31 @@ internal static class Program
         Directory.CreateDirectory(staging);
         try
         {
-            Directory.CreateDirectory(Path.Combine(staging, "lib"));
-            string geometry = template == "skyway" ? "ThreeD" : "TwoD";
-            foreach (string module in new[] { "Core", "Cli", geometry, "Windows" })
+            Directory.CreateDirectory(Path.Combine(staging, "lib", "windows"));
+            void CopyLibrary(string library, bool windows = false)
             {
-                string file = $"Engine.{module}.dll";
+                string file = Path.Combine(windows ? "windows" : "", library + ".dll");
                 File.Copy(Path.Combine(Root, file), Path.Combine(staging, "lib", file));
             }
+            string geometry = template == "skyway" ? "ThreeD" : "TwoD";
+            foreach (string module in new[] { "Core", "Cli", geometry }) CopyLibrary($"Engine.{module}");
+            CopyLibrary("Engine.Windows", windows: true);
             if (template == "skyway" || action2d)
             {
                 string[] libraries = ["Engine.Direct3D11", "Vortice.Direct3D11", "Vortice.D3DCompiler",
                     "Vortice.DirectX", "Vortice.DXGI", "Vortice.Mathematics", "SharpGen.Runtime", "SharpGen.Runtime.COM"];
-                foreach (string library in libraries)
-                    File.Copy(Path.Combine(Root, library + ".dll"), Path.Combine(staging, "lib", library + ".dll"));
+                foreach (string library in libraries) CopyLibrary(library, windows: true);
                 const string notices = "THIRD-PARTY-NOTICES.txt";
                 File.Copy(Path.Combine(Root, notices), Path.Combine(staging, notices));
             }
             if (action2d)
             {
-                string[] libraries = ["Engine.ThreeD", "Engine.Audio", "Engine.Physics2D", "Aether.Physics2D",
+                CopyLibrary("Engine.Physics2D");
+                CopyLibrary("Aether.Physics2D");
+                CopyLibrary("Engine.ThreeD");
+                string[] libraries = ["Engine.Audio",
                     "NAudio.Core", "NAudio.Midi", "NAudio.WinMM", "NAudio.Vorbis", "NVorbis", "System.Numerics.Tensors"];
-                foreach (string library in libraries)
-                    File.Copy(Path.Combine(Root, library + ".dll"), Path.Combine(staging, "lib", library + ".dll"));
+                foreach (string library in libraries) CopyLibrary(library, windows: true);
                 foreach (var file in new[] { "ACTION2D.md", "ACTION2D-NOTICES.txt" })
                     File.Copy(Path.Combine(Root, file), Path.Combine(staging, file));
             }
@@ -106,11 +109,13 @@ internal static class Program
             if (template is "sunpost" or "skyway")
                 File.Copy(Path.Combine(Root, "templates", "relay", "data", "pickup.wav"),
                     Path.Combine(staging, "data", "pickup.wav"));
-            File.WriteAllText(Path.Combine(staging, name + ".csproj"), Project);
+            File.Copy(Path.Combine(Root, "Game.props"), Path.Combine(staging, "Directory.Build.props"));
+            File.WriteAllText(Path.Combine(staging, name + ".csproj"), Project.ReplaceLineEndings("\n"));
             string verify = template == "relay" ? "--replay data/hit.json --entity player" : "--replay data/win.json";
-            File.WriteAllText(Path.Combine(staging, "AGENTS.md"), Instructions(verify) +
-                (action2d ? Environment.NewLine + "See ACTION2D.md for the optional modules and notices." : "") +
-                (template == "skyway" ? Environment.NewLine + ShaderInstructions : ""));
+            string guide = Instructions(verify) +
+                (action2d ? "\nSee ACTION2D.md for physics on both systems and Windows-only audio and D3D11." : "") +
+                (template == "skyway" ? "\n" + ShaderInstructions : "");
+            File.WriteAllText(Path.Combine(staging, "AGENTS.md"), guide.ReplaceLineEndings("\n"));
             Directory.Move(staging, destination);
         }
         finally
@@ -122,23 +127,21 @@ internal static class Program
     private const string Project = """
         <Project Sdk="Microsoft.NET.Sdk">
           <PropertyGroup>
-            <TargetFramework>net10.0-windows</TargetFramework>
-            <UseWindowsForms>true</UseWindowsForms>
-            <OutputType>Exe</OutputType>
-            <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
             <Nullable>enable</Nullable>
             <ImplicitUsings>enable</ImplicitUsings>
           </PropertyGroup>
           <ItemGroup>
             <Reference Include="lib/*.dll" />
+            <Reference Include="lib/windows/*.dll" Condition="'$(EngineHeadless)' != 'true'" />
             <None Update="data/**/*;ENGINE-LICENSE.txt;THIRD-PARTY-NOTICES.txt;REPORTING.md;ACTION2D.md;ACTION2D-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
+            <None Update="data/**/*.wav;data/**/*.hlsl" Condition="'$(EngineHeadless)' == 'true'" CopyToOutputDirectory="Never" />
           </ItemGroup>
         </Project>
         """;
 
     private const string ShaderInstructions = """
 
-        ## Editing shaders
+        ## Editing shaders on Windows
 
         Edit data/Surface.hlsl or supply another trusted file with VSMain and PSMain.
         Use the same replay tick for both captures. Check renderer.backend in the JSON response.
@@ -152,7 +155,8 @@ internal static class Program
     private static string Instructions(string replay) => $"""
         # Developing this game
 
-        Use the Windows .NET 10 SDK or later. Run the following commands from this directory.
+        Use the .NET 10 SDK on Windows or Linux. Both support describe, validate, run, verify,
+        inspect, snapshot, trace, diff and report. Run these commands from this directory.
 
             dotnet run -- describe
             dotnet run -- validate --scene data/level.json
@@ -160,10 +164,18 @@ internal static class Program
             dotnet run -- snapshot --replay data/win.json --ticks 15
             dotnet run -- run --replay data/win.json
             dotnet run -- verify {replay} --checks data/checks.json
+            dotnet publish -c Release -o ../game-build
+
+        Only the Windows desktop build supports capture, play and recording.
+
             dotnet run -- capture --replay data/win.json --ticks 15 --out preview.png
             dotnet run -- play --record round.json
             dotnet run -- run --replay round.json
-            dotnet publish -c Release -o ../game-build
+
+        Running without arguments starts play on Windows and shows help in headless builds. Override the
+        default with dotnet run -p:EngineHeadless=true -- --help or compile for Windows with
+        dotnet build -p:EngineHeadless=false. Keep Directory.Build.props and lib/windows
+        when moving between systems. Put Windows-specific code in *.Windows.cs files.
 
         Edit the C# source and data/level.json. Use the scene schema in describe for registered names.
         List entities in spawn order and supply every coordinate of each vector.

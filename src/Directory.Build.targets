@@ -1,0 +1,8 @@
+<Project>
+  <!-- Engine.Tool needs each Windows library and its NuGet runtime DLLs, even on Linux. -->
+  <Target Name="GetTemplateLibraries" DependsOnTargets="GetTargetPath;ResolvePackageAssets" Returns="@(_TemplateLibrary)">
+    <ItemGroup>
+      <_TemplateLibrary Include="$(TargetPath);@(RuntimeCopyLocalItems)" />
+    </ItemGroup>
+  </Target>
+</Project>

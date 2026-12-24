@@ -2,6 +2,17 @@
 
 Add `--modules action2d` to `engine new` with `starter`, `relay` or `sunpost`. The option includes libraries and this guide. Existing gameplay and drawing callbacks stay unchanged. Keep ACTION2D-NOTICES.txt, THIRD-PARTY-NOTICES.txt and ENGINE-LICENSE.txt with distributed builds.
 
+| Module | Windows desktop | Linux and Windows headless |
+| --- | --- | --- |
+| Engine.Core, Engine.Cli | Simulation, scenes, CLI | Simulation, scenes, CLI |
+| Engine.TwoD, Engine.ThreeD | Geometry and simulation | Geometry and simulation |
+| Engine.Physics2D | Rigid bodies, joints and queries | Rigid bodies, joints and queries |
+| Engine.Windows | Window, XInput, UI, PNG | Unavailable |
+| Engine.Direct3D11 | GPU and WARP rendering | Unavailable |
+| Engine.Audio | Mixing and playback | Unavailable |
+
+Keep the complete project when switching systems. Put presentation code in `*.Windows.cs` or guard it with `#if WINDOWS`. The headless target omits the assemblies under `lib/windows`. Use `dotnet run -p:EngineHeadless=true -- validate` to try this build on Windows.
+
 ## Experimental status and replay limits
 
 All `action2d` modules are experimental. Their APIs may change. In particular, `Scene`, `SceneSet` and `Prefab` may change as M1-4 and M3 introduce a common scene format. The public API of `SpriteRenderer2D` may also change with the shared rendering layer planned for M2.

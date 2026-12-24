@@ -87,7 +87,7 @@ def samples():
                 result = cli(app, command, "--replay", replay)
                 require(result["tick"] == tick, result)
         if name == "Relay":
-            # Captured by Windows play --record with the D key held to impact.
+            # Windows play --record received 56 D inputs through the window step callback.
             tape = Path("tests/PlatformProbe/relay-windows.json")
             cli(app, "validate", "--replay", tape)
             require(cli(app, "run", "--replay", tape) == cli(app, "run", "--replay", data / "hit.json"),
@@ -146,7 +146,8 @@ def projects():
                     manifest[path] = None if file.suffix == ".dll" else hashlib.sha256(file.read_bytes()).hexdigest()
             if key == "action2d":
                 (project / "PhysicsProbe.cs").write_text(PHYSICS, encoding="utf-8")
-            build(project, "-p:EngineHeadless=true")
+            # Use the native Linux default and exercise the override on Windows.
+            build(project, *(["-p:EngineHeadless=true"] if WINDOWS else []))
             app = binary(project, "TestGame", False)
             check_portable(app)
             data = project / "data"
@@ -189,6 +190,16 @@ def record(folder):
             options = ["--seed", "314159"] if name == "random" else []
             result = cli(binary(probe, "PlatformProbe", False), name, "trace", "--out", target,
                          "--to", str(tick), *options)
+            # Counted frames alone could hide an unregistered or idle probe.
+            lines = target.read_text(encoding="utf-8").splitlines()
+            first, last = json.loads(lines[1]), json.loads(lines[-2])
+            require(first["entities"] and first["entities"] != last["entities"], f"Inactive {name} probe")
+            if name == "random":
+                streams = last["resources"]["engine.random"]
+                require(streams["seed"] == 314159 and set(streams["streams"]) == {"loot", "spawn"}, streams)
+            elif name == "physics":
+                motion = last["entities"][0]["components"]["probe.motion"]
+                require(motion["collisions"] > 0 and motion["angle"] != 0, motion)
         else:
             game, replay = name.split("-")
             project = Path("samples") / game

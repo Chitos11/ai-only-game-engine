@@ -1,16 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <TargetFramework>net10.0-windows</TargetFramework>
-    <OutputType>Exe</OutputType>
-    <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
-    <UseWindowsForms>true</UseWindowsForms>
-    <EnableWindowsTargeting>true</EnableWindowsTargeting>
-  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Engine.Cli/Engine.Cli.csproj" />
-    <ProjectReference Include="../../src/Engine.Windows/Engine.Windows.csproj" />
+    <ProjectReference Include="../../src/Engine.Windows/Engine.Windows.csproj" Condition="'$(EngineHeadless)' != 'true'" />
     <ProjectReference Include="../Relay.Game/Relay.Game.csproj" />
-    <None Update="data/*.json;data/*.wav" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="data/*.wav" Condition="'$(EngineHeadless)' != 'true'" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="data/*.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../docs/REPORTING.md" Link="REPORTING.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

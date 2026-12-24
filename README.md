@@ -1,27 +1,28 @@
 # AI-Only Game Engine
 
-A modular C# game engine for AI agents. Build 2D games and basic 3D games on Windows, run a fixed number of ticks, inspect JSON state and replay a bug without touching an editor.
+A modular C# game engine for AI agents. Build and test 2D and basic 3D games on Windows or Linux. Replay inputs, inspect JSON state and compare ticks without an editor. Play and capture frames on Windows.
 
 [Agent guide](AGENTS.md) · [Hybrid API](docs/hybrid.md) · [Issue guide](docs/REPORTING.md) · [Report an issue](https://github.com/Chitos11/ai-only-game-engine/issues/new?template=agent-report.yml) · [MIT license](LICENSE)
 
 ## Create a standalone game
 
-Use Windows and the .NET 10 SDK or later. The generator puts the engine DLLs, source, scenes, replay checks and reporting guide into a new folder. Projects have no path dependency on this checkout.
+Use the .NET 10 SDK on Windows or Linux. The generator puts the engine DLLs, source, scenes, replay checks and reporting guide into a new folder. Keep the entire source folder, including `Directory.Build.props` and `lib/windows`, when moving between systems.
 
 ```powershell
 dotnet run --project src/Engine.Tool -- templates
 dotnet run --project src/Engine.Tool -- new --template sunpost --name Courier --out ../Courier
-Set-Location ../Courier
+cd ../Courier
 dotnet run -- describe
 dotnet run -- validate --scene data/level.json
 dotnet run -- inspect --ticks 100 --replay data/win.json
 dotnet run -- snapshot --ticks 100 --replay data/win.json
 dotnet run -- verify --replay data/win.json --checks data/checks.json
-dotnet run -- play
 dotnet publish -c Release -o ../Courier-build
 ```
 
-Use `play --record round.json` to save a new v2 recording. Replay it with `run --replay round.json`. Keep the original scene. The bundled v1 input arrays also work. See [recording and replay](docs/hybrid.md#recording-and-replay) for the file format, compatibility checks and seed support.
+Both systems support `describe`, `validate`, `run`, `verify`, `inspect`, `snapshot`, `trace`, `diff` and `report`. Only the Windows desktop build supports `play`, `capture` and audio output. Without arguments the desktop build starts play and the headless build prints help. See [build selection and cross-platform replay checks](docs/platforms.md).
+
+On Windows use `dotnet run -- play --record round.json` to save a new v2 recording. Replay it on either system with `dotnet run -- run --replay round.json`. Keep the original scene. The bundled v1 input arrays also work. See [recording and replay](docs/hybrid.md#recording-and-replay) for the file format, compatibility checks and seed support.
 
 Before editing, run `dotnet run -- trace --replay data/win.json --out before.jsonl`.
 After editing, run `dotnet run -- diff --before before.jsonl --replay data/win.json` to find the first changed tick, entity and field. See [comparing traces](docs/hybrid.md#comparing-traces).
@@ -30,7 +31,7 @@ Choose `starter` for minimal code, `relay` for top-down movement, `sunpost` for 
 
 All four templates load `data/level.json` as a [registered scene](docs/hybrid.md#loading-a-registered-scene). In [starter](templates/starter/data/level.json), set `goal` in the `starter.rules` resource to a value from 1 to 500. Set the player's initial `x` in `starter.position`. Use `describe` for the scene schema and `validate` for game rules.
 
-For a 2D game, append `--modules action2d` to the `new` command to include rigid bodies, GPU sprites and streaming audio. See [2D action modules](docs/action2d.md) for animation events, scene lifetime, input and a fixed-tick example.
+For a 2D game, append `--modules action2d` to use physics on both systems and GPU sprites and audio on Windows. See [2D action modules](docs/action2d.md) for animation events, scene lifetime, input and a fixed-tick example.
 
 ## 이슈 검토
 
@@ -40,13 +41,24 @@ For a 2D game, append `--modules action2d` to the `new` command to include rigid
 
 재현한 버그에는 회귀 테스트를 추가한다. 기존 API와 동작을 유지하는 작은 수정은 검증 후 반영한다. 설계 변경이나 호환성에 영향을 주는 수정은 PR로 검토한다. [검토 대기열 사용법](docs/issue-review.md)
 
-Windows PC에서 2D 게임 **RELAY**, **SUNPOST**와 3D 게임 **SKYWAY**를 직접 플레이하거나 같은 게임 로직을 창 없이 실행할 수 있다. AI는 JSON으로 입력을 재현하고 한 틱의 상태를 조회해 코드를 수정한 뒤, 같은 기록으로 결과를 비교한다.
+Windows와 Linux에서 같은 명령으로 **RELAY**, **SUNPOST**, **SKYWAY**를 검증한다. AI는 JSON으로 입력을 재현하고 한 틱의 상태를 조회해 코드를 수정한 뒤, 같은 기록으로 결과를 비교한다.
 
 ## 바로 실행
 
-빌드된 폴더가 있으면 `artifacts/Relay/Relay.exe`를 실행한다. 같은 폴더의 DLL과 `data`가 필요하다. 실행 환경은 Windows용 .NET 10 Desktop Runtime이다.
+저장소 루트에서 .NET 10 SDK로 실행한다. 대상 프레임워크는 OS에 따라 하나만 선택된다. Linux에서는 인수 없이 실행하면 도움말이 나온다. Windows에서도 `dotnet run --project samples/Relay -p:EngineHeadless=true -- --help`로 같은 빌드를 시험할 수 있다.
 
-소스에서 시작할 때는 Windows에서 .NET SDK 10 이상을 사용한다. 모든 명령은 저장소 루트 기준이다.
+```sh
+dotnet run --project samples/Relay -- --help
+dotnet run --project samples/Relay -- run --replay samples/Relay/data/win.json
+dotnet run --project samples/Relay -- inspect --replay samples/Relay/data/hit.json --ticks 55 --entity player
+dotnet test tests/Engine.Tests -c Release
+```
+
+`play`, `play --record`, `capture`, 창과 소리 출력은 Windows 데스크톱 빌드에서만 지원한다. 녹화한 입력은 Linux에서도 재생할 수 있다. [두 OS에서 비교한 틱과 검증 범위](docs/platforms.md)를 참고한다.
+
+### Windows에서 플레이
+
+빌드된 폴더가 있으면 `artifacts/Relay/Relay.exe`를 실행한다. 같은 폴더의 DLL과 `data`가 필요하다. 실행 환경은 Windows용 .NET 10 Desktop Runtime이다.
 
 PowerShell 7.2 이상에서 `./tools/Package-Windows.ps1`을 실행하면 `artifacts/releases`에 로컬 배포 ZIP을 만들고 압축을 푼 결과까지 검증한다. 같은 파일이 있으면 `-Output`으로 새 경로를 지정한다. 배포 파일은 Git에 포함하지 않는다.
 
@@ -66,7 +78,7 @@ dotnet publish samples/Relay -c Release --no-build -o artifacts/Relay
 [씬](samples/Sunpost/data/level.json)의 `sunpost.map` 리소스에서 제한 시간 `timeLimit`을 1~600초로 설정한다. `rows`에는 같은 길이의 행을 넣고 벽은 `#`, 빈칸은 `.`으로 표시한다. 한 칸은 16×16이다. 배달부 하나(`engine.boxbody2d`), 우체통 하나(`sunpost.postbox`), 편지 한 개 이상(`sunpost.letter`)을 각각 엔티티로 배치한다. 기본 배달부는 칸 중심 (40, 136)보다 1픽셀 아래인 (40, 137)에서 시작한다. 배달부의 몸 전체와 우체통·편지의 위치가 지도 안의 빈 공간에 있어야 한다.
 
 ```powershell
-dotnet run --project samples/Sunpost -- play
+dotnet run --project samples/Sunpost -- play  # Windows
 dotnet run --project samples/Sunpost -- validate --scene samples/Sunpost/data/level.json
 dotnet run --project samples/Sunpost -- inspect --component sunpost.letter
 dotnet run --project samples/Sunpost -- verify --replay samples/Sunpost/data/win.json --checks samples/Sunpost/data/checks.json
@@ -79,8 +91,9 @@ dotnet run --project samples/Sunpost -- verify --replay samples/Sunpost/data/win
 [씬](samples/Skyway/data/level.json)에서 조종사는 `engine.boxbody3d`, 관문은 `skyway.gate`, 벽은 `engine.box3d`, 코어는 `skyway.powercore`로 배치한다. 바닥은 코드에서 만든다. SUNPOST와 SKYWAY는 컴포넌트로 역할을 찾으므로 엔티티 ID를 바꿀 수 있다. ID로 상태를 조회하는 명령과 검증 파일도 새 이름에 맞춘다.
 
 ```powershell
-dotnet run --project samples/Skyway -- play
 dotnet run --project samples/Skyway -- verify --replay samples/Skyway/data/win.json --checks samples/Skyway/data/checks.json
+# 아래 명령은 Windows 전용이다.
+dotnet run --project samples/Skyway -- play
 dotnet run --project samples/Skyway -- capture --replay samples/Skyway/data/win.json --ticks 100 --out artifacts/skyway.png
 dotnet run --project samples/Skyway -- capture --renderer warp --shader samples/Skyway/data/Prism.hlsl --replay samples/Skyway/data/win.json --ticks 100 --out artifacts/prism.png
 ```
@@ -227,6 +240,6 @@ dotnet run --project samples/Relay -- inspect --scene artifacts/health.json --co
 
 2D와 3D는 공통 코어의 고정 틱과 입력 기록을 재사용한다. 코어가 2D와 3D 모듈이나 Windows에 의존하지 않는지 [테스트](tests/Engine.Tests/CoreTests.cs)에서 검사한다.
 
-2D 모듈에서 카메라, 타일맵, 프레임 애니메이션과 사각 충돌을 처리한다. Windows의 `Canvas2D`로 스프라이트와 UI를 그리고 `SoundBank`로 짧은 WAV 효과음을 한 채널로 재생한다. RELAY의 수집 효과음은 Sound로 제작했다. 입력 재현은 동일 실행 환경과 동일 데이터에서 검증했다.
+2D 모듈에서 카메라, 타일맵, 프레임 애니메이션과 사각 충돌을 처리한다. Windows의 `Canvas2D`로 스프라이트와 UI를 그리고 `SoundBank`로 짧은 WAV 효과음을 한 채널로 재생한다. RELAY의 수집 효과음은 Sound로 제작했다.
 
 새 2D 프로젝트에서 물리 시뮬레이션, D3D11 스프라이트 배치, 오디오 믹서를 함께 사용하려면 `dotnet run --project src/Engine.Tool -- new --template sunpost --modules action2d --name Journey --out ../Journey`로 생성한다. 기존 게임의 그리기와 물리 코드는 그대로 유지된다. [모듈 사용법](docs/action2d.md)을 참고한다.

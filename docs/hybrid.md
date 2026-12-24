@@ -253,6 +253,10 @@ private float SparkAngle() => _effects.GetStream("sparks").NextFloat() * MathF.T
 
 ## Recording and replay
 
+Use the Windows desktop build to record. Both Windows and Linux can replay the
+same inputs, including v2 recordings. See [platform checks](platforms.md) for
+the exact traces compared on x64.
+
 `play --record FILE.json` reserves a new file before play. It captures the
 scene hash, tick rate, versions and optional seed at startup. Append input
 before each `Step` so a failed update can be reproduced. On restart, rebuild
@@ -313,7 +317,7 @@ seed, and a conflicting explicit seed fails. A game with only `Load` can
 still have a fixed random resource. Its seed is recorded and must match on
 playback. None of the four templates requires randomness or accepts `--seed`.
 
-`run`, `verify`, `validate`, `inspect`, `snapshot`, `capture`, `report`, `trace` and `diff --replay`
+`run`, `verify`, `validate`, `inspect`, `snapshot`, `capture` (Windows), `report`, `trace` and `diff --replay`
 check v2 before advancing. Different scenes fail with exit 2 and both
 hashes. Use `--scene-mismatch allow` only for a deliberate comparison.
 It cannot override a tick rate or seed mismatch, including a missing seed.

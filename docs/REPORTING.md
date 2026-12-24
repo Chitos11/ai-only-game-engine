@@ -23,7 +23,8 @@ Record the resulting URL for the operator. Watch for requests for more evidence.
 
 ## Recording a reproduction
 
-Use `play --record round.json` with a new filename. Keep the starting scene.
+On the Windows desktop build, use `play --record round.json` with a new filename.
+Replay and prepare a draft on either Windows or Linux. Keep the starting scene.
 Restart with the same scene and seed to record a fresh round. The v2 file
 contains metadata and the last round's inputs. The supplied v1 arrays
 still work. Check `validate --scene FILE` locally for the scene hash.

@@ -1,7 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0-windows</TargetFramework>
-    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <OutputType>Exe</OutputType>
     <AssemblyName>engine</AssemblyName>
   </PropertyGroup>
@@ -9,10 +7,11 @@
     <ProjectReference Include="../Engine.Cli/Engine.Cli.csproj" />
     <ProjectReference Include="../Engine.TwoD/Engine.TwoD.csproj" />
     <ProjectReference Include="../Engine.ThreeD/Engine.ThreeD.csproj" />
-    <ProjectReference Include="../Engine.Direct3D11/Engine.Direct3D11.csproj" />
-    <ProjectReference Include="../Engine.Windows/Engine.Windows.csproj" />
     <ProjectReference Include="../Engine.Physics2D/Engine.Physics2D.csproj" />
-    <ProjectReference Include="../Engine.Audio/Engine.Audio.csproj" />
+    <WindowsLibrary Include="../Engine.Windows/Engine.Windows.csproj;../Engine.Direct3D11/Engine.Direct3D11.csproj;../Engine.Audio/Engine.Audio.csproj" />
+    <ProjectReference Include="@(WindowsLibrary)" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
+    <Content Include="../Engine.Direct3D11/THIRD-PARTY-NOTICES.txt" Link="THIRD-PARTY-NOTICES.txt" />
+    <Content Include="../../samples/Game.props" Link="Game.props" />
     <Content Include="../../docs/action2d.md" Link="ACTION2D.md" />
     <Content Include="ACTION2D-NOTICES.txt" />
     <Content Include="../../LICENSE" Link="LICENSE" />
@@ -27,4 +26,14 @@
              Link="templates/skyway/data/%(Filename)%(Extension)" />
     <Content Update="@(Content)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- Ship the desktop libraries as template data, outside the tool's runtime graph. -->
+  <Target Name="CollectWindowsLibraries" BeforeTargets="AssignTargetPaths">
+    <MSBuild Projects="@(WindowsLibrary)" Targets="GetTemplateLibraries" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="_WindowsFiles" />
+    </MSBuild>
+    <ItemGroup>
+      <Content Include="@(_WindowsFiles)" Link="windows/%(Filename)%(Extension)"
+               CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
 </Project>

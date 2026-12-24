@@ -13,6 +13,8 @@ jobs:
   windows:
     runs-on: windows-latest
     timeout-minutes: 15
+    outputs:
+      projects: ${{ steps.scaffold.outputs.projects }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -70,3 +72,69 @@ jobs:
             Write-Output "::error::Distribution test failed in $script at line $($_.InvocationInfo.ScriptLineNumber). $reason"
             throw
           }
+      - name: Check desktop and headless builds without cleaning
+        run: python tests/check_platform.py samples
+      - name: Verify standalone headless games and inventory the generated files
+        id: scaffold
+        run: python tests/check_platform.py projects
+      - name: Trace Windows games and probes
+        run: python tests/check_platform.py record artifacts/traces
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-traces
+          path: artifacts/traces/*.jsonl
+          if-no-files-found: error
+          retention-days: 1
+
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      projects: ${{ steps.scaffold.outputs.projects }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet build GameEngine.slnx -c Release
+      - run: dotnet test tests/Engine.Tests -c Release --no-build
+      - name: Check native commands, Windows cross-compilation and v2 playback
+        run: python3 tests/check_platform.py samples
+      - name: Verify standalone headless games and inventory the generated files
+        id: scaffold
+        run: python3 tests/check_platform.py projects
+      - name: Trace Linux games and probes
+        run: python3 tests/check_platform.py record artifacts/traces
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-traces
+          path: artifacts/traces/*.jsonl
+          if-no-files-found: error
+          retention-days: 1
+
+  compare:
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: '*-traces'
+          path: artifacts
+      - name: Compare every tick and check rejection of an edited frame
+        run: |
+          dotnet build samples/Relay -c Release
+          python3 tests/check_platform.py compare artifacts/windows-traces artifacts/linux-traces
+      - name: Compare generated paths and file content
+        env:
+          WINDOWS_DIGEST: ${{ needs.windows.outputs.projects }}
+          LINUX_DIGEST: ${{ needs.linux.outputs.projects }}
+        run: test -n "$WINDOWS_DIGEST" && test "$WINDOWS_DIGEST" = "$LINUX_DIGEST"

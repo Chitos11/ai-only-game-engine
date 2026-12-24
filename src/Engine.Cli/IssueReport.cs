@@ -81,7 +81,7 @@ public static class IssueReport
         if (diagnostics.WarningFields.Any())
             actual += $"\nReplay warnings ({string.Join(", ", diagnostics.WarningFields)}).";
 
-        string example = $"Game.exe {command}";
+        string example = OperatingSystem.IsWindows() ? $"Game.exe {command}" : $"dotnet run -- {command}";
         if (options.ContainsKey("--scene")) example += " --scene scene.json";
         if (options.ContainsKey("--replay")) example += " --replay replay.json";
         if (options.ContainsKey("--seed")) example += " --seed SEED";

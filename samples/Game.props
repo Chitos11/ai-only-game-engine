@@ -1,0 +1,15 @@
+<Project>
+  <!-- Imported early, also shipped as Directory.Build.props in standalone games. -->
+  <PropertyGroup>
+    <EngineHeadless Condition="'$(EngineHeadless)' == '' And '$(OS)' != 'Windows_NT'">true</EngineHeadless>
+    <TargetFramework Condition="'$(EngineHeadless)' == 'true'">net10.0</TargetFramework>
+    <TargetFramework Condition="'$(EngineHeadless)' != 'true'">net10.0-windows</TargetFramework>
+    <!-- Keep NuGet assets separate as well as the per-framework compiler outputs. -->
+    <MSBuildProjectExtensionsPath>obj/$(TargetFramework)/</MSBuildProjectExtensionsPath>
+    <OutputType>Exe</OutputType>
+    <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
+    <UseWindowsForms Condition="'$(EngineHeadless)' != 'true'">true</UseWindowsForms>
+    <EnableWindowsTargeting Condition="'$(EngineHeadless)' != 'true'">true</EnableWindowsTargeting>
+    <DefaultItemExcludes Condition="'$(EngineHeadless)' == 'true'">$(DefaultItemExcludes);**/*.Windows.cs</DefaultItemExcludes>
+  </PropertyGroup>
+</Project>

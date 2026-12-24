@@ -41,6 +41,10 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     public string[] Renderers { get; init; } = [];
     public Func<string, string?, IGameView<TGame, TInput>>? OpenView { get; init; }
 
+    /// <summary>Application entry point. No arguments starts an available view or displays help.</summary>
+    public int RunApp(string[] args, TextWriter? output = null, TextWriter? error = null) =>
+        Run(args.Length == 0 && (Play != null || OpenView != null) ? ["play"] : args, output, error);
+
     public int Run(string[] args, TextWriter? output = null, TextWriter? error = null)
     {
         output ??= Console.Out;
@@ -163,7 +167,11 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
 
         string command = args[0];
         if (!commands.TryGetValue(command, out var allowed))
+        {
+            if (command is "play" or "capture")
+                throw new ArgumentException($"'{command}' requires a Windows build with presentation support.");
             throw new ArgumentException($"Unknown command '{command}'. Use --help.");
+        }
         var options = new Dictionary<string, string>();
         for (int i = 1; i < args.Length; i += 2)
         {

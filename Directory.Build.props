@@ -6,4 +6,6 @@
     <Deterministic>true</Deterministic>
     <Version>1.2.0</Version>
   </PropertyGroup>
+  <Import Project="samples/Game.props"
+          Condition="'$(MSBuildProjectName)' == 'Relay' Or '$(MSBuildProjectName)' == 'Sunpost' Or '$(MSBuildProjectName)' == 'Skyway'" />
 </Project>

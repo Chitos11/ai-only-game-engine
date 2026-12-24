@@ -1,56 +1,22 @@
 using Engine.Cli;
-using Engine.Core;
+#if WINDOWS
 using Engine.Windows;
+#endif
 
 namespace Relay;
 
-internal static class Program
+internal static partial class Program
 {
     [STAThread]
-    private static int Main(string[] args)
+    private static int Main(string[] args) => new GameCli<RelayGame, Move>
     {
-        return new GameCli<RelayGame, Move>
-        {
-            DefaultScene = Path.Combine(AppContext.BaseDirectory, "data", "level.json"),
-            RegisterComponents = RelayGame.RegisterComponents,
-            Load = RelayGame.Load,
-            Inspect = (game, id) => game.Snapshot(id),
-            Play = Play,
-            Capture = (game, path) => GameWindow.SavePng(RelayView.Canvas, path, g => RelayView.Draw(g, game))
-        }.Run(args.Length == 0 ? ["play"] : args);
-    }
-
-    private static void Play(RelayGame game, Recording<Move>? recording)
-    {
-        ApplicationConfiguration.Initialize();
-        using var window = CreateWindow(game, recording);
-        window.Run();
-    }
-
-    private static GameWindow CreateWindow(RelayGame game, Recording<Move>? recording)
-    {
-        bool started = false;
-        var sounds = new SoundBank();
-        sounds.Load("pickup", Path.Combine(AppContext.BaseDirectory, "data", "pickup.wav"));
-        var window = new GameWindow("RELAY", RelayView.Canvas, game.TickRate, keys =>
-        {
-            int Held(Keys a, Keys b) => keys.Contains(a) || keys.Contains(b) ? 1 : 0;
-            var move = new Move(Held(Keys.D, Keys.Right) - Held(Keys.A, Keys.Left),
-                Held(Keys.S, Keys.Down) - Held(Keys.W, Keys.Up));
-            started |= move != default;
-            if (!started || game.Finished) return;
-            recording?.Append(move);
-            int before = game.Collected;
-            game.Step(move);
-            if (game.Collected > before) sounds.Play("pickup");
-        }, g => RelayView.Draw(g, game), () =>
-        {
-            game = game.Restart();
-            recording?.Clear();
-            started = false;
-        });
-        window.KeyDown += (_, e) => { if (e.KeyCode == Keys.M) sounds.Muted = !sounds.Muted; };
-        window.Disposed += (_, _) => sounds.Dispose();
-        return window;
-    }
+        DefaultScene = Path.Combine(AppContext.BaseDirectory, "data", "level.json"),
+        RegisterComponents = RelayGame.RegisterComponents,
+        Load = RelayGame.Load,
+        Inspect = (game, id) => game.Snapshot(id),
+#if WINDOWS
+        Play = Play,
+        Capture = (game, path) => GameWindow.SavePng(RelayView.Canvas, path, g => RelayView.Draw(g, game))
+#endif
+    }.RunApp(args);
 }

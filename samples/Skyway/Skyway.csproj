@@ -1,19 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <TargetFramework>net10.0-windows</TargetFramework>
-    <OutputType>Exe</OutputType>
-    <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
-    <UseWindowsForms>true</UseWindowsForms>
-    <EnableWindowsTargeting>true</EnableWindowsTargeting>
-  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Engine.Cli/Engine.Cli.csproj" />
-    <ProjectReference Include="../../src/Engine.Windows/Engine.Windows.csproj" />
-    <ProjectReference Include="../../src/Engine.Direct3D11/Engine.Direct3D11.csproj" />
-    <None Include="../../src/Engine.Direct3D11/Shaders/Surface.hlsl" Link="data/Surface.hlsl" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="../../src/Engine.Windows/Engine.Windows.csproj" Condition="'$(EngineHeadless)' != 'true'" />
+    <ProjectReference Include="../../src/Engine.Direct3D11/Engine.Direct3D11.csproj" Condition="'$(EngineHeadless)' != 'true'" />
+    <None Include="../../src/Engine.Direct3D11/Shaders/Surface.hlsl" Condition="'$(EngineHeadless)' != 'true'" Link="data/Surface.hlsl" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../Skyway.Game/Skyway.Game.csproj" />
-    <None Update="data/*.json;data/*.hlsl" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="data/*.hlsl" Condition="'$(EngineHeadless)' != 'true'" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="data/*.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../docs/REPORTING.md" Link="REPORTING.md" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../Relay/data/pickup.wav" Link="data/pickup.wav" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../Relay/data/pickup.wav" Condition="'$(EngineHeadless)' != 'true'" Link="data/pickup.wav" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
