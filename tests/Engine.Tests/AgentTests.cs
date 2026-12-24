@@ -28,6 +28,24 @@ public sealed class AgentTests : IDisposable
     }
 
     [Fact]
+    public void DesktopEntryPointDefaultsToPlayWithoutChangingLibraryHelp()
+    {
+        int plays = 0;
+        var cli = new GameCli<RelayGame, Move>
+        {
+            DefaultScene = Data("level.json"),
+            Load = RelayGame.Load,
+            Inspect = (game, id) => game.Snapshot(id),
+            Play = (_, _) => plays++
+        };
+        Assert.Equal(0, cli.Run([], TextWriter.Null));
+        Assert.Equal(0, cli.RunApp(["--help"], TextWriter.Null));
+        Assert.Equal(0, plays);
+        Assert.Equal(0, cli.RunApp([], TextWriter.Null));
+        Assert.Equal(1, plays);
+    }
+
+    [Fact]
     public void HeadlessHostDefaultsToHelpAndExplainsUnavailablePresentationCommands()
     {
         var (code, help) = Invoke();
