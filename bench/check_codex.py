@@ -8,6 +8,9 @@ from fixtures import HERE
 
 
 class Native(unittest.TestCase):
+    def test_bundled_sandbox(self):
+        self.assertTrue((TOOL.parent / "codex-resources/bwrap").is_file())
+
     def test_preflight(self):
         check = subprocess.run([sys.executable, HERE / "measure.py", "--codex", TOOL, "--preflight"],
                                capture_output=True, text=True, timeout=840)
