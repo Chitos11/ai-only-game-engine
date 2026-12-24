@@ -7,7 +7,7 @@
     "task": "ai/tasks/M1-2.md",
     "review": null,
     "branch": "engine/M1-2",
-    "base_commit": "6b1e739b453b842c46322346d473cd82f9be9de4",
+    "base_commit": "064a86c1b9d997227d1da5110408cf8f1c0f7299",
     "question": null
   },
   "next": ["M1-2b", "M1-3", "M1-4", "M1-5", "M1-6", "M1-7"],
@@ -15,6 +15,10 @@
     {
       "id": "M1-1",
       "commit": "6b1e739b453b842c46322346d473cd82f9be9de4"
+    },
+    {
+      "id": "user-action-2d",
+      "commit": "064a86c1b9d997227d1da5110408cf8f1c0f7299"
     }
   ]
 }
