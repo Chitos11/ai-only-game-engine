@@ -59,6 +59,39 @@ public sealed class AgentTests : IDisposable
     }
 
     [Fact]
+    public void AgentCanDiscoverAndDraftAnIssueWithoutPublishingOrCopyingPrivateData()
+    {
+        var (helpCode, help) = Invoke("--help");
+        Assert.Equal(0, helpCode);
+        Assert.Contains("Chitos11/ai-only-game-engine/issues", help.GetProperty("support").GetProperty("form").GetString());
+        string checks = Path.Combine(_folder, "private-name.json");
+        string file = Path.Combine(_folder, "report.md");
+        File.WriteAllText(checks, """[{"tick":56,"expect":{"collected":9}}]""");
+        var args = new[] { "report", "--out", file, "--replay", Data("hit.json"), "--checks", checks };
+        var (code, result) = Invoke(args);
+        Assert.Equal(0, code);
+        Assert.False(result.GetProperty("published").GetBoolean());
+        var draft = File.ReadAllText(file);
+        Assert.Contains("state.collected", draft);
+        Assert.Contains("56", draft);
+        Assert.Contains("Expected", draft);
+        Assert.DoesNotContain(_folder, draft);
+        Assert.DoesNotContain("private-name", draft);
+        Assert.Equal(2, Invoke(args).Code);
+    }
+
+    [Fact]
+    public void ReportOfInvalidSceneDoesNotCopyPathsOrExceptionText()
+    {
+        string path = Path.Combine(_folder, "invalid.md");
+        Assert.Equal(0, Invoke("report", "--scene", Path.Combine(_folder, "secret.json"), "--out", path).Code);
+        string draft = File.ReadAllText(path);
+        Assert.Contains("FileNotFoundException", draft);
+        Assert.DoesNotContain("secret.json", draft);
+        Assert.DoesNotContain(_folder, draft);
+    }
+
+    [Fact]
     public void SaveSlotsRoundTripAndRejectWrongVersionAndDamagedFiles()
     {
         string path = Path.Combine(_folder, "saves", "progress.json");

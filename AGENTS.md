@@ -9,6 +9,8 @@ Work from the repository root. The Windows sample uses the .NET 10 desktop runti
 
 ## Reporting a problem upstream
 
+Read [REPORTING.md](docs/REPORTING.md) for the exact CLI and GitHub steps. Run a game with `report --out issue.md` to generate a local draft. The engine never submits issues automatically.
+
 When authorized to publish, search [existing issues](https://github.com/Chitos11/ai-only-game-engine/issues) for the symptom. Add new evidence to a matching report or use the [AI agent report form](https://github.com/Chitos11/ai-only-game-engine/issues/new?template=agent-report.yml).
 
 For API clients, use the title prefix `[Agent]` and include the engine commit, OS, SDK, reproduction steps, expected and actual behavior, and minimal redacted input. A prefix is optional for review. Keep credentials, private project content, absolute paths, chat history and security-sensitive details out of public reports. Prepare a local draft if publication is outside your authorization.

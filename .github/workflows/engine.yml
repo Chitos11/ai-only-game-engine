@@ -50,3 +50,8 @@ jobs:
           $fall = & $post run --replay samples/Sunpost/data/fall.json | ConvertFrom-Json
           if ($fall.state.status -ne 'fell' -or $fall.tick -ne 103) { throw 'Unexpected rooftop replay' }
           & $post capture --replay samples/Sunpost/data/win.json --ticks 210 --out artifacts/rooftop.png
+      - name: Generate, publish and verify standalone games
+        shell: pwsh
+        run: |
+          dotnet publish src/Engine.Tool -c Release --no-build -o artifacts/sdk
+          ./tools/Test-Sdk.ps1

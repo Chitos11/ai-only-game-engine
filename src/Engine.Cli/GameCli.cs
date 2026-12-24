@@ -28,7 +28,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         catch (Exception ex) when (ex is ArgumentException or IOException or InvalidDataException
             or JsonException or UnauthorizedAccessException or KeyNotFoundException)
         {
-            error.WriteLine(GameJson.Write(new { ok = false, error = ex.Message }));
+            error.WriteLine(GameJson.Write(new { ok = false, error = ex.Message, issueGuide = IssueReport.Support }));
             return 2;
         }
     }
@@ -38,6 +38,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         var commands = new Dictionary<string, string[]>
         {
             ["describe"] = [],
+            ["report"] = ["--out", "--scene", "--replay", "--checks", "--entity", "--ticks"],
             ["verify"] = ["--scene", "--replay", "--checks", "--entity"],
             ["validate"] = ["--scene", "--replay"],
             ["run"] = ["--scene", "--replay", "--ticks", "--entity"]
@@ -45,7 +46,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         if (Play != null) commands["play"] = ["--scene", "--record"];
         if (Capture != null) commands["capture"] = ["--scene", "--replay", "--ticks", "--out"];
         if (args.Length == 0 || args[0] is "help" or "--help")
-            return new { ok = true, commands, defaultScene = DefaultScene,
+            return new { ok = true, commands, support = IssueReport.Support, defaultScene = DefaultScene,
                 captureRequires = Capture == null ? null : "--out FILE.png" };
 
         string command = args[0];
@@ -62,8 +63,9 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             if (!options.TryAdd(key, args[i + 1])) throw new ArgumentException($"Duplicate option '{key}'.");
         }
 
+        if (command == "report") return IssueReport.Write(options, Execute);
         if (command == "describe")
-            return new { ok = true, commands, input = GameJson.Schema(typeof(TInput)),
+            return new { ok = true, commands, support = IssueReport.Support, input = GameJson.Schema(typeof(TInput)),
                 scene = SceneType == null ? null : GameJson.Schema(SceneType),
                 replay = GameJson.Schema(typeof(Segment<TInput>[])), checks = GameJson.Schema(typeof(Checkpoint[])) };
 

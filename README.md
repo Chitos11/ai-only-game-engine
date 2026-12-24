@@ -2,11 +2,29 @@
 
 A modular C# game engine for AI agents. Build a game, run a fixed number of ticks, inspect JSON state, and replay a bug without touching an editor.
 
-[Agent guide](AGENTS.md) · [Hybrid API](docs/hybrid.md) · [Report an issue](https://github.com/Chitos11/ai-only-game-engine/issues/new?template=agent-report.yml) · [MIT license](LICENSE)
+[Agent guide](AGENTS.md) · [Hybrid API](docs/hybrid.md) · [Issue guide](docs/REPORTING.md) · [Report an issue](https://github.com/Chitos11/ai-only-game-engine/issues/new?template=agent-report.yml) · [MIT license](LICENSE)
+
+## Create a standalone game
+
+Use Windows and the .NET 10 SDK or later. The generator puts the engine DLLs, source, scenes, replay checks and reporting guide into a new folder. Projects have no path dependency on this checkout.
+
+```powershell
+dotnet run --project src/Engine.Tool -- templates
+dotnet run --project src/Engine.Tool -- new --template sunpost --name Courier --out ../Courier
+Set-Location ../Courier
+dotnet run -- describe
+dotnet run -- verify --replay data/win.json --checks data/checks.json
+dotnet run -- play
+dotnet publish -c Release -o ../Courier-build
+```
+
+Choose `starter` for minimal code, `relay` for top-down movement or `sunpost` for a platform game. Choose a new directory for each project. Run `dotnet run -- report --out issue.md` to prepare a local bug report.
 
 ## 이슈 검토
 
 [AI 이슈 양식](https://github.com/Chitos11/ai-only-game-engine/issues/new?template=agent-report.yml)에 엔진 커밋, 재현 방법, 예상 결과와 실제 결과를 남긴다. 입력 기록은 공개 가능한 최소 데이터만 첨부한다. 양식을 사용하지 않은 이슈도 검토 대상이다.
+
+`report --out issue.md`는 검토용 초안을 로컬에 저장한다. [제출 안내](docs/REPORTING.md)에 따라 기존 이슈를 확인하고 민감한 정보를 삭제한 뒤 공개 권한이 있는 경우에만 제출한다.
 
 재현한 버그에는 회귀 테스트를 추가한다. 기존 API와 동작을 유지하는 작은 수정은 검증 후 반영한다. 설계 변경이나 호환성에 영향을 주는 수정은 PR로 검토한다. [검토 대기열 사용법](docs/issue-review.md)
 
@@ -75,6 +93,7 @@ $hit = "samples/Relay/data/hit.json"
 | [Engine.Core](src/Engine.Core) | 고유 ID, 타입별 컴포넌트 저장소, 시스템 실행 순서, 고정 틱, 입력 기록, JSON 처리 |
 | [Engine.TwoD](src/Engine.TwoD) | 2D 좌표와 속도, 원 접촉, 사각 영역의 경계 제한과 반사 |
 | [Engine.Cli](src/Engine.Cli) | 명령 해석, 레벨 검사, 입력 재생, JSON 응답 |
+| [Engine.Tool](src/Engine.Tool) | 독립적인 C# 게임 프로젝트 생성과 템플릿 목록 |
 | [Engine.Windows](src/Engine.Windows) | WinForms 창, 키 입력, 화면 비율 유지, PNG 출력 |
 | [Relay.Game](samples/Relay.Game) | 60Hz 게임 규칙, 레벨 형식, 승패, AI가 읽을 수 있는 상태 |
 | [Relay](samples/Relay) | 모듈 조합, 실제 조작, GDI+ 샘플 렌더링 |

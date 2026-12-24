@@ -4,6 +4,7 @@
     <Project Path="src/Engine.TwoD/Engine.TwoD.csproj" />
     <Project Path="src/Engine.Cli/Engine.Cli.csproj" />
     <Project Path="src/Engine.Windows/Engine.Windows.csproj" />
+    <Project Path="src/Engine.Tool/Engine.Tool.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/Relay.Game/Relay.Game.csproj" />
