@@ -50,6 +50,12 @@ jobs:
           $fall = & $post run --replay samples/Sunpost/data/fall.json | ConvertFrom-Json
           if ($fall.state.status -ne 'fell' -or $fall.tick -ne 103) { throw 'Unexpected rooftop replay' }
           & $post capture --replay samples/Sunpost/data/win.json --ticks 210 --out artifacts/rooftop.png
+          dotnet publish samples/Skyway -c Release --no-build -o artifacts/Skyway
+          $sky = '.\artifacts\Skyway\Skyway.exe'
+          & $sky verify --replay samples/Skyway/data/win.json --checks samples/Skyway/data/checks.json
+          $fall = & $sky run --replay samples/Skyway/data/fall.json --entity pilot | ConvertFrom-Json
+          if ($fall.state.status -ne 'fell' -or $fall.tick -ne 87) { throw 'Unexpected skyway replay' }
+          & $sky capture --replay samples/Skyway/data/win.json --ticks 100 --out artifacts/skyway.png
       - name: Verify the distribution layout and standalone projects without uploading binaries
         shell: pwsh
         run: ./tools/Package-Windows.ps1 -CheckOnly

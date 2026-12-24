@@ -12,6 +12,8 @@
     <Project Path="samples/Relay/Relay.csproj" />
     <Project Path="samples/Sunpost.Game/Sunpost.Game.csproj" />
     <Project Path="samples/Sunpost/Sunpost.csproj" />
+    <Project Path="samples/Skyway.Game/Skyway.Game.csproj" />
+    <Project Path="samples/Skyway/Skyway.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Engine.Tests/Engine.Tests.csproj" />
