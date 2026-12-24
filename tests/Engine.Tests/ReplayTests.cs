@@ -18,6 +18,12 @@ public class ReplayTests
     {
         Assert.Equal(Known, Hash("""{"a":1,"b":[true,null,"text",0]}"""));
         Assert.Equal(Known, Hash("\uFEFF{\r\n\"b\":[ true,null,\"t\\u0065xt\",-0.0 ],\"a\":1e0 }"));
+        foreach (var encoding in new Encoding[] { Encoding.Unicode, Encoding.BigEndianUnicode,
+                     Encoding.UTF32, new UTF32Encoding(true, true) })
+        {
+            byte[] wide = [.. encoding.Preamble, .. encoding.GetBytes("""{"b":[true,null,"text",0],"a":1}""")];
+            Assert.Equal(Known, SceneHash.Compute(wide));
+        }
         byte[] bytes = [0xef, 0xbb, 0xbf, 0, 255, 1];
         Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(bytes)), SceneHash.Compute(bytes));
         Assert.NotEqual(SceneHash.Compute(bytes), SceneHash.Compute(bytes[3..]));
@@ -68,6 +74,8 @@ public class ReplayTests
     [InlineData("\"format\":2", "\"format\":1")]
     [InlineData("\"format\":2", "\"format\":2,\"unknown\":0")]
     [InlineData("\"format\":2", "\"format\":2,\"format\":2")]
+    [InlineData("\"format\":2", "\"format\":2,\"fo\\u0072mat\":2")]
+    [InlineData("\"format\":2", "\"format\":2,\"\\uD800\":2")]
     [InlineData("\"format\":2", "\"format\":2,\"seed\":null")]
     [InlineData("\"format\":2", "\"format\":2,\"seed\":-1")]
     [InlineData("\"format\":2", "\"format\":2,\"seed\":9007199254740992")]

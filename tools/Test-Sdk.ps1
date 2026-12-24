@@ -92,7 +92,26 @@ internal static class ProbeModules
             $replay = Join-Path $data 'hit.json'
             $options = @('--entity', 'player')
         }
+        $schema = $description.replay | ConvertTo-Json -Depth 100
+        $v1 = Get-Content -LiteralPath $replay -Raw
+        $v2 = [ordered]@{
+            format = 2
+            engineVersion = (Get-Item -LiteralPath (Join-Path $publish 'Engine.Core.dll')).VersionInfo.ProductVersion
+            gameVersion = (Get-Item -LiteralPath (Join-Path $publish 'TestGame.dll')).VersionInfo.ProductVersion
+            sceneHash = $scene.sceneHash
+            tickRate = $scene.tickRate
+            inputs = ConvertFrom-Json -InputObject $v1 -NoEnumerate
+        } | ConvertTo-Json -Depth 100
+        if (!(Test-Json -Json $v1 -Schema $schema) -or !(Test-Json -Json $v2 -Schema $schema)) {
+            throw "Replay does not match the $template schema."
+        }
+        $recording = Join-Path $folder "$template-v2.json"
+        Set-Content -LiteralPath $recording -Value $v2 -Encoding utf8
         $test = & $game verify --replay $replay --checks $checks @options | ConvertFrom-Json
+        $recorded = & $game verify --replay $recording --checks $checks @options | ConvertFrom-Json
+        if (!$recorded.ok -or $recorded.tick -ne $test.tick -or $recorded.warnings) {
+            throw "Generated $template failed to replay the same inputs as v2."
+        }
         $tick = if ($template -eq 'relay') { 55 } else { 100 }
         $state = & $game inspect --replay $replay --ticks $tick | ConvertFrom-Json
         if (!$state.ok -or $state.unregistered.Count -ne 0 -or !$state.entities.Count -or

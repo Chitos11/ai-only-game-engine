@@ -163,7 +163,7 @@ public sealed class ReplayCliTests : IDisposable
         saved[field] = current + "+another.commit";
         File.WriteAllText(Tape, saved.ToJsonString());
         Assert.False(Invoke(Cli(), 0, "run", "--replay", Tape).ContainsKey("warnings"));
-        saved[field] = "0.0.1+old";
+        saved[field] = "9.87.654-old+build";
         File.WriteAllText(Tape, saved.ToJsonString());
         File.WriteAllText(Checks, """[{"tick":1,"expect":{"tick":9}}]""");
         var mismatch = Invoke(Cli(), 1, "verify", "--replay", Tape, "--checks", Checks);
@@ -171,11 +171,11 @@ public sealed class ReplayCliTests : IDisposable
         var warning = Assert.Single(mismatch["warnings"]!.AsArray())!.ToString();
         Assert.Contains(field, warning);
         Assert.Contains(current, warning);
-        Assert.Contains("0.0.1", warning);
+        Assert.Contains("9.87.654-old", warning);
         Invoke(Cli(), 0, "report", "--replay", Tape, "--checks", Checks, "--out", Draft);
         string draft = File.ReadAllText(Draft);
         Assert.Contains(field, draft);
-        Assert.DoesNotContain("0.0.1", draft);
+        Assert.DoesNotContain("9.87.654-old", draft);
     }
 
     [Fact]
@@ -198,6 +198,31 @@ public sealed class ReplayCliTests : IDisposable
         File.WriteAllText(Tape, saved.ToJsonString());
         var error = Invoke(Cli(), 2, "run", "--replay", Tape, "--scene-mismatch", "allow");
         Assert.Contains("tickRate", error["error"]!.ToString());
+    }
+
+    [Fact]
+    public void RecordUsesTheInitialRandomResourceAndDraftRedactsSeedChecks()
+    {
+        var cli = Cli(468153, (game, tape) =>
+        {
+            game.World.SetResource(new RandomStreams(17));
+            tape!.Append(2);
+        });
+        Invoke(cli, 0, "play", "--record", Tape);
+        Assert.Equal(468153, Replay<int>.Read(Tape).Metadata!.Seed);
+        Invoke(cli, 0, "run", "--replay", Tape);
+        File.WriteAllText(Checks, """[{"tick":0,"expect":{"seed":911328}}]""");
+        var checking = new GameCli<Trial, int>
+        {
+            DefaultScene = Scene,
+            Load = _ => new Trial(468153),
+            Inspect = (game, _) => new { game.World.GetResource<RandomStreams>().Seed }
+        };
+        Invoke(checking, 0, "report", "--replay", Tape, "--checks", Checks, "--out", Draft);
+        string text = File.ReadAllText(Draft);
+        Assert.Contains("state.seed", text);
+        Assert.DoesNotContain("468153", text);
+        Assert.DoesNotContain("911328", text);
     }
 
     [Fact]
@@ -229,6 +254,11 @@ public sealed class ReplayCliTests : IDisposable
         };
         Assert.Contains("--seed", Invoke(cli, 0, "--help")["commands"]!["play"]!.ToJsonString());
         Assert.Equal(0, Invoke(cli, 0, "run")["state"]!["seed"]!.GetValue<long>());
+        string legacy = Path.Combine(_dir, "legacy.json");
+        File.WriteAllText(legacy, """[{"ticks":2,"input":1}]""");
+        var seededV1 = Invoke(cli, 0, "run", "--replay", legacy, "--seed", "89");
+        Assert.Equal(89, seededV1["state"]!["seed"]!.GetValue<long>());
+        Assert.False(seededV1.ContainsKey("warnings"));
         foreach (string invalid in new[] { "-1", "9007199254740992", "1.5", "1e2", "abc" })
             Invoke(cli, 2, "run", "--seed", invalid);
         foreach (long seed in new[] { 19L, RandomStreams.MaxSeed })
