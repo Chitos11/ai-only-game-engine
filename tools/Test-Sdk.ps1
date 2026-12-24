@@ -88,6 +88,17 @@ internal static class ProbeModules
             $options = @('--entity', 'player')
         }
         $test = & $game verify --replay $replay --checks $checks @options | ConvertFrom-Json
+        if ($template -in 'sunpost', 'skyway') {
+            $state = & $game inspect --replay $replay --ticks 100 | ConvertFrom-Json
+            if (!$state.ok -or $state.unregistered.Count -ne 0 -or !$state.resources."$template.progress") {
+                throw "Incomplete state for $template"
+            }
+            $save = Join-Path $folder "$template.json"
+            $snapshot = & $game snapshot --replay $replay --ticks 100 --out $save | ConvertFrom-Json
+            if (!$snapshot.ok -or $snapshot.tick -ne 100 -or $snapshot.hash -ne (Get-FileHash $save).Hash) {
+                throw "Invalid snapshot for $template"
+            }
+        }
         $image = Join-Path $folder "$template.png"
         $captureOptions = @()
         if ($template -eq 'skyway') { $captureOptions = @('--renderer', 'warp') }

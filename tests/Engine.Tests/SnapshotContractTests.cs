@@ -1,0 +1,163 @@
+using System.Numerics;
+using System.Text.Json.Serialization;
+using Engine.Core;
+using Engine.ThreeD;
+using Engine.TwoD;
+
+namespace Engine.Tests;
+
+public class SnapshotContractTests
+{
+    private sealed class Probe() : Simulation<int>(60)
+    {
+        protected override void Update(int input) { }
+    }
+
+    private class Hidden
+    {
+        private int _hp = 10;
+        public void Damage() => _hp--;
+    }
+
+    private sealed class Inherited : Hidden;
+    private sealed class ReadOnly
+    {
+        private readonly int _count = 3;
+        public int Count => _count;
+    }
+
+    private sealed record Slot<T>(T Value);
+    private sealed class Cached
+    {
+        [JsonIgnore] private int _cache;
+        [JsonIgnore] public int Hits { get; private set; }
+        [JsonPropertyName("score")] public int Points { get; init; }
+        public int Compute() { Hits++; return _cache = Points * 2; }
+    }
+
+    private interface IShape { int X { get; } }
+    private abstract class Figure { public int X { get; set; } }
+    private class Shape : Figure, IShape;
+    private sealed class Circle : Shape { public int Radius { get; set; } = 3; }
+
+    private static void Reject<T>(T value, string expected, bool resource = false, string? actual = null)
+        where T : notnull
+    {
+        var game = new Probe();
+        if (resource)
+        {
+            game.Components.RegisterResource<T>("test.state");
+            game.World.AddResource(value);
+        }
+        else
+        {
+            game.Components.Register<T>("test.state");
+            game.World.Spawn("owner").Add(value);
+        }
+        Assert.Empty(game.Components.Inspect(game.World).Unregistered);
+        var error = Assert.Throws<InvalidDataException>(() => game.SaveSnapshot());
+        Assert.Contains("test.state", error.Message);
+        Assert.Contains(expected, error.Message);
+        if (actual != null) Assert.Contains(actual, error.Message);
+        Assert.Equal(error.Message, Assert.Throws<InvalidDataException>(() => game.StateHash()).Message);
+    }
+
+    [Fact]
+    public void PrivateStateCannotDisappearWhenSaving()
+    {
+        var hidden = new Hidden();
+        hidden.Damage();
+        Reject(hidden, "_hp");
+        Reject(new ReadOnly(), "_count");
+        Reject(new Inherited(), "_hp");
+        Reject(new Slot<Hidden>(hidden), "_hp", resource: true);
+        Reject(new List<Hidden> { hidden }, "_hp");
+    }
+
+    [Fact]
+    public void IgnoredCachesAndRenamedAutoPropertiesRoundTrip()
+    {
+        var game = new Probe();
+        game.Components.RegisterResource<Cached>("test.cached");
+        var value = new Cached { Points = 8 };
+        Assert.Equal(16, value.Compute());
+        game.World.AddResource(value);
+        var bytes = game.SaveSnapshot();
+        game.RestoreSnapshot(bytes);
+        var copy = game.World.GetResource<Cached>();
+        Assert.Equal(0, copy.Hits);
+        Assert.Equal(16, copy.Compute());
+        Assert.Equal(bytes, game.SaveSnapshot());
+    }
+
+    [Fact]
+    public void EveryComponentAndResourceMustMatchItsRegistration()
+    {
+        Reject<Shape>(new Circle(), nameof(Shape), actual: nameof(Circle));
+        Reject<Shape>(new Circle(), nameof(Shape), resource: true, actual: nameof(Circle));
+        var game = new Probe();
+        game.Components.Register<Shape>("test.shape");
+        game.World.Spawn("first").Add(new Shape());
+        game.World.Spawn("second").Add<Shape>(new Circle());
+        Assert.Contains("second", Assert.Throws<InvalidDataException>(() => game.SaveSnapshot()).Message);
+    }
+
+    [Fact]
+    public void MembersAndCollectionElementsCannotLoseDerivedState()
+    {
+        Reject(new Slot<Shape>(new Circle()), nameof(Shape), actual: nameof(Circle));
+        Reject(new List<Shape> { new(), new Circle() }, nameof(Shape), actual: nameof(Circle));
+        Reject(new Dictionary<string, Shape> { ["c"] = new Circle() }, nameof(Shape), actual: nameof(Circle));
+        Reject(new Slot<List<Shape[]>>([[new Circle()]]), nameof(Shape), actual: nameof(Circle));
+    }
+
+    [Fact]
+    public void NonConcreteMembersFailAtSaveEvenWhenInspectable()
+    {
+        Reject(new Slot<IShape>(new Circle()), nameof(IShape), actual: nameof(Circle));
+        Reject(new Slot<Figure>(new Circle()), nameof(Figure), actual: nameof(Circle));
+        Reject(new Slot<IShape?>(null), nameof(IShape));
+    }
+
+    [Fact]
+    public void CollectionInternalsAndNullableValuesDoNotCountAsLostState()
+    {
+        var game = new Probe();
+        game.Components.RegisterResource<Dictionary<string, List<Shape>>>("test.shapes");
+        game.World.AddResource(new Dictionary<string, List<Shape>> { ["a"] = [new Shape { X = 7 }] });
+        game.Components.Register<HashSet<decimal?>>("test.numbers");
+        game.World.Spawn("set").Add(new HashSet<decimal?> { 1.5m, null });
+        var bytes = game.SaveSnapshot();
+        game.RestoreSnapshot(bytes);
+        Assert.Equal(7, game.World.GetResource<Dictionary<string, List<Shape>>>()["a"][0].X);
+        Assert.Contains(1.5m, game.World.Find("set").Get<HashSet<decimal?>>());
+    }
+
+    [Fact]
+    public void EngineBodiesCameraBoxAndVectorsRoundTrip()
+    {
+        var game = new Probe();
+        game.Components.Register<CircleBody2D>("engine.circle2d");
+        game.Components.Register<BoxBody2D>("engine.boxbody2d");
+        game.Components.Register<BoxBody3D>("engine.boxbody3d");
+        game.Components.Register<Box3D>("engine.box3d");
+        game.Components.Register<Camera2D>("engine.camera2d");
+        game.Components.Register<Vector2>("engine.vector2");
+        game.Components.Register<Vector3>("engine.vector3");
+        var center = new Vector3(1, 2, 3);
+        var box = new Box3D(center, new(4, 5, 6));
+        game.World.Spawn("all").Add(Vector2.UnitY).Add(center).Add(box)
+            .Add(new BoxBody3D(center, box.Size) { Velocity = Vector3.UnitZ })
+            .Add(new BoxBody2D(new(1, 2), new(3, 4)) { Velocity = Vector2.UnitX })
+            .Add(new CircleBody2D(Vector2.One, 3, EdgeMode.Bounce))
+            .Add(new Camera2D(new(320, 192)) { Zoom = 2, Rotation = .4f, Center = new(10, 20) });
+        var bytes = game.SaveSnapshot();
+        game.RestoreSnapshot(bytes);
+        Assert.Equal(bytes, game.SaveSnapshot());
+        var entity = game.World.Find("all");
+        Assert.Equal(box, entity.Get<Box3D>());
+        Assert.Equal(2, entity.Get<Camera2D>().Zoom);
+        Assert.Equal(center, entity.Get<Vector3>());
+        Assert.Equal(Vector2.UnitY, entity.Get<Vector2>());
+    }
+}
