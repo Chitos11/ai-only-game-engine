@@ -243,8 +243,8 @@ public sealed class ReplayCliTests : IDisposable
     }
 
     [Theory]
-    [InlineData(null, 832145)]
-    [InlineData(832145, null)]
+    [InlineData(null, 832145L)]
+    [InlineData(832145L, null)]
     public void MissingSeedIsExplicit(long? recorded, long? current)
     {
         Record(recorded);
