@@ -136,6 +136,67 @@ class Contracts(unittest.TestCase):
             self.assertEqual(a["id"], b["id"])
             self.assertNotEqual(a["id"], c["id"])
 
+    def test_timeout_budget(self):
+        from measure import batch
+        for budget, stop, size in (("unlimited", "complete", 8), (500, "tokens_unknown", 1)):
+            result = batch(dict(sample(), max_tokens=budget), self.folder / str(budget),
+                           lambda job: success("timeout", None))
+            self.assertEqual((result["stop"], len(result["attempts"])), (stop, size))
+            self.assertTrue(all(r["tokens"] is None for r in result["attempts"]))
+        for reason in ("service_error", "grader_error", "passed"):
+            result = batch(sample(), self.folder / reason, lambda job: success(reason, None))
+            self.assertEqual((result["stop"], len(result["attempts"])), ("tokens_unknown", 1))
+
+    def test_inner_policy(self):
+        from codex_adapter import argv, sandbox
+        args = argv(sample())
+        self.assertEqual(args[args.index("--effort") + 1], "medium")
+        self.assertEqual(args[args.index("--web-search") + 1], "disabled")
+        self.assertFalse(any(a.startswith(("web_search=", "model_reasoning_effort=")) for a in args))
+        settings = [args[i + 1] for i, a in enumerate(args) if a == "-c"]
+        probe = sandbox(["true"])
+        self.assertEqual(settings, [probe[i + 1] for i, a in enumerate(probe) if a == "-c"])
+        self.assertIn("permissions.trial.network.enabled=true", settings)
+        self.assertTrue(any('"/home/test"="write"' in s for s in settings))
+        self.assertTrue(any('"/session"="deny"' in s and '"/run"="deny"' in s for s in settings))
+        self.assertTrue(any(s.startswith("shell_environment_policy.exclude=") and "PROXY" in s
+                            for s in settings))
+
+    def test_preflight_gates_real_measurement(self):
+        import measure
+        plan = self.folder / "plan.json"
+        plan.write_text(json.dumps(sample()))
+        login = self.folder / "login"
+        login.mkdir(mode=0o700)
+        auth = login / "auth.json"
+        auth.write_text(SECRET)
+        auth.chmod(0o600)
+        out = self.folder / "results"
+        args = ["measure.py", str(plan), "--out", str(out), "--codex", sys.executable,
+                "--login-home", str(login)]
+        with patch.object(sys, "argv", args), patch("measure.Assets"), patch("measure.invoke") as invoke, \
+                patch("measure.preflight", side_effect=RuntimeError("preflight refused")) as check, \
+                patch("measure.Session") as session, patch("os.geteuid", return_value=1000):
+            session.return_value.call.return_value.stdout = ""
+            with self.assertRaisesRegex(RuntimeError, "preflight refused"):
+                measure.main()
+            check.assert_called_once()
+            invoke.assert_not_called()
+        self.assertFalse((out / "attempts.json").exists())
+        self.assertTrue(auth.read_text() == SECRET)
+
+    def test_preflight_root(self):
+        import measure
+        import io
+        with patch.object(sys, "argv", ["measure.py", "--preflight", "--codex", sys.executable]), \
+                patch("os.geteuid", return_value=0), patch("sys.stderr", new_callable=io.StringIO) as err, \
+                patch("measure.Assets") as assets:
+            with self.assertRaises(SystemExit):
+                measure.main()
+            self.assertIn("root", err.getvalue())
+            self.assertIn("uid", err.getvalue())
+            assets.assert_not_called()
+
     def test_output(self):
         from codex_adapter import parse
 
@@ -288,16 +349,25 @@ Path('ran').touch()
             thread = threading.Thread(target=service, daemon=True)
             thread.start()
             code = """
-import os,socket,urllib.parse
-url=urllib.parse.urlsplit(os.environ['HTTPS_PROXY'])
-for dst in ('github.com','www.google.com','fake.test.example','fake.test@github.com','127.0.0.1','fake.test'):
-    with socket.create_connection((url.hostname, url.port),timeout=3) as c:
-        c.sendall(('CONNECT '+dst+':443 HTTP/1.1\\r\\n\\r\\n').encode('ascii'))
-        r=c.makefile('rb')
-        status=r.readline()
-        if dst=='fake.test':
-            assert b'200' in status and r.readline()==b'\\r\\n' and r.read(6)==b'marker'
-        else: assert b'403' in status
+import base64, os, socket, urllib.parse
+url = urllib.parse.urlsplit(os.environ['HTTPS_PROXY'])
+assert url.username == 'trial' and url.password
+proof = b'Basic ' + base64.b64encode(('trial:' + url.password).encode())
+
+def connect(host, auth, expected):
+    with socket.create_connection((url.hostname, url.port), timeout=3) as c:
+        headers = b'Proxy-Authorization: ' + auth + b'\\r\\n' if auth else b''
+        c.sendall(('CONNECT ' + host + ':443 HTTP/1.1\\r\\n').encode() + headers + b'\\r\\n')
+        r = c.makefile('rb')
+        assert r.readline().split()[1] == expected
+        if expected == b'200':
+            assert r.readline() == b'\\r\\n' and r.read(6) == b'marker'
+
+for dst in ('github.com','www.google.com','fake.test.example','fake.test@github.com','127.0.0.1'):
+    connect(dst, proof, b'403')
+connect('fake.test', b'', b'407')
+connect('fake.test', b'Basic incorrect', b'407')
+connect('fake.test', proof, b'200')
 """
             with Gateway(self.folder, {"fake.test": server.getsockname()}) as gateway:
                 result = isolated(self.assets, self.work, "engine", ["python3", "-I", "-c", code],
@@ -342,7 +412,8 @@ assert '--ephemeral' in sys.argv and '--ignore-user-config' in sys.argv
 assert '--ignore-rules' in sys.argv and 'forced_login_method="chatgpt"' in sys.argv
 assert 'features.apps=false' in sys.argv and 'features.memories=false' in sys.argv
 assert any('"/session"="deny"' in arg for arg in sys.argv)
-assert 'web_search="disabled"' in sys.argv and '/docs' in sys.stdin.read()
+assert sys.argv[sys.argv.index('--web-search')+1]=='disabled' and '/docs' in sys.stdin.read()
+assert sys.argv[sys.argv.index('--effort')+1]=='medium'
 assert (home/'auth.json').exists()
 import subprocess
 assert subprocess.run(["test","-r",home/'auth.json']).returncode == 0  # outer layer alone cannot hide it
@@ -355,7 +426,7 @@ print(json.dumps({'type':'turn.completed','usage':{'input_tokens':3,'output_toke
         tool.chmod(0o700)
         metrics = self.folder / "metrics.json"
         p = invoke(self.assets, self.work, "engine", "read /docs", dict(sample(), hosts=[]), tool, login, metrics)
-        self.assertEqual(token.read_text(), "updated")
+        self.assertTrue(token.read_text() == "updated")
         self.assertEqual(p["reason"], "completed")
         self.assertNotIn(SECRET, metrics.read_text() + str(p))
         tool.write_text("#!/usr/bin/python3 -I\nimport time\ntime.sleep(15)\n")
