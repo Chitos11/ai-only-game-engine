@@ -73,11 +73,13 @@ class Contracts(unittest.TestCase):
         from measure import batch
         plan = sample()
         seen = []
+
         def run(job):
             seen.append(job)
             if len(seen) == 3:
                 return success("quota", None)
             return success()
+
         state = batch(plan, self.folder, run)
         self.assertEqual((state["stop"], len(seen)), ("quota", 3))
         with self.assertRaises(ValueError):
@@ -86,12 +88,17 @@ class Contracts(unittest.TestCase):
         self.assertEqual((state["stop"], len(state["attempts"])), ("complete", 9))
         self.assertEqual(seen[2], seen[3])
         self.assertEqual(len({j["id"] for j in seen}), 8)
+        summary = json.loads((self.folder / "summary.json").read_text())
+        self.assertEqual((summary["known_tokens"], summary["unknown_usage"]), (32, 1))
+        self.assertEqual(summary["mode"], "mock")
         batch(plan, self.folder, run, resume=True)
         self.assertEqual(len(seen), 9)
+
         def interrupt(job):
             if job == seen[1]:
                 raise KeyboardInterrupt
             return success()
+
         with self.assertRaises(KeyboardInterrupt):
             batch(plan, self.folder / "break", interrupt)
         rest = []
@@ -118,8 +125,10 @@ class Contracts(unittest.TestCase):
 
     def test_output(self):
         from codex_adapter import parse
+
         def event(*rows, status=0):
             return parse("\n".join(json.dumps(row) for row in rows), status, "example")
+
         turn = {"type": "turn.completed", "usage": {"input_tokens": 9, "cached_input_tokens": 4, "output_tokens": 2}}
         command = {"type": "command_execution", "id": "step"}
         parsed = event({"type": "thread.started", "model": "example"}, {"type": "turn.started"},
@@ -137,6 +146,40 @@ class Contracts(unittest.TestCase):
             row = event({"type": "turn.failed", "error": {"message": message + SECRET}}, status=1)
             self.assertEqual(row["reason"], reason)
             self.assertNotIn(SECRET, json.dumps(row))
+
+    def test_sni(self):
+        import ssl
+        from gateway import client_hello
+        for name in ("chatgpt.com", "github.com", "chatgpt.com.invalid"):
+            out = ssl.MemoryBIO()
+            conn = ssl.create_default_context().wrap_bio(ssl.MemoryBIO(), out, server_hostname=name)
+            with self.assertRaises(ssl.SSLWantReadError):
+                conn.do_handshake()
+            hello = out.read()
+            first, second = socket.socketpair()
+            with first, second:
+                first.sendall(hello)
+                first.shutdown(socket.SHUT_WR)
+                if name == "chatgpt.com":
+                    self.assertEqual(client_hello(second, "chatgpt.com"), hello)
+                else:
+                    with self.assertRaises(OSError):
+                        client_hello(second, "chatgpt.com")
+
+    def test_missing_and_mixed(self):
+        from measure import batch
+        plan = dict(sample(), max_tokens=10)
+        row = batch(plan, self.folder, lambda j: success("service_error", None))
+        self.assertEqual(row["stop"], "tokens_unknown")
+        more = batch(plan, self.folder, lambda j: success(), resume=True)
+        self.assertEqual(len(more["attempts"]), 1)
+        with self.assertRaises(ValueError):
+            batch(plan, self.folder, lambda j: success(), resume=True, mode="codex")
+        with self.assertRaises(ValueError):
+            batch(plan, self.folder, lambda j: success(), resume=True, revision="changed")
+        result = batch(sample(), self.folder / "failed", lambda j: 1/0)
+        self.assertEqual(result["attempts"][0]["reason"], "grader_error")
+        self.assertEqual(result["stop"], "tokens_unknown")
 
     def test_summary(self):
         from results import aggregate, stats
@@ -159,17 +202,21 @@ class Contracts(unittest.TestCase):
         self.assertEqual(len(pair["both_passed"]), 4)
         self.assertEqual(len(pair["both_failed"]), 4)
         self.assertIsNone(aggregate(attempts[:2])["comparison"]["conclusion"])
+        shared = [dict(r, reason="passed" if r["engine"] == "engine" else "incorrect")
+                  for r in attempts[:-1]]
+        self.assertEqual(aggregate(shared)["comparison"]["interval"], [1, 1])
+        self.assertIsNone(aggregate(shared[:-1])["comparison"]["conclusion"])
+        self.assertEqual(report["library"]["engines"]["engine"]["rate"], 1)
+        self.assertEqual(stats([success("timeout")])["rate"], 0)
 
 
 class Sandbox(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from isolation import Assets
-        cls.assets = cls.enterClassContext(Assets()) if hasattr(cls, "enterClassContext") else None
-        if cls.assets is None:
-            context = Assets()
-            cls.assets = context.__enter__()
-            cls.addClassCleanup(context.__exit__, None, None, None)
+        context = Assets()
+        cls.assets = context.__enter__()
+        cls.addClassCleanup(context.__exit__, None, None, None)
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -200,15 +247,17 @@ for host in ('github.com', 'www.google.com', '192.0.2.1'):
     except OSError: pass
     else: raise AssertionError('outbound')
 assert Path('/docs/hybrid.md').exists() and not Path('/docs/roadmap.md').exists()
+assert os.statvfs('/docs').f_flag & os.ST_RDONLY
 Path('ran').touch()
 """
         with patch.dict(os.environ, PRIVATE_TEST=SECRET):
-            p = isolated(self.assets, self.work, "engine", ["python3","-I","-c",code,*map(str, paths),str(os.getpid())])
+            command = ["python3", "-I", "-c", code, *map(str, paths), str(os.getpid())]
+            p = isolated(self.assets, self.work, "engine", command)
         self.assertEqual(p.returncode, 0, p.stdout[-350:])
         self.assertTrue((self.work / "ran").exists())
         (self.work / "ran").unlink()
         with patch("isolation.shutil.which", return_value=None), self.assertRaises(RuntimeError):
-            isolated(self.assets, self.work,"engine",["touch","ran"])
+            isolated(self.assets, self.work, "engine", ["touch", "ran"])
         self.assertFalse((self.work / "ran").exists())
 
     def test_network(self):
@@ -218,9 +267,11 @@ Path('ran').touch()
             server.bind(("127.0.0.1", 0))
             server.listen()
             server.settimeout(15)
+
             def service():
                 with server.accept()[0] as client:
                     client.sendall(b"marker")
+
             thread = threading.Thread(target=service, daemon=True)
             thread.start()
             code = """
@@ -236,7 +287,8 @@ for dst in ('github.com','www.google.com','fake.test.example','fake.test@github.
         else: assert b'403' in status
 """
             with Gateway(self.folder, {"fake.test": server.getsockname()}) as gateway:
-                result = isolated(self.assets,self.work,"engine",["python3","-I","-c",code],gateway=gateway)
+                result = isolated(self.assets, self.work, "engine", ["python3", "-I", "-c", code],
+                                  gateway=gateway)
             self.assertEqual(result.returncode, 0, result.stdout[-300:])
             thread.join(2)
             self.assertFalse(thread.is_alive())
@@ -248,13 +300,14 @@ for dst in ('github.com','www.google.com','fake.test.example','fake.test@github.
         for task, engine, cmd in [
                 ("engine-loot", "engine", "dotnet run -- run --replay data/win.json"),
                 ("engine-order", "engine", "dotnet test tests/Engine.Tests -c Release"),
-                ("shared-gate", "godot", "test -f /docs/Node.xml && godot --headless --import && godot --headless --quit-after 5")]:
+                ("shared-gate", "godot", "test -f /docs/Node.xml && godot --headless --import "
+                                         "&& godot --headless --quit-after 5")]:
             with self.subTest(task=task):
                 target = self.folder / task
                 target.mkdir()
-                work = prepare(Session(300),target,task,engine)
-                p = isolated(self.assets,work,engine,["sh","-ec",cmd],timeout=240)
-                self.assertEqual(p.returncode,0,p.stdout[-900:])
+                work = prepare(Session(300), target, task, engine)
+                p = isolated(self.assets, work, engine, ["sh", "-ec", cmd], timeout=240)
+                self.assertEqual(p.returncode, 0, p.stdout[-900:])
 
     def test_adapter(self):
         from codex_adapter import invoke
@@ -272,8 +325,13 @@ home=Path(os.environ['CODEX_HOME'])
 assert not (home/'config.toml').exists()
 assert 'OPENAI_API_KEY' not in os.environ
 assert '--ephemeral' in sys.argv and '--ignore-user-config' in sys.argv
+assert '--ignore-rules' in sys.argv and 'forced_login_method="chatgpt"' in sys.argv
+assert 'features.apps=false' in sys.argv and 'features.memories=false' in sys.argv
+assert any('"/session"="deny"' in arg for arg in sys.argv)
 assert 'web_search="disabled"' in sys.argv and '/docs' in sys.stdin.read()
 assert (home/'auth.json').exists()
+import subprocess
+assert subprocess.run(["test","-r",home/'auth.json']).returncode == 0  # outer layer alone cannot hide it
 print(json.dumps({'type':'item.completed','item':{'type':'agent_message','text':(home/'auth.json').read_text()}}))
 print((home/'auth.json').read_text(),file=sys.stderr)
 (home/'auth.json').write_text("updated")
@@ -282,54 +340,60 @@ print(json.dumps({'type':'turn.completed','usage':{'input_tokens':3,'output_toke
         tool.write_text(code)
         tool.chmod(0o700)
         metrics = self.folder / "metrics.json"
-        p = invoke(self.assets,self.work,"engine","read /docs",dict(sample(),hosts=[]),tool,login,metrics)
-        self.assertEqual(token.read_text(),"updated")
-        self.assertEqual(p["reason"],"completed")
-        self.assertNotIn(SECRET,metrics.read_text()+str(p))
+        p = invoke(self.assets, self.work, "engine", "read /docs", dict(sample(), hosts=[]), tool, login, metrics)
+        self.assertEqual(token.read_text(), "updated")
+        self.assertEqual(p["reason"], "completed")
+        self.assertNotIn(SECRET, metrics.read_text() + str(p))
         tool.write_text("#!/usr/bin/python3 -I\nimport time\ntime.sleep(15)\n")
-        p = invoke(self.assets,self.work,"engine","",dict(sample(),hosts=[],timeout=1),tool,login,metrics)
+        p = invoke(self.assets, self.work, "engine", "", dict(sample(), hosts=[], timeout=1), tool, login, metrics)
         self.assertEqual(p["reason"], "timeout")
 
     def test_trial(self):
         from measure import batch, evaluate
-        from results import save
-        plan=sample()
-        count=0
+        plan = sample()
+        count = 0
+
         def worker(job):
             nonlocal count
-            count+=1
-            if count==4:
+            count += 1
+            if count == 4:
                 raise KeyboardInterrupt
             return evaluate(self.assets, job, plan, fake="start")
-        out=self.folder / "trial"
+
+        out = self.folder / "trial"
         with self.assertRaises(KeyboardInterrupt):
-            batch(plan,out,worker)
-        state=batch(plan,out,worker,resume=True)
-        self.assertEqual(state["stop"],"complete")
-        self.assertEqual(len(state["attempts"]),9)
-        self.assertEqual(sum(r["reason"]=="incorrect" for r in state["attempts"]),8)
-        save(out,state["attempts"])
+            batch(plan, out, worker)
+        state = batch(plan, out, worker, resume=True)
+        self.assertEqual(state["stop"], "complete")
+        self.assertEqual(len(state["attempts"]), 9)
+        self.assertEqual(sum(r["reason"] == "incorrect" for r in state["attempts"]), 8)
+        self.assertEqual(len({r["id"] for r in state["attempts"] if r["reason"] == "incorrect"}), 8)
         for path in out.rglob("*"):
-            if path.is_file():self.assertNotIn(SECRET.encode(),path.read_bytes())
-        self.assertTrue((out/"summary.md").is_file())
+            if path.is_file():
+                self.assertNotIn(SECRET.encode(), path.read_bytes())
+        self.assertTrue((out / "summary.md").is_file())
+        summary = json.loads((out / "summary.json").read_text())
+        self.assertIsNone(summary["comparison"]["conclusion"])
+        self.assertEqual((summary["known_tokens"], summary["unknown_usage"]), (104, 1))
 
     def parity(self, tasks):
         from measure import evaluate
         for task in tasks:
-            for engine in (("engine","godot") if task.startswith("shared-") else ("engine",)):
-                name=task.split("-",1)[1]
+            for engine in (("engine", "godot") if task.startswith("shared-") else ("engine",)):
+                name = task.split("-", 1)[1]
                 if task in check.EXPECTED:
-                    expected=check.EXPECTED[task]["start"]
+                    expected = check.EXPECTED[task]["start"]
                 elif task.startswith("shared-"):
-                    expected=check_extra.FAILURES[name][0]
+                    expected = check_extra.FAILURES[name][0]
                 else:
-                    expected={**check_engine.GAMES, **check_engine.LIBRARY}[name][0]
-                for answer in ("start","correct"):
-                    with self.subTest(task=task,engine=engine,answer=answer):
-                        row=evaluate(self.assets,dict(task=task,engine=engine),sample(),fake=answer)
-                        print(task,engine,answer,row["reason"],row["failed"],flush=True)
-                        self.assertEqual(row["reason"], "passed" if answer=="correct" else "incorrect",row)
-                        self.assertEqual(set(row["failed"]),set() if answer=="correct" else expected)
+                    expected = {**check_engine.GAMES, **check_engine.LIBRARY}[name][0]
+                for answer in ("start", "correct"):
+                    with self.subTest(task=task, engine=engine, answer=answer):
+                        job = dict(task=task, engine=engine)
+                        row = evaluate(self.assets, job, sample(), fake=answer)
+                        print(task, engine, answer, row["reason"], row["failed"], flush=True)
+                        self.assertEqual(row["reason"], "passed" if answer == "correct" else "incorrect", row)
+                        self.assertEqual(set(row["failed"]), set() if answer == "correct" else expected)
 
     def test_shared(self):
         self.parity(t for t in TASKS if t.startswith("shared-"))
@@ -341,5 +405,5 @@ print(json.dumps({'type':'turn.completed','usage':{'input_tokens':3,'output_toke
         self.parity(LIBRARY)
 
 
-if __name__=="__main__":
+if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -193,6 +193,18 @@ jobs:
           - group: longdiff
             suite: check_engine.py
             tests: Engine.test_longdiff
+          - group: isolation
+            suite: check_measure.py
+            tests: Contracts Sandbox.test_isolation Sandbox.test_network Sandbox.test_offline Sandbox.test_adapter Sandbox.test_trial
+          - group: isolated-shared
+            suite: check_measure.py
+            tests: Sandbox.test_shared
+          - group: isolated-games
+            suite: check_measure.py
+            tests: Sandbox.test_games
+          - group: isolated-engine
+            suite: check_measure.py
+            tests: Sandbox.test_engine
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -200,6 +212,14 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
+      - name: Require bubblewrap for isolated calibration
+        if: matrix.suite == 'check_measure.py'
+        run: |
+          if ! command -v bwrap; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends bubblewrap
+          fi
+          bwrap --version
       - name: Calibrate headless tasks with scripted answers
         run: python3 -u bench/${{ matrix.suite || 'check.py' }} ${{ matrix.tests }}
 

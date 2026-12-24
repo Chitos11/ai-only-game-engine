@@ -74,7 +74,8 @@ def replace(path, old, new):
 
 
 def export_engine(session, seed):
-    paths = session.call(ROOT, "git", "ls-files", "-z", "--", ".", ":!bench", ":!ai", ":!.github").stdout
+    paths = session.call(ROOT, "git", "ls-files", "-z", "--", ".", ":!bench", ":!ai", ":!.github",
+                         ":!docs/*roadmap*.md", ":!docs/issue-review.md").stdout
     for name in paths.rstrip("\0").split("\0"):
         path = seed / name
         path.parent.mkdir(parents=True, exist_ok=True)

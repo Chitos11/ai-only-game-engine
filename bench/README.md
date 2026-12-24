@@ -2,7 +2,73 @@
 
 Linux x64에서 Python 3.10 이상(표준 라이브러리), Git, curl, .NET 10 SDK를 쓴다. 저장소 루트의 깨끗한 체크아웃에서 실행한다. 첫 복원에는 NuGet 연결이 필요하다. 보정용 명령은 정해진 파일만 편집한다. AI 호출이나 API 키는 쓰지 않는다.
 
-## 한 번 실행하기
+## 격리 측정 준비
+
+`measure.py`는 Linux x64에서 작동한다. 아래의 `run.py`는 검토한 답안을 보정하는 별도 도구다. **현재 단계에서는 가짜 도구로만 확인한다.** 실제 측정은 모델과 한도를 정한 뒤 별도로 시작한다.
+
+### 새 환경에서 확인하기
+
+1. 위 기본 도구와 Python 표준 라이브러리, 시스템 `/usr/bin/python3`, Bash, GNU 기본 명령, Git, CA 인증서, `bubblewrap`(`bwrap`)을 준비한다. Ubuntu에서 빠진 패키지는 관리자가 `sudo apt-get install bubblewrap python3 git curl ca-certificates`로 설치할 수 있다. .NET 10 SDK의 `dotnet`을 PATH에서 찾을 수 있어야 한다. 실행 자체에는 관리자 권한을 쓰지 않는다.
+2. 일반 사용자에게 사용자·마운트·네트워크·PID 네임스페이스, 중첩 격리, `--disable-userns`와 `/dev/shm` 사용이 허용된 환경을 쓴다. 임시 공간은 저장소 밖에 둔다. 정책이나 도구 문제로 격리가 안 되면 중단한다. 호스트에서 대신 실행하거나 보안 설정을 낮추지 않는다.
+3. 깨끗한 체크아웃에서 아래 명령을 실행한다. 준비 단계에서 NuGet 패키지를 복원하고 고정 Godot을 받는다. 오프라인 캐시는 아래의 `GODOT_ZIP` 설명을 참고한다. 실제 시도에는 외부 NuGet 소스를 제거한 설정과 복원에 쓰인 패키지만 읽기 전용으로 준다.
+4. 가짜 시험은 실제 로그인과 서비스가 필요 없다. `--dry-run`은 작업 순서와 최대 시도 수만 출력한다. 원본 계획의 모델과 추론 수준은 의도적으로 비워 뒀다. 가짜 실행도 복사본을 채워야 한다.
+
+```sh
+python3 bench/measure.py bench/trial.json --dry-run
+python3 -u bench/check_measure.py Contracts Sandbox.test_isolation Sandbox.test_network Sandbox.test_adapter Sandbox.test_offline
+scratch=$(mktemp -d)
+python3 -c 'import json; p=json.load(open("bench/trial.json")); p.update(model="example",reasoning="medium"); print(json.dumps(p))' > "$scratch/mock.json"
+python3 bench/measure.py "$scratch/mock.json" --fake start --out "$scratch/demo"
+```
+
+`--fake start`는 8개 모두 시작 상태를 채점한다. `--fake correct`는 기존 정답을 적용한다. 두 경우 모두 서비스 연결을 만들지 않으며 토큰과 명령 수는 합성값이다. 전체 재현은 `python3 -u bench/check_measure.py`로 한다. 이 검사는 중단과 재개, 20개 과제의 28개 조합에서 시작 상태의 실패 항목과 정답의 통과 여부도 확인한다. CI에서는 네 작업으로 나눈다.
+
+### 격리 범위
+
+- 매번 빈 루트에서 `/work`만 작업용으로 붙인다. 공통 시스템 라이브러리와 선별한 명령, 대상 런타임, 임시 홈, 가상 사용자 항목, 별도 `/proc`, 읽기 전용 `/docs`, 도구 실행 파일과 최소 설정만 노출한다. 엔진 개선 과제에는 원격과 원래 이력을 제거한 사본을 준다. `ai`, `bench`, CI, 로드맵, 이슈 검토 문서는 제외한다. 채점은 도구가 종료된 뒤 제출 사본에서 별도 격리로 한다. 채점에는 로그인과 통신 경로가 없다.
+- 지시 마지막에 두 엔진 모두 “공식 문서는 /docs 폴더에서 읽을 수 있어.” 한 문장만 추가한다. 엔진은 README, AGENTS, hybrid, platforms, action2d, 3d, REPORTING 및 각 프로젝트에 생성된 안내서를 쓴다. Godot은 고정 실행 파일의 `--headless --doctool` 클래스 XML을 제공한다. 시작할 때 `DOCS`에 각 문서 폴더의 파일 수와 바이트가 나온다.
+- 네트워크는 분리한다. 실제 모드에서만 로컬 CONNECT 프록시를 두며 호스트 쪽에서 계획의 `hosts`와 TLS ClientHello의 서버 이름을 검사한다. 허용 가능한 대상은 `chatgpt.com`, `auth.openai.com`의 443 포트뿐이다. 임의의 주소, 와일드카드, GitHub와 검색 사이트는 허용하지 않는다. TLS 인증서 검증은 클라이언트가 맡는다. 도구가 프록시를 무시하거나 다른 필수 호스트를 요구하면 연결이 실패한다.
+
+### 실제 측정 전에 사용자가 할 일
+
+1. **모델 선택.** 계정에서 사용할 수 있는 Codex 모델 ID와 추론 수준을 확인한다. 저장소 밖에 `bench/trial.json`을 복사하고 `model`과 `reasoning`만 먼저 채운다. 예시는 `gpt-6.3-astra`, `medium`이다. 같은 계획을 두 엔진에 적용한다. 전체 반복 수는 시험 결과를 보고 결정한다.
+2. **구독 로그인.** 신뢰하는 Linux 환경에서 공식 Codex CLI의 독립 실행 파일을 확인한다. `CODEX_BIN`은 네이티브 ELF 파일을 가리켜야 한다. npm의 JS 진입점은 쓸 수 없다. `LOGIN_DIR`은 저장소와 결과 밖의 측정 전용 디렉터리(0700)다. 이미 전용 파일 로그인이 있다면 재사용한다. 없다면 사용자가 별도로 `CODEX_HOME="$LOGIN_DIR" "$CODEX_BIN" -c 'cli_auth_credentials_store="file"' login`을 실행해 ChatGPT 구독으로 로그인한다. `auth.json`은 소유자만 읽고 쓰는 일반 파일(0600)이어야 한다. API 키와 공유 로그인 사본을 사용하지 않는다.
+3. **위험 확인.** 구독 한도와 크레딧·추가 사용 설정을 확인한다. 같은 계정의 다른 작업까지 한도에 걸릴 수 있다. 전용 로그인을 동시에 쓰는 세션을 모두 종료하고, 실제 CLI의 내부 파일 차단 정책과 서비스 연결 조건을 확인한 뒤에만 시작한다. 시험 중에는 동시에 하나만 실행한다.
+
+실제 측정이 승인된 뒤에만 다음 명령을 쓴다. `PLAN`은 채운 JSON, `OUT`은 저장소·로그인 밖의 새 비공개 결과 폴더다. 중단 후에는 원래 명령 끝에 `--resume`을 붙인다.
+
+```sh
+python3 bench/measure.py "$PLAN" --dry-run
+python3 bench/measure.py "$PLAN" --codex "$CODEX_BIN" --login-home "$LOGIN_DIR" --out "$OUT"
+```
+
+**로그인 위험과 갱신.** 전용 폴더를 잠그고 `auth.json`만 임시 메모리 파일 시스템의 `CODEX_HOME`으로 전달한다. 개인 설정·MCP 구성·기록·기억은 전달하지 않는다. Codex의 파일 로그인은 약 8일이 지나거나 401을 받으면 자체 갱신할 수 있다. 변경이 있으면 원본의 동시 변경 여부를 검사한 뒤 전용 파일을 교체한다. 기존 시드로 덮어쓰지 않는다. 동시 갱신, 강제 종료, 토큰 폐기 시 이전 로그인이 무효가 될 수 있다. 이런 경우 사용자가 전용 로그인을 복구한다.
+
+바깥 격리만으로는 같은 권한의 하위 명령이 로그인 파일을 읽을 수 있다. 가짜 파일로 이 한계를 확인했다. Codex 내부 권한 프로필에서도 `/session`과 `/run` 읽기, 명령의 네트워크를 막도록 설정했다. 실제 CLI의 적용 여부와 우회 불가능성은 확인하지 않았다. 신뢰할 수 없는 도구에 로그인 파일을 제공하지 않는다. 자유 형식 출력, 표준 오류, 프로젝트, 계정 파일, 명령 로그를 보관하지 않는다.
+
+### 도구와 기록 형식
+
+2026-12-24에 확인한 [Codex CLI 0.180.0](https://github.com/openai/codex/releases/tag/rust-v0.180.0) 기준이다. [비대화형 실행](https://developers.openai.com/codex/noninteractive), [옵션](https://developers.openai.com/codex/cli/reference), [설정](https://developers.openai.com/codex/config-reference), [권한](https://developers.openai.com/codex/permissions), [로그인](https://developers.openai.com/codex/auth), [갱신](https://developers.openai.com/codex/auth/ci-cd-auth), [모델](https://developers.openai.com/codex/models), [이벤트 정의](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/exec/src/exec_events.rs)를 참고했다.
+
+- `codex_adapter.py`는 `codex exec --json --ephemeral --skip-git-repo-check --ignore-user-config --ignore-rules`에 모델·추론 수준과 같은 설정을 주고 표준 입력으로 지시한다. ChatGPT 파일 로그인만 쓰고 웹 검색, 앱, 플러그인, 기억, 훅과 하위 에이전트를 끈다. 새 도구는 이 연결 부분에서 분리한다.
+- JSONL의 `turn.completed.usage`에서 입력·출력·캐시를 읽고 `command_execution` 항목은 같은 ID를 한 번만 센다. 한 셸 안의 하위 명령은 별도로 세지 않는다. 기존 `--metrics`와 같은 JSON으로 전달한다. 출력에 요청 모델과 일치하는 명시적 이름이 있을 때만 `model`에 넣는다. 공식 이벤트에서 모델명이 보장되지 않으며 누락값은 `null`이다. `model_requested`는 사용자 선택이다. `turn.failed`와 오류의 구독 한도 문구 판별은 가짜 출력으로만 확인했다. 알 수 없는 오류·형식 오류는 `service_error`다.
+
+### 계획과 재개
+
+- `tool`은 `codex`, `tasks`는 과제별 엔진 목록이다. `repeats`번 순회하며 `seed`로 과제 순서를 섞는다. 같은 과제의 두 엔진은 연속으로 배치하고 먼저 나오는 엔진을 과제와 반복 사이에 교대한다. 전용 과제는 `engine`만 허용한다.
+- `timeout`은 시도당 AI 실행 시간(초)이다. 준비와 채점 시간은 별도로 기록한다. `max_attempts`는 중단·한도 도달·재시도까지 포함한다. 시험은 8건, 1회 1,800초, 총 12회 이내다. `grader_error`와 `service_error`만 `retries`회까지 자동으로 다시 시도한다. 소진된 건은 제외 건수로 남긴다. `quota`면 즉시 중지하고 한도가 풀린 후 재개한다.
+- `max_tokens`는 양의 정수 또는 명시적 `"unlimited"`다. 매 시도 후 전체 입력과 출력 합을 확인한다. 입력에 포함된 캐시를 두 번 더하지 않는다. **한 번의 시도 중 한도를 넘을 수 있다.** 한도에 이르면 다음 시도를 시작하지 않는다. 입력·출력 수를 모르면 무제한이어도 중지한다. 유한 계획은 누락 시 재개할 수 없고 무제한 계획은 확인 후 명시적으로 재개할 수 있다.
+- `attempts.json`에 실행 전 `running`을 먼저 쓰고 매번 원자적으로 교체한다. 중단된 시도는 `interrupted`로 남기고 새 시도로 잇는다. 계획 내용, 커밋, 도구 모드 또는 Godot 버전이 바뀌면 재개를 거부한다. 같은 결과 폴더를 동시에 사용하지 않는다. 종료 시 `stop`과 시도·채점 건수를 확인한다. `complete`도 오류 소진으로 채점 수가 부족할 수 있다.
+
+### 집계 방법
+
+`summary.json`과 `summary.md`에 공용 게임 8개, 전용 게임 8개, 엔진 개선 4개를 분리해 기록한다. M0-2b의 종류를 고정해 각 집합 안에서 엔진별, 종류·엔진별, 과제·엔진별로 집계한다.
+
+- `passed`만 성공이다. `incorrect`와 `timeout`은 실패다. 나머지 사유는 분모에서 빼고 건수를 공개한다. 성공률은 양측 95% Wilson 구간과 함께 표시한다. 채점된 시도의 토큰 합, 명령 수, AI 실행 초는 각 항목에서 관측된 값만으로 중앙값, 최소, 최대, 표본 수를 낸다. 값이 없으면 `null`이다.
+- 공용 과제에서 같은 과제·같은 반복 번호끼리 짝을 지어 성공 지표의 차이(engine − godot)를 구한다. 과제 안에서 평균한 뒤 과제별 동일 가중치로 평균한다. 양쪽 성공·양쪽 실패는 과제별로 따로 세고, 모든 짝이 같은 결과인 과제 목록도 JSON에 남긴다.
+- 8개 과제 모두 3쌍 이상이고 짝 없는 채점 결과가 없을 때만 방향을 판단한다. 과제를 단위로 8개씩 복원 추출해 평균을 10,000번 계산한다(시드 20261224). 정렬한 250번째와 9,750번째를 95% 구간으로 삼는다. 0이 포함되면 “구분되지 않음”이다. 이것은 측정한 과제 집합에 대한 기술 통계다. 8회 시험처럼 자료가 적을 때는 결론을 비운다.
+
+## 보정 도구로 한 번 실행하기
 
 ```sh
 python3 bench/run.py shared-feature engine --answer correct --results artifacts/pilot.jsonl
@@ -58,7 +124,7 @@ python3 bench/run.py engine-save engine --results artifacts/pilot.jsonl --timeou
 - 우리 엔진 게임은 저장소 밖에서 빌드한 `engine new`로 만든다. SUNPOST, RELAY, SKYWAY는 각각 `sunpost`, `relay`, `skyway` 템플릿을 사용한다. 나머지는 `starter`의 게임 규칙과 데이터를 바꾼다. 생성된 `AGENTS.md`의 Linux 명령과 배포 라이브러리를 그대로 쓸 수 있다. 각 검사 묶음은 같은 생성기를 임시 폴더에서 한 번 빌드해 재사용한다.
 - Godot 게임은 입력 액션, GDScript와 텍스트 씬으로 구성한다. 플레이어와 순찰대의 실제 노드 위치를 물리 프레임마다 갱신한다. 엔진 회귀 과제는 전체 엔진 소스, 테스트, 예제, 도구와 문서를 복사한다. 협업 기록, 채점 폴더와 CI 설정은 제외하고 원격 저장소 표기를 예시로 바꾼 다음 독립적인 첫 커밋을 만든다.
 - 시작 폴더에 원본 경로, 원격, 이력이나 채점 파일이 섞였는지 검사한다. 원본 입력과 제출 폴더의 해시를 각각 대조한다. 채점 후 임시 폴더를 지우므로 보존할 결과 파일은 작업 폴더 밖에 둔다.
-- 이 분리는 보정 실험용이다. 파일 시스템과 네트워크를 차단하는 보안 샌드박스는 제공하지 않는다. 검토한 로컬 명령과 답만 사용한다. 외부 명령의 표준 출력, 개인 경로, 환경 변수는 결과 JSONL에 기록하지 않는다.
+- `run.py`는 보정 실험용이다. 파일 시스템과 네트워크를 차단하지 않으므로 검토한 로컬 명령과 답만 사용한다. 외부 명령의 표준 출력, 개인 경로, 환경 변수는 결과 JSONL에 기록하지 않는다. 구독 로그인은 위의 격리 측정 절차에서만 사용한다.
 
 ## 실행 자료와 사용량 기록
 

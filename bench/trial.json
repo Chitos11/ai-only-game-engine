@@ -1,0 +1,19 @@
+{
+  "tool": "codex",
+  "model": "",
+  "reasoning": "",
+  "repeats": 1,
+  "seed": 20261224,
+  "timeout": 1800,
+  "max_attempts": 12,
+  "max_tokens": "unlimited",
+  "retries": 1,
+  "hosts": ["chatgpt.com", "auth.openai.com"],
+  "tasks": {
+    "shared-crate": ["engine", "godot"],
+    "shared-sight": ["engine", "godot"],
+    "shared-save": ["engine", "godot"],
+    "engine-dash": ["engine"],
+    "engine-order": ["engine"]
+  }
+}
