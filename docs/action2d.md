@@ -2,6 +2,14 @@
 
 Add `--modules action2d` to `engine new` with `starter`, `relay` or `sunpost`. The option includes libraries and this guide. Existing gameplay and drawing callbacks stay unchanged. Keep ACTION2D-NOTICES.txt, THIRD-PARTY-NOTICES.txt and ENGINE-LICENSE.txt with distributed builds.
 
+## Experimental status and replay limits
+
+All `action2d` modules are experimental. Their APIs may change. In particular, `Scene`, `SceneSet` and `Prefab` may change as M1-4 and M3 introduce a common scene format. The public API of `SpriteRenderer2D` may also change with the shared rendering layer planned for M2.
+
+`PhysicsWorld2D`, `Animator2D`, `GameTime`, `StateMachine` and `ParticleSystem2D` keep runtime state outside `Simulation.World` or in private fields. Each scene in a `SceneSet` has its own world, and `SceneSet.Persistent` is also separate from `Simulation.World`. The `inspect` command does not expose this state automatically. M1-2 snapshots do not include it.
+
+To reproduce a particular tick, start the same game and scene at tick 0 and replay the recorded inputs from the beginning. Use the same data, runtime and physics version. A save slot containing room flags alone cannot restore an in-progress simulation.
+
 ## Simulation
 
 Use `Engine.Core`, `Engine.TwoD` and `Engine.Physics2D` on the simulation thread. Give each independently loaded scene its own physics world. The solver uses metres, seconds and radians. The example chooses positive Y down and draws 32 pixels per metre.
