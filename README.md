@@ -36,6 +36,8 @@ Windows PC에서 **RELAY**와 **SUNPOST**를 직접 플레이하거나 같은 �
 
 소스에서 시작할 때는 Windows에서 .NET SDK 10 이상을 사용한다. 모든 명령은 저장소 루트 기준이다.
 
+PowerShell 7.2 이상에서 `./tools/Package-Windows.ps1`을 실행하면 `artifacts/releases`에 로컬 배포 ZIP을 만들고 압축을 푼 결과까지 검증한다. 같은 파일이 있으면 `-Output`으로 새 경로를 지정한다. 배포 파일은 Git에 포함하지 않는다.
+
 ```powershell
 dotnet build GameEngine.slnx -c Release
 dotnet test GameEngine.slnx -c Release --no-build
