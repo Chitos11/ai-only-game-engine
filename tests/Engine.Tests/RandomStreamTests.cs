@@ -130,11 +130,16 @@ public class RandomStreamTests
         var reverseSpawn = second.Rules.GetStream("spawn");
         var reverseLoot = second.Rules.GetStream("loot");
 
-        Assert.Equal(reverseLoot.NextUInt32(), loot.NextUInt32());
+        var start = loot.NextUInt32();
         var positions = Draw(spawn, 1000);
-        Assert.Equal(reverseLoot.NextUInt32(), same.NextUInt32());
-        Assert.Equal(Draw(reverseLoot, 32), Draw(loot, 32));
+        var next = same.NextUInt32();
+        var control = new RandomStreams(42).GetStream("loot");
+        Assert.Equal(Draw(control, 2), new[] { start, next });
+
+        // Reverse first draws as well as lookups. State is created lazily.
         Assert.Equal(positions, Draw(reverseSpawn, 1000));
+        Assert.Equal(new[] { start, next }, Draw(reverseLoot, 2));
+        Assert.Equal(Draw(reverseLoot, 32), Draw(loot, 32));
         Assert.Equal(first.StateHash(), second.StateHash());
     }
 
