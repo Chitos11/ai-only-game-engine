@@ -1,16 +1,16 @@
 {
   "format": 1,
   "current": {
-    "id": "M1-3",
+    "id": "M1-4",
     "status": "ready",
     "round": 1,
-    "task": "ai/tasks/M1-3.md",
+    "task": "ai/tasks/M1-4.md",
     "review": null,
-    "branch": "engine/M1-3",
-    "base_commit": "27649a7c53bea041437192044239b357d047176f",
+    "branch": "engine/M1-4",
+    "base_commit": "6a19c9eae3158efe84ddd9ad1511a78acdeff343",
     "question": null
   },
-  "next": ["M1-4", "M1-5", "M1-6", "M1-7", "M0"],
+  "next": ["M1-4b", "M1-5", "M1-6", "M1-7", "M0"],
   "accepted": [
     {
       "id": "M1-1",
@@ -27,6 +27,10 @@
     {
       "id": "M1-2b",
       "commit": "27649a7c53bea041437192044239b357d047176f"
+    },
+    {
+      "id": "M1-3",
+      "commit": "6a19c9eae3158efe84ddd9ad1511a78acdeff343"
     }
   ]
 }
