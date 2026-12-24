@@ -9,6 +9,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" PrivateAssets="all" />
     <Using Include="Xunit" />
     <ProjectReference Include="../../src/Engine.Cli/Engine.Cli.csproj" />
+    <ProjectReference Include="../../src/Engine.ThreeD/Engine.ThreeD.csproj" />
     <ProjectReference Include="../../samples/Relay.Game/Relay.Game.csproj" />
     <ProjectReference Include="../../samples/Sunpost.Game/Sunpost.Game.csproj" />
     <None Include="../../samples/Sunpost/data/*.json" Link="sunpost/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

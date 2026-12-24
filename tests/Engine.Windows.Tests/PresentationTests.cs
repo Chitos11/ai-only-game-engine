@@ -5,6 +5,19 @@ namespace Engine.Windows.Tests;
 public class PresentationTests
 {
     [Fact]
+    public void FramebufferDrawsArgbRowsWithoutFlipping()
+    {
+        using var surface = new PixelSurface(2, 2);
+        using var output = new Bitmap(2, 2);
+        using var g = Graphics.FromImage(output);
+        var bounds = new Rectangle(0, 0, 2, 2);
+        surface.Draw(g, [Color.Red.ToArgb(), Color.Lime.ToArgb(), Color.Blue.ToArgb(), Color.White.ToArgb()], bounds);
+        Assert.Equal(Color.Red.ToArgb(), output.GetPixel(0, 0).ToArgb());
+        Assert.Equal(Color.White.ToArgb(), output.GetPixel(1, 1).ToArgb());
+        Assert.Throws<ArgumentException>(() => surface.Draw(g, [1], bounds));
+    }
+
+    [Fact]
     public void ViewportMappingIgnoresBarsAndMapsToLogicalPixels()
     {
         var layout = Viewport.Fit(new(800, 800), new(600, 300));
