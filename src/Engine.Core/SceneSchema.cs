@@ -22,7 +22,7 @@ public sealed partial class ComponentRegistry
             var schema = SceneJson.GetJsonSchemaAsNode(entry.Type, SchemaOptions);
             string prefix = entry.Resource ? "#/properties/resources" :
                 "#/properties/entities/items/properties/components";
-            Rebase(schema, $"{prefix}/properties/{entry.Name}");
+            GameJson.Rebase(schema, $"{prefix}/properties/{entry.Name}");
             (entry.Resource ? resources : components).Add(entry.Name, schema);
 
             // Missing versions mean 1. Require a version only when a newer type is actually used.
@@ -67,18 +67,5 @@ public sealed partial class ComponentRegistry
         {
             ["required"] = new JsonArray(name), ["properties"] = new JsonObject { [name] = constraint }
         };
-    }
-
-    private static void Rebase(JsonNode? node, string prefix)
-    {
-        if (node is JsonObject obj)
-        {
-            if (obj["$ref"] is JsonValue reference && reference.TryGetValue<string>(out var pointer) &&
-                pointer.StartsWith('#'))
-                obj["$ref"] = prefix + pointer[1..];
-            foreach (var (_, child) in obj) Rebase(child, prefix);
-        }
-        else if (node is JsonArray array)
-            foreach (var child in array) Rebase(child, prefix);
     }
 }

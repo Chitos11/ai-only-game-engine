@@ -161,13 +161,25 @@ internal static class Program
             dotnet run -- run --replay data/win.json
             dotnet run -- verify {replay} --checks data/checks.json
             dotnet run -- capture --replay data/win.json --ticks 15 --out preview.png
-            dotnet run -- play
+            dotnet run -- play --record round.json
+            dotnet run -- run --replay round.json
             dotnet publish -c Release -o ../game-build
 
         Edit the C# source and data/level.json. Use the scene schema in describe for registered names.
         List entities in spawn order and supply every coordinate of each vector.
         Keep the lib directory for builds and ship ENGINE-LICENSE.txt.
         Use verify after changes. Preserve the first differing tick and entity ID if a check fails.
+
+        ## Recording and replay
+
+        Pick a new recording filename each time. The bundled v1 files are input arrays.
+        Play saves v2 with the initial scene hash, tick rate, versions and the last round's inputs.
+        Restart from the same scene and seed and clear the previous inputs. Keep the starting scene.
+        Use validate --scene data/level.json for sceneHash and describe for both replay formats.
+        A different scene fails with exit 2. Use --scene-mismatch allow only for a deliberate edit.
+        Read warnings for allowed edits and version differences. Tick rates and seeds must match.
+        This template has no random resource. To support --seed, supply GameCli.LoadWithSeed and
+        initialize engine.random from the supplied seed. V2 restores it automatically.
 
         ## Engine issues
 

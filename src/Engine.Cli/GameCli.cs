@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Engine.Core;
@@ -29,6 +30,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     public required string DefaultScene { get; init; }
     public Type? SceneType { get; init; }
     public required Func<string, TGame> Load { get; init; }
+    /// <summary>Optional loader for games that initialize engine.random from a CLI or replay seed.</summary>
+    public Func<string, long, TGame>? LoadWithSeed { get; init; }
     public required Func<TGame, string?, object> Inspect { get; init; }
     /// <summary>Use the game's registration method to discover components without loading a scene.</summary>
     public Action<ComponentRegistry>? RegisterComponents { get; init; }
@@ -41,16 +44,17 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     {
         output ??= Console.Out;
         error ??= Console.Error;
+        var diagnostics = new ReplayDiagnostics();
         try
         {
-            var result = Execute(args);
-            output.WriteLine(GameJson.Write(result));
+            var result = Execute(args, diagnostics);
+            output.WriteLine(diagnostics.Serialize(result));
             return result is Mismatch ? 1 : 0;
         }
         catch (GameFailure failure)
         {
             var ex = failure.Error;
-            error.WriteLine(GameJson.Write(new
+            error.WriteLine(diagnostics.Serialize(new
             {
                 ok = false, error = ex.Message, exception = ex.GetType().Name, failure.Tick, failure.Phase,
                 ex.StackTrace, failure.RecordingSaved, failure.RecordingError, issueGuide = IssueReport.Support
@@ -59,7 +63,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         }
         catch (SceneLoadException ex)
         {
-            error.WriteLine(GameJson.Write(new
+            error.WriteLine(diagnostics.Serialize(new
             {
                 ok = false, error = ex.Message, ex.Errors, ex.ErrorCount, issueGuide = IssueReport.Support
             }));
@@ -67,7 +71,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         }
         catch (Exception ex) when (IsInputError(ex))
         {
-            error.WriteLine(GameJson.Write(new { ok = false, error = ex.Message, issueGuide = IssueReport.Support }));
+            error.WriteLine(diagnostics.Serialize(new { ok = false, error = ex.Message, issueGuide = IssueReport.Support }));
             return 2;
         }
     }
@@ -78,8 +82,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     private static bool IsGameError(Exception ex) => ex is not (OutOfMemoryException or GameFailure) &&
         (!IsInputError(ex) || Simulation<TInput>.FailedTick(ex) != null);
 
-    private static object PlayRecorded(TGame game, string target, Action<TGame, Recording<TInput>?> play,
-        IGameView<TGame, TInput>? view)
+    private static object PlayRecorded(TGame game, string target, ReplayMetadata initial,
+        Action<TGame, Recording<TInput>?> play, IGameView<TGame, TInput>? view)
     {
         var recording = new Recording<TInput>();
         Exception? failure = null;
@@ -88,8 +92,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             using var stream = new FileStream(target, FileMode.CreateNew, FileAccess.Write);
             try { play(game, recording); }
             catch (Exception ex) when (ex is not OutOfMemoryException) { failure = ex; }
-            using var writer = new StreamWriter(stream);
-            writer.WriteLine(GameJson.Write(recording.Segments));
+            new Replay<TInput>(recording.Segments.ToArray(), initial).Write(stream);
         }
         catch (Exception writeError) when (failure != null && writeError is not OutOfMemoryException)
         {
@@ -103,7 +106,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             new { ok = true, recording = path, ticks = recording.Ticks, renderer = view.Info };
     }
 
-    private object Execute(string[] args)
+    private object Execute(string[] args, ReplayDiagnostics diagnostics)
     {
         var commands = new Dictionary<string, string[]>
         {
@@ -132,8 +135,15 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             commands["play"] = ["--scene", "--record", "--renderer", "--shader"];
             commands["capture"] = ["--scene", "--replay", "--ticks", "--out", "--renderer", "--shader"];
         }
+        foreach (var (name, flags) in commands.ToArray())
+        {
+            if (flags.Contains("--replay")) commands[name] = [.. flags, "--scene-mismatch"];
+            if (LoadWithSeed != null && flags.Contains("--scene")) commands[name] = [.. commands[name], "--seed"];
+        }
         if (args.Length == 0 || args[0] is "help" or "--help")
             return new { ok = true, commands, support = IssueReport.Support, defaultScene = DefaultScene,
+                replay = new { formats = new[] { 1, 2 }, recordFormat = 2, sceneMismatch = "--scene-mismatch allow",
+                    seed = LoadWithSeed == null ? null : new { minimum = 0, maximum = RandomStreams.MaxSeed, defaultValue = 0 } },
                 Renderers, captureRequires = commands.ContainsKey("capture") ? "--out FILE.png" : null };
 
         string command = args[0];
@@ -150,39 +160,83 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             if (!options.TryAdd(key, args[i + 1])) throw new ArgumentException($"Duplicate option '{key}'.");
         }
 
-        if (command == "report") return IssueReport.Write(options, Execute);
         if (command == "describe")
             return new { ok = true, commands, Renderers, support = IssueReport.Support, input = GameJson.Schema(typeof(TInput)),
                 components = registry?.Describe() ?? [], resources = registry?.DescribeResources() ?? [],
                 scene = SceneType == null ? registry?.DescribeScene() : GameJson.Schema(SceneType),
-                replay = GameJson.Schema(typeof(Segment<TInput>[])), checks = GameJson.Schema(typeof(Checkpoint[])) };
+                replay = Replay<TInput>.Schema(), checks = GameJson.Schema(typeof(Checkpoint[])) };
+
+        if (options.TryGetValue("--scene-mismatch", out string? policy) &&
+            (policy != "allow" || !options.ContainsKey("--replay")))
+            throw new ArgumentException("Use --scene-mismatch allow with --replay FILE.");
+        long seed = 0;
+        if (options.TryGetValue("--seed", out string? requested) &&
+            (!long.TryParse(requested, NumberStyles.None, CultureInfo.InvariantCulture, out seed) ||
+                seed > RandomStreams.MaxSeed))
+            throw new ArgumentException($"Expected --seed from 0 to {RandomStreams.MaxSeed}.");
+        if (command == "report")
+            return IssueReport.Write(options, nested => Execute(nested, diagnostics), diagnostics);
+        return StartGame(command, options, diagnostics, requested == null ? null : seed);
+    }
+
+    private object StartGame(string command, Dictionary<string, string> options, ReplayDiagnostics diagnostics,
+        long? requestedSeed)
+    {
+        // Resolve the recording before construction so the loader gets the right seed and a
+        // changed scene is diagnosed even if it no longer passes game-specific validation.
+        Replay<TInput>? replay = null;
+        if (options.TryGetValue("--replay", out var file))
+        {
+            try { replay = Replay<TInput>.Read(file); }
+            catch (InvalidDataException ex) { throw new ReplayMismatch("format", ex.Message); }
+        }
+        var recorded = replay?.Metadata;
+        if (recorded != null && requestedSeed != null && requestedSeed != recorded.Seed)
+            throw new ReplayMismatch("seed", "The requested --seed differs from the replay seed.");
+        long seed = recorded?.Seed ?? requestedSeed ?? 0;
+        string scene = options.GetValueOrDefault("--scene", DefaultScene);
+        string? hash = null;
+        if (recorded != null || options.ContainsKey("--record") || command == "validate" && replay == null)
+        {
+            // Some legacy loaders accept a logical scene name without a backing file.
+            hash = File.Exists(scene) ? SceneHash.FromFile(scene) : SceneHash.Compute(Encoding.UTF8.GetBytes(scene));
+            if (recorded != null)
+                diagnostics.CheckScene(recorded.SceneHash, hash, options.ContainsKey("--scene-mismatch"));
+        }
 
         TGame game;
-        try { game = Load(options.GetValueOrDefault("--scene", DefaultScene)); }
+        try { game = LoadWithSeed == null ? Load(scene) : LoadWithSeed(scene, seed); }
         catch (Exception ex) when (IsGameError(ex)) { throw new GameFailure(ex, 0, "load"); }
 
-        try { return RunGame(game, command, options); }
+        try
+        {
+            var initial = hash == null ? null : ReplayMetadata.Capture(game, hash);
+            if (recorded != null) diagnostics.CheckGame(recorded, initial!);
+            return RunGame(game, command, options, replay?.Inputs ?? [], initial);
+        }
         catch (Exception ex) when (IsGameError(ex))
         {
             throw new GameFailure(ex, Simulation<TInput>.FailedTick(ex) ?? game.Tick, command);
         }
     }
 
-    private object RunGame(TGame game, string command, Dictionary<string, string> options)
+    private object RunGame(TGame game, string command, Dictionary<string, string> options,
+        Segment<TInput>[] replay, ReplayMetadata? initial)
     {
         if (command is "inspect" or "snapshot" && game.Components.Count == 0)
             throw new ArgumentException("This game has no registered components or resources.");
-        Segment<TInput>[] replay = options.TryGetValue("--replay", out string? file)
-            ? GameJson.Read<Segment<TInput>[]>(file) : [];
-        if (replay.Any(segment => segment.Ticks <= 0))
-            throw new InvalidDataException("Every replay segment must have positive ticks.");
         long ticks = replay.Sum(segment => (long)segment.Ticks);
         if (options.TryGetValue("--ticks", out string? count) &&
             !long.TryParse(count, NumberStyles.None, CultureInfo.InvariantCulture, out ticks))
             throw new ArgumentException("--ticks must be a non-negative integer.");
 
         if (command == "validate")
-            return new { ok = true, game.TickRate, entities = game.World.Entities.Count, replayTicks = ticks };
+        {
+            // An explicit v1 replay keeps its original response byte for byte.
+            int entities = game.World.Entities.Count;
+            return initial == null ? new { ok = true, game.TickRate, entities, replayTicks = ticks } :
+                new { ok = true, game.TickRate, entities, replayTicks = ticks, initial.SceneHash };
+        }
         IGameView<TGame, TInput>? CreateView()
         {
             if (OpenView == null) return null;
@@ -208,7 +262,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             if (!string.Equals(Path.GetExtension(target), ".json", StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("--record requires a new .json file.");
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(target))!);
-            return PlayRecorded(game, target, play, view);
+            return PlayRecorded(game, target, initial!, play, view);
         }
         string? path = options.GetValueOrDefault("--out");
         if (command == "capture" && !string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase))

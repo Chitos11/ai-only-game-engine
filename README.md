@@ -21,6 +21,8 @@ dotnet run -- play
 dotnet publish -c Release -o ../Courier-build
 ```
 
+Use `play --record round.json` to save a new v2 recording. Replay it with `run --replay round.json`. Keep the original scene. The bundled v1 input arrays also work. See [recording and replay](docs/hybrid.md#recording-and-replay) for the file format, compatibility checks and seed support.
+
 Choose `starter` for minimal code, `relay` for top-down movement, `sunpost` for a platform game or `skyway` for [basic 3D](docs/3d.md). Choose a new directory for each project. Run `dotnet run -- report --out issue.md` to prepare a local bug report.
 
 All four templates load `data/level.json` as a [registered scene](docs/hybrid.md#loading-a-registered-scene). In [starter](templates/starter/data/level.json), set `goal` in the `starter.rules` resource to a value from 1 to 500. Set the player's initial `x` in `starter.position`. Use `describe` for the scene schema and `validate` for game rules.
@@ -106,13 +108,34 @@ $hit = "samples/Relay/data/hit.json"
 & $game run --replay artifacts/round-01.json
 ```
 
-- R을 누르면 기록도 초기화한다. 창을 닫을 때 마지막 판의 입력을 저장한다. 레벨과 게임 코드는 별도로 유지해야 같은 조건에서 재현할 수 있다.
+- R을 누르면 처음 읽은 씬과 같은 시드로 다시 시작하고 이전 판의 입력을 지운다. 창을 닫을 때 마지막 판의 입력을 저장한다. 원본 씬과 게임 코드도 별도로 보관한다.
 - `run`과 `capture`는 매번 초기 상태에서 시작한다. `--ticks N`으로 N번 갱신한 상태를 얻는다. 도중에 게임이 끝나면 그 틱에서 멈춘다.
 - 틱 수를 생략하면 기록 전체를 재생한다. 기록도 없으면 초기 상태를 반환한다. 기록보다 긴 시간은 무입력으로 처리한다.
 - `--entity ID`는 출력 범위만 좁힌다. `--scene 파일`은 모든 명령에서 기본 레벨을 대체한다. 개발 중 [레벨](samples/Relay/data/level.json)을 편집했다면 `--scene samples/Relay/data/level.json`으로 즉시 검사할 수 있다.
 - 명령 성공 시 표준 출력에 JSON 한 줄과 종료 코드 0을 반환한다. 입력 오류는 표준 오류에 JSON과 코드 2를 반환한다. 승패는 `state.status`로 판정한다.
 - `describe`로 레벨과 입력의 구조를 JSON Schema로 조회한다. 수치 범위 등 게임 규칙은 `validate`로 확인한다. `verify`는 틱 순서대로 `expect`에 지정한 상태 필드만 비교한다. 배열의 길이와 순서도 검사한다. 첫 불일치가 발생하면 표준 출력에 틱, 경로, 기대값, 실제값을 기록하고 코드 1로 종료한다.
-- [입력 파일](samples/Relay/data/win.json)은 양의 틱 수와 이동 방향을 담은 구간의 배열이다. 각 축은 -1, 0, 1 중 하나이며 오른쪽과 아래쪽이 양수다. 대각선 이동 속도는 정규화한다.
+- 저장소의 [v1 입력 파일](samples/Relay/data/win.json)은 양의 틱 수와 이동 방향을 담은 구간의 배열이다. 각 축은 -1, 0, 1 중 하나이며 오른쪽과 아래쪽이 양수다. 대각선 이동 속도는 정규화한다.
+
+### 기록 v2와 재생 조건
+
+`play --record`는 판을 시작할 때 씬 해시와 시드를 정하고 입력 구간을 `inputs`에 저장한다. 플레이 중 파일을 편집해도 기록은 시작할 때의 씬을 가리킨다. 아래는 기본 RELAY의 [충돌 입력](samples/Relay/data/hit.json)을 v2로 쓴 예다.
+
+```json
+{
+  "format": 2,
+  "engineVersion": "1.2.0",
+  "gameVersion": "1.2.0",
+  "sceneHash": "a389d452110596d7a7d05b42dfd4def19b324d739dd66918a5b5a4b34f151d7f",
+  "tickRate": 60,
+  "inputs": [{ "ticks": 240, "input": { "x": 1, "y": 0 } }]
+}
+```
+
+`validate --scene samples/Relay/data/level.json`으로 현재 `sceneHash`와 `tickRate`를 얻는다. JSON 공백, BOM, 객체 필드 순서와 같은 값의 숫자 표기는 무시한다. 배열 순서를 바꾸거나 생략했던 기본값을 적으면 해시가 달라진다. `describe`의 `replay`가 두 형식의 스키마다.
+
+- 씬이 다르면 종료 코드 2와 함께 두 해시를 보여 준다. 의도적으로 다른 레벨에서 시험할 때만 `run --replay artifacts/round-01.json --scene-mismatch allow`처럼 실행한다.
+- 틱 주기나 시드가 다르면 항상 종료 코드 2를 반환한다. `engine.random`이 있는 게임만 `seed`를 기록한다. 샘플과 starter에서는 생략한다. [시드 로더](docs/hybrid.md#recording-and-replay)를 연결한 게임은 `--seed N`으로 시작할 수 있다.
+- 엔진이나 게임 버전이 다르면 재생하면서 `warnings`에 두 버전을 표시한다. `+` 뒤의 빌드 정보는 무시한다. 허용한 씬 차이도 경고에 포함한다. 경고가 없으면 이 필드는 생략한다.
 
 ### 공통 씬 작성과 검증
 

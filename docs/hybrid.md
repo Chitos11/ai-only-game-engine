@@ -251,6 +251,77 @@ private readonly RandomStreams _effects = new(42);
 private float SparkAngle() => _effects.GetStream("sparks").NextFloat() * MathF.Tau;
 ```
 
+## Recording and replay
+
+`play --record FILE.json` reserves a new file before play. It captures the
+scene hash, tick rate, versions and optional seed at startup. Append input
+before each `Step` so a failed update can be reproduced. On restart, rebuild
+the game from the **same initial scene and seed** and call `tape?.Clear()`.
+Keep the original scene in memory during play. Reopening its path could load
+an edit made halfway through the session. The file holds only the last round,
+including its failing input if play ended with a handled exception.
+
+The bundled v1 files are arrays of positive-length input segments. A v2
+object has `format: 2`, `engineVersion`, `gameVersion`, `sceneHash`, `tickRate`
+and the same array in `inputs`. Include `seed` exactly when the world contains
+`RandomStreams`. Omit it entirely otherwise. See the [RELAY example](../README.md#기록-v2와-재생-조건).
+Use the standalone `replay` schema from `describe` to check either form.
+
+For example, convert the bundled RELAY inputs using Engine.Core and the
+original level. The caller must know the conditions of a v1 recording.
+
+```csharp
+using Engine.Core;
+using Relay;
+
+var path = "samples/Relay/data/level.json";
+var game = RelayGame.Load(path);
+var legacy = Replay<Move>.Read("samples/Relay/data/hit.json");
+var initial = ReplayMetadata.Capture(game, SceneHash.FromFile(path));
+using var output = new FileStream("round.json", FileMode.CreateNew, FileAccess.Write);
+new Replay<Move>(legacy.Inputs, initial).Write(output);
+```
+
+`Replay<TInput>.Read(path)` and `Read(stream)` return `Format`, `Inputs` and
+`Metadata` (null for v1). `Write(stream)` emits v1 when metadata is absent.
+Stream ownership stays with the caller. Both directions check positive
+segment lengths. Reading rejects missing, unknown or duplicate fields.
+
+Run `validate --scene FILE` for the current `sceneHash` and `tickRate`.
+Validation with a v2 replay includes the same hash. An explicit v1 replay
+retains its original output. `SceneHash.Compute(bytes)` hashes compact UTF-8
+JSON with SHA-256. It sorts object names ordinally, preserves array order,
+decodes strings and normalizes numbers to signed digits and a power of ten
+without rounding. Zero has one representation. Whitespace, a BOM, and
+`1`, `1.0` or `1e0` as spellings of the same number do not affect the hash.
+Explicit defaults remain part of the document. This applies to registered
+and custom `SceneType` files alike. Non-JSON files use their original bytes.
+For a loader that only takes a logical name, the CLI uses its UTF-8 text.
+
+To opt into `--seed N`, supply `LoadWithSeed` alongside the existing `Load`
+in the `GameCli` initializer, for example
+
+```csharp
+Load = path => new MyGame(File.ReadAllText(path), 0),
+LoadWithSeed = (path, seed) => new MyGame(File.ReadAllText(path), seed),
+```
+
+The CLI uses this loader for every game instance. Initialize the world's
+`RandomStreams` from that seed. The range is 0 through `RandomStreams.MaxSeed`
+inclusive. New games and v1 playback default to 0. V2 supplies its recorded
+seed, and a conflicting explicit seed fails. A game with only `Load` can
+still have a fixed random resource. Its seed is recorded and must match on
+playback. None of the four templates requires randomness or accepts `--seed`.
+
+`run`, `verify`, `validate`, `inspect`, `snapshot`, `capture` and `report`
+check v2 before advancing. Different scenes fail with exit 2 and both
+hashes. Use `--scene-mismatch allow` only for a deliberate comparison.
+It cannot override a tick rate or seed mismatch, including a missing seed.
+The engine and game versions come from the Core and simulation assemblies.
+Differences before the first `+` produce warnings with both versions.
+The JSON `warnings` array appears only for version differences and allowed
+scene differences. A failed checkpoint still reports its warnings and exits 1.
+
 ## Saving, restoring and comparing state
 
 Save between ticks, outside `ForEach`. A snapshot contains the number of

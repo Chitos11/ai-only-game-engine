@@ -1,0 +1,49 @@
+using System.Text.Json.Nodes;
+using Engine.Core;
+
+namespace Engine.Cli;
+
+/// <summary>Only the field name may be copied to a shareable draft.</summary>
+internal sealed class ReplayMismatch(string fieldName, string message) : ArgumentException(message)
+{
+    public string Field => fieldName;
+}
+
+internal sealed class ReplayDiagnostics
+{
+    private readonly List<(string Field, string Message)> _warnings = [];
+
+    public IEnumerable<string> WarningFields => _warnings.Select(w => w.Field);
+
+    public void CheckScene(string recorded, string current, bool allow)
+    {
+        if (recorded == current) return;
+        string message = $"Replay sceneHash {recorded} differs from current sceneHash {current}.";
+        if (!allow) throw new ReplayMismatch("sceneHash", message + " Use --scene-mismatch allow to replay anyway.");
+        _warnings.Add(("sceneHash", message));
+    }
+
+    public void CheckGame(ReplayMetadata recorded, ReplayMetadata current)
+    {
+        if (recorded.TickRate != current.TickRate)
+            throw new ReplayMismatch("tickRate", $"Replay tickRate {recorded.TickRate} differs from current tickRate {current.TickRate}.");
+        if (recorded.Seed != current.Seed)
+            throw new ReplayMismatch("seed", "The replay seed and the game's engine.random seed must match or both be absent.");
+        CheckVersion("engineVersion", recorded.EngineVersion, current.EngineVersion);
+        CheckVersion("gameVersion", recorded.GameVersion, current.GameVersion);
+    }
+
+    private void CheckVersion(string field, string recorded, string current)
+    {
+        if (recorded.Split('+')[0] != current.Split('+')[0])
+            _warnings.Add((field, $"Replay {field} '{recorded}' differs from current {field} '{current}'."));
+    }
+
+    public string Serialize(object result)
+    {
+        if (_warnings.Count == 0) return GameJson.Write(result);
+        var body = JsonObject.Create(GameJson.ToElement(result))!;
+        body["warnings"] = new JsonArray(_warnings.Select(w => (JsonNode)w.Message).ToArray());
+        return GameJson.Write(body);
+    }
+}

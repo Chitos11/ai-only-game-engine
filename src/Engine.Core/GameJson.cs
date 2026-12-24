@@ -28,6 +28,7 @@ public static class GameJson
 
     public static string Write<T>(T value) => JsonSerializer.Serialize(value, Options);
 
+    internal static void Write<T>(Stream stream, T value) => JsonSerializer.Serialize(stream, value, Options);
     internal static JsonSerializerOptions CopyOptions() => new(Options);
     internal static T? FromElement<T>(JsonElement value) => value.Deserialize<T>(Options);
 
@@ -35,4 +36,17 @@ public static class GameJson
 
     public static JsonNode Schema(Type type) => Options.GetJsonSchemaAsNode(type,
         new JsonSchemaExporterOptions { TreatNullObliviousAsNonNullable = true });
+
+    internal static void Rebase(JsonNode? node, string prefix)
+    {
+        if (node is JsonObject obj)
+        {
+            if (obj["$ref"] is JsonValue reference && reference.TryGetValue<string>(out var pointer) &&
+                pointer.StartsWith('#'))
+                obj["$ref"] = prefix + pointer[1..];
+            foreach (var (_, child) in obj) Rebase(child, prefix);
+        }
+        else if (node is JsonArray array)
+            foreach (var child in array) Rebase(child, prefix);
+    }
 }

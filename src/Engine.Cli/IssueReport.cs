@@ -18,7 +18,8 @@ public static class IssueReport
         publication = "Local draft only. Search for duplicates, redact private data and obtain authorization before posting."
     };
 
-    internal static object Write(Dictionary<string, string> options, Func<string[], object> execute)
+    internal static object Write(Dictionary<string, string> options, Func<string[], object> execute,
+        ReplayDiagnostics diagnostics)
     {
         if (!options.Remove("--out", out string? path) ||
             !string.Equals(Path.GetExtension(path), ".md", StringComparison.OrdinalIgnoreCase))
@@ -30,6 +31,7 @@ public static class IssueReport
         string expected = "[Describe the expected behavior.]";
         string actual;
         SceneLoadException? scene = null;
+        ReplayMismatch? rejected = null;
         try
         {
             var result = execute([command, .. parameters]);
@@ -37,8 +39,11 @@ public static class IssueReport
             {
                 string field = Regex.IsMatch(diff.Path, @"\A(?:tick|state(?:\.[A-Za-z_][A-Za-z_0-9]*|\[[0-9]+\])*)\z")
                     ? diff.Path : "[field]";
-                expected = $"{field} = {Scalar(diff.Expected)}";
-                actual = $"Exit 1, tick {diff.Tick}, {field} = {(diff.Missing ? "[missing]" : Scalar(diff.Actual))}.";
+                bool privateField = field.Contains("seed", StringComparison.OrdinalIgnoreCase) ||
+                    field.Contains("hash", StringComparison.OrdinalIgnoreCase);
+                string Value(JsonNode? node) => privateField ? "[redacted]" : Scalar(node);
+                expected = $"{field} = {Value(diff.Expected)}";
+                actual = $"Exit 1, tick {diff.Tick}, {field} = {(diff.Missing ? "[missing]" : Value(diff.Actual))}.";
             }
             else
             {
@@ -46,6 +51,11 @@ public static class IssueReport
                 long tick = json.RootElement.GetProperty("tick").GetInt64();
                 actual = $"Exit 0, tick {tick}. [Describe the observed problem.]";
             }
+        }
+        catch (ReplayMismatch mismatch)
+        {
+            rejected = mismatch;
+            actual = $"Exit 2, replay mismatch ({mismatch.Field}).";
         }
         catch (SceneLoadException ex)
         {
@@ -68,9 +78,13 @@ public static class IssueReport
             actual = $"Exit 2, {ex.GetType().Name}. [Add a redacted diagnostic if needed.]";
         }
 
+        if (diagnostics.WarningFields.Any())
+            actual += $"\nReplay warnings ({string.Join(", ", diagnostics.WarningFields)}).";
+
         string example = $"Game.exe {command}";
         if (options.ContainsKey("--scene")) example += " --scene scene.json";
         if (options.ContainsKey("--replay")) example += " --replay replay.json";
+        if (options.ContainsKey("--scene-mismatch")) example += " --scene-mismatch allow";
         if (options.ContainsKey("--entity")) example += " --entity ENTITY_ID";
         if (options.ContainsKey("--checks")) example += " --checks checks.json";
         if (options.TryGetValue("--ticks", out var ticks)) example += " --ticks " +
@@ -99,6 +113,8 @@ public static class IssueReport
         using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
         using var writer = new StreamWriter(stream);
         writer.WriteLine(draft);
+        // Preserve the local draft but return the same exit code and diagnostic as other replay commands.
+        if (rejected != null) throw rejected;
         if (scene != null)
             return new { ok = true, published = false, file = Path.GetFullPath(path), support = Support,
                 error = scene.Message, scene.Errors, scene.ErrorCount };
