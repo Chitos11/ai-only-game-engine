@@ -59,13 +59,17 @@ public class RandomStreamTests
     [Fact]
     public void InitialWordsAndFirstDrawsMatchSeedAndNameVectors()
     {
+        // The two supplied loot state vectors are reached after four draws.
+        // Check the SplitMix64 words separately, before xoshiro128** advances.
         var zero = new RandomStreams(0).GetStream("loot");
-        Assert.Equal([2686941797u, 1057907019, 58362692, 513037693], zero.GetState());
+        Assert.Equal([2226068029u, 3832047415, 2890690062, 2011755929], zero.GetState());
         Assert.Equal([756176787u, 959176311, 2514808088, 1265848830], Draw(zero, 4));
+        Assert.Equal([2686941797u, 1057907019, 58362692, 513037693], zero.GetState());
 
         var loot = new RandomStreams(42).GetStream("loot");
-        Assert.Equal([1397912383u, 722820091, 3997272435, 1404846378], loot.GetState());
+        Assert.Equal([2527730873u, 3454212091, 4123405323, 168177141], loot.GetState());
         Assert.Equal([1973129106u, 2499013716, 2500079986, 1872294921], Draw(loot, 4));
+        Assert.Equal([1397912383u, 722820091, 3997272435, 1404846378], loot.GetState());
         Assert.Equal([1763287831u, 2818402380, 4155736261, 2124852461],
             Draw(new RandomStreams(42).GetStream("spawn"), 4));
         Assert.Equal([479109731u, 3578561079, 1583598636, 2862370052],
