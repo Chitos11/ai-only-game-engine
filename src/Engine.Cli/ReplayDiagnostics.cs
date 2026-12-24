@@ -27,10 +27,16 @@ internal sealed class ReplayDiagnostics
     {
         if (recorded.TickRate != current.TickRate)
             throw new ReplayMismatch("tickRate", $"Replay tickRate {recorded.TickRate} differs from current tickRate {current.TickRate}.");
-        if (recorded.Seed != current.Seed)
-            throw new ReplayMismatch("seed", "The replay seed and the game's engine.random seed must match or both be absent.");
+        CheckSeed(recorded.Seed, current.Seed);
         CheckVersion("engineVersion", recorded.EngineVersion, current.EngineVersion);
         CheckVersion("gameVersion", recorded.GameVersion, current.GameVersion);
+    }
+
+    public static void CheckSeed(long? recorded, long? current)
+    {
+        static string Value(long? seed) => seed?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "absent";
+        if (recorded != current)
+            throw new ReplayMismatch("seed", $"Replay seed {Value(recorded)} differs from current seed {Value(current)}.");
     }
 
     private void CheckVersion(string field, string recorded, string current)

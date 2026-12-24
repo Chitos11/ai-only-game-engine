@@ -191,8 +191,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             catch (InvalidDataException ex) { throw new ReplayMismatch("format", ex.Message); }
         }
         var recorded = replay?.Metadata;
-        if (recorded != null && requestedSeed != null && requestedSeed != recorded.Seed)
-            throw new ReplayMismatch("seed", "The requested --seed differs from the replay seed.");
+        if (recorded != null && requestedSeed != null)
+            ReplayDiagnostics.CheckSeed(recorded.Seed, requestedSeed);
         long seed = recorded?.Seed ?? requestedSeed ?? 0;
         string scene = options.GetValueOrDefault("--scene", DefaultScene);
         string? hash = null;

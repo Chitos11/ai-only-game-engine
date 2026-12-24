@@ -84,6 +84,7 @@ public static class IssueReport
         string example = $"Game.exe {command}";
         if (options.ContainsKey("--scene")) example += " --scene scene.json";
         if (options.ContainsKey("--replay")) example += " --replay replay.json";
+        if (options.ContainsKey("--seed")) example += " --seed SEED";
         if (options.ContainsKey("--scene-mismatch")) example += " --scene-mismatch allow";
         if (options.ContainsKey("--entity")) example += " --entity ENTITY_ID";
         if (options.ContainsKey("--checks")) example += " --checks checks.json";
