@@ -20,11 +20,16 @@ public sealed class SpriteSheet : IDisposable
 
     public static SpriteSheet Load(string path, int width, int height)
     {
+        using var image = new Bitmap(path);
+        return FromBitmap(image, width, height);
+    }
+
+    public static SpriteSheet FromBitmap(Bitmap image, int width, int height)
+    {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
-        using var image = new Bitmap(path);
         if (image.Width % width != 0 || image.Height % height != 0)
-            throw new InvalidDataException($"Frame size {width}x{height} does not divide '{Path.GetFileName(path)}'.");
+            throw new InvalidDataException($"Frame size {width}x{height} must divide the image dimensions.");
         return new(new Bitmap(image), width, height);
     }
 

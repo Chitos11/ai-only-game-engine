@@ -28,6 +28,8 @@ public class PresentationTests
         {
             source.Save(file, ImageFormat.Png);
             using var sheet = SpriteSheet.Load(file, 2, 2);
+            using var copy = SpriteSheet.FromBitmap(source, 2, 2);
+            Assert.Equal(sheet.Count, copy.Count);
             Assert.Equal(2, sheet.Count);
             using var buffer = new Bitmap(100, 80);
             using var g = Graphics.FromImage(buffer);

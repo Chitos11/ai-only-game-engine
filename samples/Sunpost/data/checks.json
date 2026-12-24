@@ -1,0 +1,5 @@
+[
+  { "tick": 0, "expect": { "taken": 0, "grounded": true } },
+  { "tick": 210, "expect": { "taken": 4, "grounded": false } },
+  { "tick": 410, "expect": { "taken": 8, "status": "delivered" } }
+]

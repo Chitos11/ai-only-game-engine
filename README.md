@@ -10,7 +10,7 @@ A modular C# game engine for AI agents. Build a game, run a fixed number of tick
 
 재현한 버그에는 회귀 테스트를 추가한다. 기존 API와 동작을 유지하는 작은 수정은 검증 후 반영한다. 설계 변경이나 호환성에 영향을 주는 수정은 PR로 검토한다. [검토 대기열 사용법](docs/issue-review.md)
 
-C#으로 만든 AI 에이전트용 게임 엔진의 첫 프로토타입이다. Windows PC에서 **RELAY**를 직접 플레이하거나 같은 게임 로직을 창 없이 실행할 수 있다. AI는 JSON으로 입력을 재현하고 한 틱의 상태를 조회해 코드를 수정한 뒤, 같은 기록으로 결과를 비교한다.
+Windows PC에서 **RELAY**와 **SUNPOST**를 직접 플레이하거나 같은 게임 로직을 창 없이 실행할 수 있다. AI는 JSON으로 입력을 재현하고 한 틱의 상태를 조회해 코드를 수정한 뒤, 같은 기록으로 결과를 비교한다.
 
 ## 바로 실행
 
@@ -26,6 +26,15 @@ dotnet publish samples/Relay -c Release --no-build -o artifacts/Relay
 ```
 
 첫 이동부터 30초 안에 붉은 드론을 피하며 노란 코어 6개를 모은다. WASD 또는 방향키로 이동하고 R로 다시 시작한다. M으로 효과음을 끄고 켠다. Esc로 종료한다. 다른 창으로 전환하면 일시 정지한다.
+
+### SUNPOST
+
+옥상 사이를 뛰어넘어 편지를 모으는 횡스크롤 게임이다. A/D 또는 방향키로 이동하고 Space로 점프한다. P나 오른쪽 위 버튼으로 일시 정지한다. F5는 현재 진행을 저장하고 F9는 불러온 뒤 일시 정지한다. 저장은 `%LOCALAPPDATA%/AIOnlyGameEngine/Sunpost/journey.json`에 기록한다. 레벨이 달라지면 저장을 불러오지 않는다.
+
+```powershell
+dotnet run --project samples/Sunpost -- play
+dotnet run --project samples/Sunpost -- verify --replay samples/Sunpost/data/win.json --checks samples/Sunpost/data/checks.json
+```
 
 ## AI로 한 판 분석하기
 
@@ -69,6 +78,8 @@ $hit = "samples/Relay/data/hit.json"
 | [Engine.Windows](src/Engine.Windows) | WinForms 창, 키 입력, 화면 비율 유지, PNG 출력 |
 | [Relay.Game](samples/Relay.Game) | 60Hz 게임 규칙, 레벨 형식, 승패, AI가 읽을 수 있는 상태 |
 | [Relay](samples/Relay) | 모듈 조합, 실제 조작, GDI+ 샘플 렌더링 |
+| [Sunpost.Game](samples/Sunpost.Game) | 타일맵, 점프와 착지, 수집과 배달, 저장과 이어하기 |
+| [Sunpost](samples/Sunpost) | 스크롤, 스프라이트 애니메이션, UI 버튼과 효과음 |
 
 각 게임은 필요한 프로젝트를 참조해 모듈을 조합한다. 단순한 게임은 `Simulation<TInput>.Update`에 규칙을 작성한다. RELAY는 `SystemSimulation<Move>`에 입력 → 이동 → 접촉 → 승패 판정을 등록한다. 두 방식 모두 `GameCli`에 로더와 상태 조회 함수를 연결한다.
 

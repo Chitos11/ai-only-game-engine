@@ -44,3 +44,9 @@ jobs:
           if ($hit.state.hitBy -ne 'west' -or $hit.tick -ne 56) { throw 'Unexpected collision replay' }
           & $game capture --replay samples/Relay/data/hit.json --ticks 55 --out artifacts/before-hit.png
           if ((Get-Item artifacts/before-hit.png).Length -eq 0) { throw 'Empty frame' }
+          dotnet publish samples/Sunpost -c Release --no-build -o artifacts/Sunpost
+          $post = '.\artifacts\Sunpost\Sunpost.exe'
+          & $post verify --replay samples/Sunpost/data/win.json --checks samples/Sunpost/data/checks.json
+          $fall = & $post run --replay samples/Sunpost/data/fall.json | ConvertFrom-Json
+          if ($fall.state.status -ne 'fell' -or $fall.tick -ne 103) { throw 'Unexpected rooftop replay' }
+          & $post capture --replay samples/Sunpost/data/win.json --ticks 210 --out artifacts/rooftop.png
