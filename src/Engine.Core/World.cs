@@ -79,6 +79,13 @@ public sealed class World
 
     public IEnumerable<T> Components<T>() where T : notnull => Pool<T>()?.Items ?? [];
 
+    internal IEnumerable<(Type Type, object Value)> Attached(Entity entity)
+    {
+        foreach (var (type, pool) in _pools)
+            if (pool.Find(entity) is { } value)
+                yield return (type, value);
+    }
+
     /// <summary>View of one column, valid until the next structural change to the world.</summary>
     public ReadOnlySpan<T> Read<T>() where T : notnull =>
         Pool<T>() is { } pool ? pool.Values : ReadOnlySpan<T>.Empty;

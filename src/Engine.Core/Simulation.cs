@@ -15,6 +15,7 @@ public abstract class Simulation<TInput>
     }
 
     public World World { get; } = new();
+    public ComponentRegistry Components { get; } = new();
     public int TickRate { get; }
     public long Tick { get; private set; }
     public float DeltaSeconds => 1f / TickRate;

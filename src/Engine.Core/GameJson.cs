@@ -28,6 +28,8 @@ public static class GameJson
 
     public static string Write<T>(T value) => JsonSerializer.Serialize(value, Options);
 
+    internal static JsonSerializerOptions CopyOptions() => new(Options);
+
     public static JsonElement ToElement<T>(T value) => JsonSerializer.SerializeToElement(value, Options);
 
     public static JsonNode Schema(Type type) => Options.GetJsonSchemaAsNode(type,
