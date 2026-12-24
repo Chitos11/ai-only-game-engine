@@ -1,0 +1,7 @@
+[
+  {"ticks":1,"input":{"left":true}},
+  {"ticks":3,"input":{"right":true}},
+  {"ticks":1,"input":{}},
+  {"ticks":1,"input":{"left":true}},
+  {"ticks":6,"input":{"right":true}}
+]

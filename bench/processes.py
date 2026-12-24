@@ -8,8 +8,8 @@ import time
 
 
 class Session:
-    def __init__(self, timeout):
-        self.deadline = time.monotonic() + timeout
+    def __init__(self, timeout=None):
+        self.deadline = None if timeout is None else time.monotonic() + timeout
         # Adopt orphans even if a child has called setsid() and left the group.
         libc = ctypes.CDLL(None, use_errno=True)
         if libc.prctl(36, 1, 0, 0, 0) != 0:  # PR_SET_CHILD_SUBREAPER
@@ -30,9 +30,11 @@ class Session:
                     pass
             return ours
 
-    def call(self, cwd, *argv, stdin="", check=True, env=None):
+    def call(self, cwd, *argv, stdin="", check=True, env=None, limit=None):
         before = self.children()
-        remaining = self.deadline - time.monotonic()
+        if self.deadline is None and limit is None:
+            raise ValueError("missing phase limit")
+        remaining = self.deadline - time.monotonic() if limit is None else limit
         if remaining <= 0:
             raise TimeoutError
         proc = subprocess.Popen(argv, cwd=cwd, start_new_session=True, env=env,

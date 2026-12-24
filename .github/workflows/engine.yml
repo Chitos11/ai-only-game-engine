@@ -127,7 +127,11 @@ jobs:
           - group: engine
             tests: Pilot.test_regression Pilot.test_do_not_trust_submitted_checks
           - group: runner
-            tests: Pilot.test_command_failure_and_timeout Pilot.test_grader_fault
+            tests: Pilot.test_command_failure_and_timeout Pilot.test_grader_fault Pilot.test_command_has_its_own_budget
+          - group: projects
+            tests: Pilot.test_generated_games Pilot.test_project_files Pilot.test_bad_submissions
+          - group: testhost
+            tests: Pilot.test_testhost
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

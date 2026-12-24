@@ -4,5 +4,14 @@ config_version=5
 config/name="Delivery"
 run/main_scene="res://Runner.tscn"
 
+[input]
+left={"deadzone": 0.5, "events": [Object(InputEventKey,"physical_keycode":65)]}
+right={"deadzone": 0.5, "events": [Object(InputEventKey,"physical_keycode":68)]}
+up={"deadzone": 0.5, "events": [Object(InputEventKey,"physical_keycode":87)]}
+down={"deadzone": 0.5, "events": [Object(InputEventKey,"physical_keycode":83)]}
+
+[physics]
+common/physics_ticks_per_second=60
+
 [rendering]
 renderer/rendering_method="gl_compatibility"

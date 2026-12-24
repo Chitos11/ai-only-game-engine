@@ -17,8 +17,8 @@ CLOCK = Path("src/Engine.Core/GameTime.cs")
 TESTS = Path("tests/Engine.Tests")
 TASKS = ("shared-feature", "shared-bug", "engine-save", "engine-regression")
 API = {
-    "engine": "Runner의 Step(int)으로 입력하고 Cell, Score, Won으로 상태를 읽어.",
-    "godot": "메인 씬의 Runner 루트에서 step(int)로 입력하고 cell, score, won으로 상태를 읽어.",
+    "engine": "Demo의 Input은 Left, Right, Up, Down이고, Player와 Enemy의 X, Y 및 Score, Lives, Won을 유지해.",
+    "godot": "Runner의 입력 액션은 left, right, up, down이고, Player와 Enemy의 position 및 루트의 score, lives, won을 유지해.",
 }
 
 
@@ -61,20 +61,7 @@ def replace(path, old, new):
     path.write_text(data.replace(old, new))
 
 
-def core_library(session, directory):
-    # Build outside the original Git tree, with no SourceLink, commit or PDB.
-    source = directory / "Core"
-    source.mkdir()
-    for pattern in ("*.cs", "*.csproj"):
-        for path in (ROOT / "src/Engine.Core").glob(pattern):
-            shutil.copyfile(path, source / path.name)
-    shutil.copyfile(ROOT / "Directory.Build.props", source / "Directory.Build.props")
-    session.call(source, "dotnet", "build", "-c", "Release", "-p:DebugType=None",
-                 "--disable-build-servers", "-o", "out")
-    return source / "out/Engine.Core.dll"
-
-
-def seed_engine(session, seed):
+def export_engine(session, seed):
     paths = session.call(ROOT, "git", "ls-files", "-z", "--", ".", ":!bench", ":!ai", ":!.github").stdout
     for name in paths.rstrip("\0").split("\0"):
         path = seed / name
@@ -82,28 +69,39 @@ def seed_engine(session, seed):
         data = (ROOT / name).read_bytes()
         # An exported benchmark shouldn't advertise the repository containing the solutions.
         path.write_bytes(data.replace(b"Chitos11/ai-only-game-engine", b"example/delivery"))
-    replace(seed / CLOCK, "_fraction %= 100;", "if (steps > 0) _fraction = 0;")
+
+
+def build_tool(session, directory):
+    # Build the stock generator outside Git so the DLLs carry no original paths or commit.
+    source = directory / "generator"
+    export_engine(session, source)
+    session.call(source, "dotnet", "build", "src/Engine.Tool", "-c", "Release",
+                 "-p:DebugType=None", "-p:EnableWindowsTargeting=true", "--disable-build-servers")
+    return source / "src/Engine.Tool/bin/Release/net10.0/engine.dll"
+
+
+def create_game(session, directory, seed, task):
+    tool = os.environ.get("PILOT_ENGINE_TOOL") or build_tool(session, directory)
+    session.call(directory, "dotnet", tool, "new", "--template", "starter", "--name", "Game", "--out", seed)
+    rules = START / ("save" if task == "engine-save" else "board")
+    shutil.copytree(rules, seed, dirs_exist_ok=True)
+    if task == "shared-bug":
+        replace(seed / "Demo.cs", "Collect();\n        Remember();", "Remember();\n        Collect();")
 
 
 def prepare(session, directory, task, engine):
     seed = directory / "seed"
-    seed.mkdir()
     if task == "engine-regression":
-        seed_engine(session, seed)
+        export_engine(session, seed)
+        replace(seed / CLOCK, "_fraction %= 100;", "if (steps > 0) _fraction = 0;")
     elif engine == "godot":
+        seed.mkdir()
         for name in ("project.godot", "Runner.tscn", "Runner.gd"):
             shutil.copyfile(START / name, seed / name)
         if task == "shared-bug":
-            replace(seed / "Runner.gd", " and score == 0", "")
+            replace(seed / "Runner.gd", "collect()\n    remember()", "remember()\n    collect()")
     else:
-        (seed / "lib").mkdir()
-        shutil.copyfile(core_library(session, directory), seed / "lib/Engine.Core.dll")
-        shutil.copyfile(ROOT / "LICENSE", seed / "lib/LICENSE")
-        names = ("Trip.cs", "delivery.json") if task == "engine-save" else ("Runner.cs",)
-        for name in ("Game.csproj", *names):
-            shutil.copyfile(START / name, seed / name)
-        if task == "shared-bug":
-            replace(seed / "Runner.cs", " && Score == 0", "")
+        create_game(session, directory, seed, task)
     work = shutil.copytree(seed, directory / "work")
     if task == "engine-regression":
         session.call(work, "git", "init", "--quiet", "--template=", "-b", "attempt")

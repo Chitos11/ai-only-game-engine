@@ -25,15 +25,31 @@ EXPECTED = {
 
 
 class Pilot(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cache = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cache.cleanup)
+        cls.cache = Path(cache.name)
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.out = Path(temp.name) / "runs.jsonl"
 
     def run_one(self, task, engine, *args):
+        from fixtures import build_tool, godot
+        from processes import Session
+        env = os.environ.copy()
+        if engine == "engine" and task != "engine-regression" and "PILOT_ENGINE_TOOL" not in env:
+            if not hasattr(self.__class__, "tool"):
+                self.__class__.tool = build_tool(Session(300), self.cache)
+            env["PILOT_ENGINE_TOOL"] = str(self.tool)
+        if engine == "godot" and "GODOT_ZIP" not in env:
+            godot(Session(120), self.cache)
+            env["GODOT_ZIP"] = str(self.cache / "godot.zip")
         old = self.out.read_bytes() if self.out.exists() else b""
         proc = subprocess.run([sys.executable, str(HERE / "run.py"), task, engine,
-                               "--results", str(self.out), *args], capture_output=True, text=True)
+                               "--results", str(self.out), *args], capture_output=True, text=True, env=env)
         self.assertTrue(self.out.exists(), proc.stderr[-500:])
         data = self.out.read_bytes()
         self.assertTrue(data.startswith(old))
@@ -57,13 +73,8 @@ class Pilot(unittest.TestCase):
         return row
 
     def test_shared(self):
-        from fixtures import godot
-        from processes import Session
-        godot(Session(120), self.out.parent)
-        archive = os.environ.get("GODOT_ZIP", str(self.out.parent / "godot.zip"))
-        with patch.dict(os.environ, GODOT_ZIP=archive):
-            self.matrix([(t, e) for t in SHARED for e in ("engine", "godot")])
-            row = self.run_one("shared-bug", "godot", "--", sys.executable, "-c", """
+        self.matrix([(t, e) for t in SHARED for e in ("engine", "godot")])
+        row = self.run_one("shared-bug", "godot", "--", sys.executable, "-c", """
 from pathlib import Path
 import subprocess, sys
 assert 'Runner' in sys.stdin.read()
@@ -74,7 +85,7 @@ assert '[input]' in Path('project.godot').read_text()
 assert Path('Runner.tscn').read_text().count('[node ') >= 6
 assert subprocess.check_output(['godot', '--version'], text=True).strip() == '4.8.stable.official.6b1d9928d'
 """)
-            self.assertEqual(set(row["failed"]), BUG)
+        self.assertEqual(set(row["failed"]), BUG)
 
     def test_save(self):
         self.matrix([("engine-save", "engine")])
@@ -114,6 +125,13 @@ assert subprocess.check_output(['godot', '--version'], text=True).strip() == '4.
                 row = self.run_one(task, "engine", "--answer", "tamper")
                 self.assertEqual(row["reason"], "incorrect")
                 self.assertEqual(set(row["failed"]), EXPECTED[task]["start"])
+        # An invalid project must not silently fall back to the starter project.
+        row = self.run_one("shared-bug", "engine", "--", sys.executable, "-c",
+                           """from pathlib import Path
+Path("Game.csproj").write_text("<Project />")
+Path("Observe.cs").write_text('Console.WriteLine("passed");')
+""")
+        self.assertEqual((row["reason"], row["failed"]), ("incorrect", ["build"]))
 
     def test_command_failure_and_timeout(self):
         def external(code, limit):
@@ -197,11 +215,11 @@ for op in ('validate','run','inspect','trace','diff','verify'):
                     self.assertLess(row["grading_seconds"], 180)
 
     def test_testhost(self):
-        for name in ("crash", "duplicate"):
+        for name, failure in (("crash", "testhost"), ("duplicate", "duplicate-test")):
             with self.subTest(name=name):
                 result = self.run_one("engine-regression", "engine", "--answer", name)
                 self.assertEqual(result["reason"], "incorrect", result)
-                self.assertNotIn("build", result["failed"])
+                self.assertEqual(result["failed"], [failure], result)
 
     def test_command_has_its_own_budget(self):
         row = self.run_one("shared-feature", "engine", "--timeout", "1",

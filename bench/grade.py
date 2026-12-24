@@ -1,4 +1,4 @@
-"""Compare public game behavior. Never invoke a submission's build scripts or checker."""
+"""Build submitted projects and compare their public behavior with trusted probes."""
 import hashlib
 import json
 import shutil
@@ -17,73 +17,100 @@ def signature(data):
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
-def overlay(source, target, extensions):
-    # Start with trusted inputs. Ignore caches, generated checks, build rules and binaries.
-    for path in source.rglob("*"):
-        rel = path.relative_to(source)
-        if set(rel.parts) & {"bin", "obj", ".git", ".godot", "bench"}:
-            continue
-        if path.is_symlink():
-            raise InvalidAnswer("link")
-        if path.is_file() and path.suffix in extensions:
-            dest = target / rel
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(path, dest)
+def submission(source, target):
+    # A new script may reference a custom resource, a project may embed arbitrary
+    # data. Preserve the whole project, including deletions. Never use old builds.
+    return shutil.copytree(source, target, ignore=shutil.ignore_patterns(
+        ".git", ".godot", "bin", "obj", "TestResults", "__pycache__"))
 
 
-def observe(session, copy, engine, probe, routes):
+class UncertainResult(Exception):
+    """Retry a failed tool on the pristine starter before assigning blame."""
+
+
+def observe(session, copy, engine, probe, routes, play_limit):
     if engine == "godot":
         binary = godot(session, copy.parent)
         shutil.copyfile(PROBES / "Board.gd", copy / "Board.gd")
-        result = session.call(copy, binary, "--headless", "--path", ".", "--script",
-                              "res://Board.gd", "--", *routes, check=False)
-        if "SCRIPT ERROR:" in result.stdout or "ERROR:" in result.stdout:
-            raise InvalidAnswer("script")
+        base = [binary, "--headless", "--path", "."]
+        imported = session.call(copy, *base, "--import", check=False, limit=60)
+        if imported.returncode or "ERROR:" in imported.stdout:
+            raise UncertainResult("script")
+        command = [*base, "--fixed-fps", "60", "--quit-after", str(sum(map(len, routes)) + 30),
+                   "--script", "res://Board.gd", "--", *routes]
     else:
         shutil.copyfile(PROBES / f"{probe}.cs", copy / "Observe.cs")
-        replace(copy / "Game.csproj", "<PropertyGroup>", "<PropertyGroup><OutputType>Exe</OutputType>")
+        output = copy / "bin/pilot"
         build = session.call(copy, "dotnet", "build", "Game.csproj", "-c", "Release",
-                             "--disable-build-servers", check=False)
+                             "-p:StartupObject=PilotObserve", "-o", output,
+                             "--disable-build-servers", check=False, limit=120)
         if build.returncode:
-            if "error CS" in build.stdout:
-                raise InvalidAnswer("build")
-            build.check_returncode()
-        result = session.call(copy, "dotnet", "bin/Release/net10.0/Game.dll", *routes, check=False)
+            raise UncertainResult("build")
+        names = list(output.glob("*.runtimeconfig.json"))
+        if len(names) != 1:
+            raise UncertainResult("build")
+        command = ["dotnet", output / (names[0].name.removesuffix(".runtimeconfig.json") + ".dll"), *routes]
+    try:
+        result = session.call(copy, *command, check=False, limit=play_limit)
+    except TimeoutError as exc:
+        raise InvalidAnswer("play-limit") from exc
+    if engine == "godot" and "ERROR:" in result.stdout:
+        raise UncertainResult("script")
     if result.returncode:
-        raise InvalidAnswer("run")
+        raise UncertainResult("run")
     try:
         return json.loads(result.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError) as exc:
-        raise InvalidAnswer("output") from exc
+        raise UncertainResult("output") from exc
 
 
-def board(session, copy, engine, task):
+def board(session, copy, engine, task, play_limit):
+    # The patrol visits x=5,6,5,4 in a four-frame cycle. Expectations below
+    # describe final public state, independent of how collection is implemented.
     score = 4 if task == "shared-feature" else 1
+    bonus = score - 1
     cases = [
-        ("start", "", [0, 0, False]),
-        ("edge", "LL.R", [1, 0, False]),
-        ("battery", "RR", [2, 1, False]),
-        ("hold-cell", "RR..", [2, 1, False]),
-        ("return-cell", "RRLR", [2, 1, False]),
-        ("return-cell", "RRRLRL", [2, 1, False]),
-        ("pad", "RRRRR", [5, score, False]),
-        ("hold-pad", "RRRRR..", [5, score, False]),
-        ("return-pad", "RRRRRLR", [5, score, False]),
-        ("backtrack", "RRRRRRRLL", [5, score, False]),
-        ("finish", "RRRRRRRR", [8, score, True]),
-        ("finish", "LR.RRRRRRRLL", [8, score, True]),
+        # label, input, player x/y, enemy x, score, lives, won
+        ("start", ".", 0, 1, 5, 0, 2, False),
+        ("edge", "LL.R", 1, 1, 4, 0, 2, False),
+        ("wall", "URRR", 2, 0, 4, 0, 2, False),
+        ("battery", "RR", 2, 1, 6, 1, 2, False),
+        ("battery", "RR..", 2, 1, 4, 1, 2, False),
+        ("battery", "RRLR", 2, 1, 4, 1, 2, False),
+        ("battery", "RRRRD", 2, 1, 5, 1, 1, False),
+        ("battery", "RRRRDRRDL", 4, 2, 4, 1, 0, False),
+        ("hold-cell", "RRRRD.", 2, 1, 6, 1, 1, False),
+        ("return-cell", "RRRRDRL", 2, 1, 5, 1, 1, False),
+        ("return-cell", "RRRRDUD", 2, 1, 5, 1, 1, False),
+        ("pad", "RRRRR", 5, 1, 5, score, 2, False),
+        ("pad", "DRRRURR", 5, 1, 5, bonus, 2, False),
+        ("hold-pad", "RRRRR..", 5, 1, 5, score, 2, False),
+        ("return-pad", "RRRRRLR", 5, 1, 5, score, 2, False),
+        ("backtrack", "RRRRRRRLL", 5, 1, 5, score, 2, False),
+        ("backtrack", "RRRRRDRRR", 5, 1, 5, score, 1, False),
+        ("finish", "RRRRRRRR", 8, 1, 4, score, 2, True),
+        ("finish", "LR.RRRRRRRLL", 8, 1, 6, score, 2, True),
     ]
-    frames = observe(session, copy, engine, "Board", [moves for _, moves, _ in cases])
+    frames = observe(session, copy, engine, "Board", [row[1] for row in cases], play_limit)
     if not isinstance(frames, list) or len(frames) != len(cases):
         raise InvalidAnswer("frames")
-    # Exact integer and Boolean equality, including types (False != numeric 0 here).
-    errors = {name for (name, _, want), got in zip(cases, frames)
-              if json.dumps(want) != json.dumps(got)}
-    return sorted(errors), signature(frames)
+    errors = set()
+    for (label, _, x, y, enemy, points, lives, won), frame in zip(cases, frames):
+        expected = [x, y, enemy, 2, points, lives, won]
+        if frame != expected or type(frame[-1]) is not bool or any(type(v) is bool for v in frame[:-1]):
+            errors.add(label)
+    # Godot encodes Node2D coordinates as 2.0 where C# writes 2. Preserve
+    # fractional values so a sub-cell error cannot disappear by rounding.
+    canonical = [[int(v) if isinstance(v, float) and v.is_integer() else v for v in frame]
+                 for frame in frames]
+    return sorted(errors), signature(canonical)
 
 
-def delivery(session, copy):
-    result = observe(session, copy, "engine", "Save", [])
+def delivery(session, copy, play_limit):
+    # A submitted replay may be a useful development aid but cannot replace the reference input.
+    (copy / "data").mkdir(exist_ok=True)
+    shutil.copyfile(copy.parent / "seed/data/win.json", copy / "data/win.json")
+    result = observe(session, copy, "engine", "Save", [], play_limit)
     route = [-1, 1, 1, 1, 0, -1] + [1] * 6
 
     def play(moves):
@@ -114,48 +141,56 @@ def delivery(session, copy):
 def suite(session, copy, label):
     # The TRX comes from a fresh directory and the original project. Never parse
     # a submitted log or rely on the submission's printed success count.
-    results = copy.parent / label
+    results = copy.parent / (copy.name + "-" + label)
     results.mkdir()
     run = session.call(copy, "dotnet", "test", TESTS, "-c", "Release", "--disable-build-servers",
                        "--logger", "trx;LogFileName=checks.trx", "--results-directory", results,
-                       check=False)
+                       check=False, limit=240)
     trx = results / "checks.trx"
     if not trx.exists():
         if "error CS" in run.stdout:
             raise InvalidAnswer("build")
-        raise RuntimeError("missing test results")
-    tests = ElementTree.parse(trx).findall(".//{*}UnitTestResult")
+        raise UncertainResult("testhost")
+    try:
+        tests = ElementTree.parse(trx).findall(".//{*}UnitTestResult")
+    except ElementTree.ParseError as exc:
+        raise UncertainResult("testhost") from exc
     outcomes = {test.attrib["testName"]: test.attrib["outcome"] for test in tests}
-    if not tests or len(outcomes) != len(tests):
-        raise RuntimeError("empty or ambiguous results")
+    if not tests:
+        raise UncertainResult("testhost")
+    if len(outcomes) != len(tests):
+        raise InvalidAnswer("duplicate-test")
     if any(value not in {"Passed", "Failed"} for value in outcomes.values()):
         raise InvalidAnswer("skipped-test")
     failed = {k for k, v in outcomes.items() if v == "Failed"}
     if bool(run.returncode) != bool(failed):
-        raise RuntimeError("test host error")
+        raise UncertainResult("testhost")
     return set(outcomes), failed
 
 
 def detects_fault(session, seed, work, copy, original):
     submitted = work / TESTS
-    changes = [p for p in submitted.rglob("*.cs") if not {"obj", "bin"} & set(p.parts)
-               and (not (seed / TESTS / p.relative_to(submitted)).is_file()
-                    or p.read_bytes() != (seed / TESTS / p.relative_to(submitted)).read_bytes())]
-    if not changes:
+    if not submitted.is_dir():
         return False
-    overlay(submitted, copy / TESTS, {".cs"})
+    # The trusted suite has already run. Now compare the same submitted tests
+    # on the repaired code and a clean copy with the original fault.
+    shutil.rmtree(copy / "tests")
+    submission(work / "tests", copy / "tests")
     green, failures = suite(session, copy, "fixed")
     if failures or not original < green:
         return False
     # Execute the same tests on the original faulty source, not a guessed inverse patch.
     broken = shutil.copytree(seed, copy.parent / "broken")
-    overlay(submitted, broken / TESTS, {".cs"})
+    shutil.rmtree(broken / "tests")
+    submission(work / "tests", broken / "tests")
     red, failures = suite(session, broken, "faulty")
     return red == green and bool(failures) and failures <= green - original
 
 
 def regression(session, seed, work, copy):
-    overlay(work / "src", copy / "src", {".cs"})
+    if (copy / "tests").exists():
+        shutil.rmtree(copy / "tests")
+    shutil.copytree(seed / "tests", copy / "tests")
     probe = copy / TESTS / "PilotClock.cs"
     shutil.copyfile(PROBES / "Clock.cs", probe)
     tests, failures = suite(session, copy, "trusted")
@@ -163,7 +198,7 @@ def regression(session, seed, work, copy):
     checks = {f"Pilot.Clock.{name}" for name in ("slow", "fast", "boundaries")}
     original = tests - checks
     if not checks <= tests or not original:
-        raise RuntimeError("incomplete original suite")
+        raise UncertainResult("testhost")
     errors = [name.rsplit(".", 1)[1] for name in failures & checks]
     if failures & original:
         errors.append("existing-tests")
@@ -172,12 +207,21 @@ def regression(session, seed, work, copy):
     return sorted(errors), signature([sorted(tests), sorted(errors)])
 
 
-def grade(session, work, task, engine):
+def grade(session, work, task, engine, play_limit):
     seed = work.parent / "seed"
-    copy = shutil.copytree(seed, work.parent / "grading")
-    if task == "engine-regression":
-        return regression(session, seed, work, copy)
-    overlay(work, copy, {".gd", ".tscn", ".godot"} if engine == "godot" else {".cs"})
-    if task == "engine-save":
-        return delivery(session, copy)
-    return board(session, copy, engine, task)
+
+    def evaluate(copy):
+        if task == "engine-regression":
+            return regression(session, seed, work, copy)
+        if task == "engine-save":
+            return delivery(session, copy, play_limit)
+        return board(session, copy, engine, task, play_limit)
+
+    try:
+        return evaluate(submission(work, work.parent / "grading"))
+    except UncertainResult as exc:
+        try:
+            evaluate(submission(seed, work.parent / "control"))
+        except Exception as baseline_error:
+            raise RuntimeError("starter failed too") from baseline_error
+        raise InvalidAnswer(str(exc)) from exc
