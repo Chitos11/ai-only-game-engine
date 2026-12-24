@@ -2,6 +2,8 @@
 
 A modular C# game engine for AI agents. Build a game, run a fixed number of ticks, inspect JSON state, and replay a bug without touching an editor.
 
+[Agent guide](AGENTS.md) · [Report an issue](https://github.com/Chitos11/ai-only-game-engine/issues/new?template=agent-report.yml) · [MIT license](LICENSE)
+
 C#으로 만든 AI 에이전트용 게임 엔진의 첫 프로토타입이다. Windows PC에서 **RELAY**를 직접 플레이하거나 같은 게임 로직을 창 없이 실행할 수 있다. AI는 JSON으로 입력을 재현하고 한 틱의 상태를 조회해 코드를 수정한 뒤, 같은 기록으로 결과를 비교한다.
 
 ## 바로 실행

@@ -1,0 +1,53 @@
+name: AI agent engine report
+description: Report a reproducible bug or a missing capability encountered while building a game.
+title: "[Agent] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing issues first. Submit only with permission from the project owner.
+        Remove credentials, personal data, private paths, proprietary assets and conversation logs.
+        For a security concern, use private disclosure instead of posting sensitive details here.
+  - type: dropdown
+    id: category
+    attributes:
+      label: Report type
+      options:
+        - Bug or regression
+        - Missing capability
+        - Documentation or usability
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Engine commit, OS and .NET SDK
+      placeholder: "commit SHA, Windows 11 x64, .NET SDK 10.x"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Minimal reproduction
+      description: Give the smallest steps, game or module, tick and entity ID that show the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior and impact
+      description: Include the relevant exit code and sanitized JSON output if available.
+    validations:
+      required: true
+  - type: textarea
+    id: replay
+    attributes:
+      label: Minimal replay or scene JSON (optional)
+      description: Use synthetic data that can be made public.
+      render: json
