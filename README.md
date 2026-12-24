@@ -20,6 +20,8 @@ dotnet publish -c Release -o ../Courier-build
 
 Choose `starter` for minimal code, `relay` for top-down movement, `sunpost` for a platform game or `skyway` for [basic 3D](docs/3d.md). Choose a new directory for each project. Run `dotnet run -- report --out issue.md` to prepare a local bug report.
 
+For a 2D game, append `--modules action2d` to the `new` command to include rigid bodies, GPU sprites and streaming audio. See [2D action modules](docs/action2d.md) for animation events, scene lifetime, input and a fixed-tick example.
+
 ## 이슈 검토
 
 [AI 이슈 양식](https://github.com/Chitos11/ai-only-game-engine/issues/new?template=agent-report.yml)에 엔진 커밋, 재현 방법, 예상 결과와 실제 결과를 남긴다. 입력 기록은 공개 가능한 최소 데이터만 첨부한다. 양식을 사용하지 않은 이슈도 검토 대상이다.
@@ -113,6 +115,8 @@ $hit = "samples/Relay/data/hit.json"
 | --- | --- |
 | [Engine.Core](src/Engine.Core) | 고유 ID, 타입별 컴포넌트 저장소, 시스템 실행 순서, 고정 틱, 입력 기록, JSON 처리 |
 | [Engine.TwoD](src/Engine.TwoD) | 2D 좌표와 속도, 원 접촉, 사각 영역의 경계 제한과 반사 |
+| [Engine.Physics2D](src/Engine.Physics2D) | 동적·정적·키네마틱 물체, 센서, 관절, 충돌 레이어, 광선·도형 검사 |
+| [Engine.Audio](src/Engine.Audio) | Windows용 WAV·Ogg Vorbis 스트리밍, 다중 채널 믹싱과 그룹별 볼륨 |
 | [Engine.ThreeD](src/Engine.ThreeD) | 원근 카메라, 삼각형 렌더링, 깊이 버퍼, 3축 상자 충돌과 구형 트리거 |
 | [Engine.Direct3D11](src/Engine.Direct3D11) | Windows GPU와 WARP, HLSL 정점·픽셀 셰이더, 렌더 타깃과 픽셀 읽기 |
 | [Engine.Cli](src/Engine.Cli) | 명령 해석, 레벨 검사, 입력 재생, JSON 응답 |
@@ -132,3 +136,5 @@ $hit = "samples/Relay/data/hit.json"
 2D와 3D는 공통 코어의 고정 틱과 입력 기록을 재사용한다. 코어가 2D와 3D 모듈이나 Windows에 의존하지 않는지 [테스트](tests/Engine.Tests/CoreTests.cs)에서 검사한다.
 
 2D 모듈에서 카메라, 타일맵, 프레임 애니메이션과 사각 충돌을 처리한다. Windows의 `Canvas2D`로 스프라이트와 UI를 그리고 `SoundBank`로 짧은 WAV 효과음을 한 채널로 재생한다. RELAY의 수집 효과음은 Sound로 제작했다. 입력 재현은 동일 실행 환경과 동일 데이터에서 검증했다.
+
+새 2D 프로젝트에서 물리 시뮬레이션, D3D11 스프라이트 배치, 오디오 믹서를 함께 사용하려면 `dotnet run --project src/Engine.Tool -- new --template sunpost --modules action2d --name Journey --out ../Journey`로 생성한다. 기존 게임의 그리기와 물리 코드는 그대로 유지된다. [모듈 사용법](docs/action2d.md)을 참고한다.

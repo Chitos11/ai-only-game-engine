@@ -19,6 +19,7 @@ internal static class Program
                 {
                     ok = true, templates = Templates,
                     usage = "engine new --name Sample --template starter --out ./Sample",
+                    optionalModules = new { action2d = new[] { "starter", "relay", "sunpost" } },
                     support = IssueReport.Form, issueGuide = IssueReport.Support
                 }));
                 return 0;
@@ -27,7 +28,7 @@ internal static class Program
             var options = new Dictionary<string, string>();
             for (int i = 1; i < args.Length; i += 2)
             {
-                if (args[i] is not ("--name" or "--template" or "--out") ||
+                if (args[i] is not ("--name" or "--template" or "--out" or "--modules") ||
                     i + 1 == args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal) ||
                     !options.TryAdd(args[i], args[i + 1]))
                     throw new ArgumentException($"Unexpected, incomplete or repeated option '{args[i]}'.");
@@ -38,8 +39,11 @@ internal static class Program
                 Regex.IsMatch(name, @"\A(CON|PRN|AUX|NUL|COM\d|LPT\d)\z", RegexOptions.IgnoreCase))
                 throw new ArgumentException("Use a project name starting with a letter, then letters, digits, _ or -.");
             if (!Templates.Contains(template)) throw new ArgumentException($"Unknown template '{template}'.");
+            string? modules = options.GetValueOrDefault("--modules");
+            if (modules != null && (modules != "action2d" || template == "skyway"))
+                throw new ArgumentException("Use --modules action2d with starter, relay or sunpost.");
             string destination = Path.GetFullPath(options.GetValueOrDefault("--out", name));
-            Generate(name, template, destination);
+            Generate(name, template, destination, modules == "action2d");
             Console.WriteLine(GameJson.Write(new
             {
                 ok = true, template, project = Path.Combine(destination, name + ".csproj"),
@@ -55,7 +59,7 @@ internal static class Program
         }
     }
 
-    private static void Generate(string name, string template, string destination)
+    private static void Generate(string name, string template, string destination, bool action2d)
     {
         destination = Path.TrimEndingDirectorySeparator(destination);
         if (Directory.Exists(destination) || File.Exists(destination))
@@ -73,7 +77,7 @@ internal static class Program
                 string file = $"Engine.{module}.dll";
                 File.Copy(Path.Combine(Root, file), Path.Combine(staging, "lib", file));
             }
-            if (template == "skyway")
+            if (template == "skyway" || action2d)
             {
                 string[] libraries = ["Engine.Direct3D11", "Vortice.Direct3D11", "Vortice.D3DCompiler",
                     "Vortice.DirectX", "Vortice.DXGI", "Vortice.Mathematics", "SharpGen.Runtime", "SharpGen.Runtime.COM"];
@@ -81,6 +85,15 @@ internal static class Program
                     File.Copy(Path.Combine(Root, library + ".dll"), Path.Combine(staging, "lib", library + ".dll"));
                 const string notices = "THIRD-PARTY-NOTICES.txt";
                 File.Copy(Path.Combine(Root, notices), Path.Combine(staging, notices));
+            }
+            if (action2d)
+            {
+                string[] libraries = ["Engine.ThreeD", "Engine.Audio", "Engine.Physics2D", "Aether.Physics2D",
+                    "NAudio.Core", "NAudio.Midi", "NAudio.WinMM", "NAudio.Vorbis", "NVorbis", "System.Numerics.Tensors"];
+                foreach (string library in libraries)
+                    File.Copy(Path.Combine(Root, library + ".dll"), Path.Combine(staging, "lib", library + ".dll"));
+                foreach (var file in new[] { "ACTION2D.md", "ACTION2D-NOTICES.txt" })
+                    File.Copy(Path.Combine(Root, file), Path.Combine(staging, file));
             }
             File.Copy(Path.Combine(Root, "LICENSE"), Path.Combine(staging, "ENGINE-LICENSE.txt"));
             File.Copy(Path.Combine(Root, "REPORTING.md"), Path.Combine(staging, "REPORTING.md"));
@@ -96,6 +109,7 @@ internal static class Program
             File.WriteAllText(Path.Combine(staging, name + ".csproj"), Project);
             string verify = template == "relay" ? "--replay data/hit.json --entity player" : "--replay data/win.json";
             File.WriteAllText(Path.Combine(staging, "AGENTS.md"), Instructions(verify) +
+                (action2d ? Environment.NewLine + "See ACTION2D.md for the optional modules and notices." : "") +
                 (template == "skyway" ? Environment.NewLine + ShaderInstructions : ""));
             Directory.Move(staging, destination);
         }
@@ -117,7 +131,7 @@ internal static class Program
           </PropertyGroup>
           <ItemGroup>
             <Reference Include="lib/*.dll" />
-            <None Update="data/**/*;ENGINE-LICENSE.txt;THIRD-PARTY-NOTICES.txt;REPORTING.md" CopyToOutputDirectory="PreserveNewest" />
+            <None Update="data/**/*;ENGINE-LICENSE.txt;THIRD-PARTY-NOTICES.txt;REPORTING.md;ACTION2D.md;ACTION2D-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
           </ItemGroup>
         </Project>
         """;

@@ -11,6 +11,10 @@
     <ProjectReference Include="../Engine.ThreeD/Engine.ThreeD.csproj" />
     <ProjectReference Include="../Engine.Direct3D11/Engine.Direct3D11.csproj" />
     <ProjectReference Include="../Engine.Windows/Engine.Windows.csproj" />
+    <ProjectReference Include="../Engine.Physics2D/Engine.Physics2D.csproj" />
+    <ProjectReference Include="../Engine.Audio/Engine.Audio.csproj" />
+    <Content Include="../../docs/action2d.md" Link="ACTION2D.md" />
+    <Content Include="ACTION2D-NOTICES.txt" />
     <Content Include="../../LICENSE" Link="LICENSE" />
     <Content Include="../../docs/REPORTING.md" Link="REPORTING.md" />
     <Content Include="../../templates/starter/**/*" Link="templates/starter/%(RecursiveDir)%(Filename)%(Extension)" />

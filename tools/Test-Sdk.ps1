@@ -7,6 +7,48 @@ $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $folder = [IO.Directory]::CreateTempSubdirectory('EngineSdk-').FullName
 try {
     $templates = (& $engine templates | ConvertFrom-Json).templates
+    $action = Join-Path $folder 'Action modules'
+    $generated = & $engine new --name Probe --template sunpost --modules action2d --out $action | ConvertFrom-Json
+    if (!$generated.ok) { throw 'Failed to create the optional 2D modules.' }
+    # Compile and run a consumer against the copied DLLs, outside the source tree.
+    @'
+using Engine.Audio;
+using Engine.Physics2D;
+using Engine.TwoD;
+using Engine.Direct3D11;
+using System.Numerics;
+using System.Runtime.CompilerServices;
+
+internal static class ProbeModules
+{
+    [ModuleInitializer]
+    internal static void Run()
+    {
+        var physics = new PhysicsWorld2D(Vector2.Zero);
+        physics.Create("box", Vector2.One).Box(Vector2.One);
+        if (physics.Raycast(Vector2.Zero, new(2, 2)) == null) throw new Exception("Missing collision.");
+        using var audio = new AudioMixer();
+        audio.Play(Path.Combine(AppContext.BaseDirectory, "data", "pickup.wav"));
+        audio.Read(new float[1024]);
+        var animator = new Animator2D(60);
+        animator.Play(new AnimationClip2D(30, [new(0)]));
+        using var gpu = new SpriteRenderer2D(8, 8, ShaderDriver.Warp);
+        using var tex = gpu.CreateTexture(1, 1, [-1]);
+        gpu.Begin();
+        gpu.Draw(tex, Matrix3x2.Identity);
+        gpu.End();
+        if (gpu.Pixels[0] != -1) throw new Exception("Lost the sprite.");
+    }
+}
+'@ | Set-Content -LiteralPath (Join-Path $action 'ProbeModules.cs') -Encoding utf8
+    $standalone = Join-Path $folder 'Action build'
+    dotnet publish $generated.project -c Release -o $standalone -v quiet
+    $probe = & (Join-Path $standalone 'Probe.exe') validate | ConvertFrom-Json
+    if (!$probe.ok) { throw 'Standalone module probe failed.' }
+    foreach ($notice in 'THIRD-PARTY-NOTICES.txt','ACTION2D-NOTICES.txt','ACTION2D.md') {
+        if (!(Test-Path -LiteralPath (Join-Path $standalone $notice))) { throw "Missing $notice" }
+    }
+    Write-Output 'Verified optional action2d modules from a standalone project.'
     foreach ($required in 'starter', 'relay', 'sunpost', 'skyway') {
         if ($required -notin $templates) { throw "Missing template $required" }
     }

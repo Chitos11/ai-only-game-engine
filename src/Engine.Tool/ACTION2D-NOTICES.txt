@@ -1,0 +1,43 @@
+Aether.Physics2D 2.2.0
+Copyright © Kastellanos Nikolaos 2015-2024
+https://github.com/nkast/Aether.Physics2D/tree/8f522b5b6d2c1edd427de2692bc627c6d38411c3
+Microsoft Public License (MS-PL)
+https://licenses.nuget.org/MS-PL
+
+NAudio.Core, NAudio.WinMM and NAudio.Midi 3.4.0
+Copyright © Mark Heath 2026
+https://github.com/naudio/NAudio/tree/012a90bab78724d0ba0c02c65f7cec107218fdde
+
+NAudio.Vorbis 3.0.0
+Copyright © Andrew Ward 2026
+https://github.com/naudio/Vorbis/tree/04488b37423fbdaea83a7ff1214967fcc65ceb2d
+
+NVorbis 0.10.5
+Copyright (c) 2020 Andrew Ward
+Copyright © Andrew Ward 2021
+https://github.com/NVorbis/NVorbis
+
+System.Numerics.Tensors 9.0.0
+Copyright (c) .NET Foundation and Contributors
+© Microsoft Corporation. All rights reserved.
+https://github.com/dotnet/runtime/tree/9d5a6a9aa463d6d10b0b0ba6d5982cc82f363dc3
+
+The following MIT License applies to NAudio, NAudio.Vorbis, NVorbis and System.Numerics.Tensors.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
