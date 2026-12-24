@@ -195,7 +195,7 @@ jobs:
             tests: Engine.test_longdiff
           - group: isolation
             suite: check_measure.py
-            tests: Contracts Sandbox.test_isolation Sandbox.test_network Sandbox.test_offline Sandbox.test_adapter Sandbox.test_trial
+            tests: Contracts Sandbox.test_isolation Sandbox.test_network Sandbox.test_offline Sandbox.test_adapter Sandbox.test_timeout_evidence Sandbox.test_trial
           - group: isolated-shared
             suite: check_measure.py
             tests: Sandbox.test_shared
@@ -225,6 +225,9 @@ jobs:
           bwrap --version
       - name: Calibrate headless tasks with scripted answers
         run: |
+          if [[ "${{ matrix.group }}" == "isolation" ]]; then
+            python3 -u bench/check_evidence.py
+          fi
           if [[ "${{ matrix.suite }}" == "check_codex.py" ]]; then
             binary=$(sh bench/prepare_codex.sh)
             python3 -u bench/check_codex.py "$binary"

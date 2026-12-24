@@ -464,22 +464,53 @@ print(json.dumps({'type':'turn.completed','usage':{'input_tokens':3,'output_toke
         p = invoke(self.assets, self.work, "engine", "", dict(sample(), hosts=[], timeout=1), tool, login, metrics)
         self.assertEqual(p["reason"], "timeout")
 
+    def test_timeout_evidence(self):
+        from evidence import Evidence
+        from measure import evaluate
+        login = self.folder / "dummy"
+        login.mkdir(mode=0o700)
+        token = login / "auth.json"
+        token.write_text(json.dumps({"fixture": SECRET}))
+        token.chmod(0o600)
+        tool = self.folder / "slow"
+        tool.write_text("""#!/usr/bin/python3 -I
+import json, time
+from pathlib import Path
+Path("partial.txt").write_text("changed")
+item = dict(type="command_execution", id="1", command="build", exit_code=0, aggregated_output="ok")
+print(json.dumps(dict(type="item.completed", item=item)), flush=True)
+pending = dict(type="command_execution", id="2", command="still-running")
+print(json.dumps(dict(type="item.started", item=pending)), flush=True)
+print('{"type":', end="", flush=True)
+time.sleep(30)
+""")
+        tool.chmod(0o700)
+        row = evaluate(self.assets, dict(task="shared-gate", engine="godot"),
+                       dict(sample(), timeout=2, hosts=[]), tool=tool, login=login,
+                       evidence=Evidence(self.folder, 7))
+        self.assertEqual((row["reason"], row["tokens"]), ("timeout", None))
+        data = json.loads((self.folder / "attempt-0007.json").read_bytes())
+        self.assertIn("+changed", data["diff"])
+        self.assertEqual([(c["command"], c["exit_code"]) for c in data["commands"]],
+                         [("build", 0), ("still-running", None)])
+
     def test_trial(self):
         from measure import batch, evaluate
         plan = sample()
         count = 0
 
-        def worker(job):
+        def worker(job, *, evidence):
             nonlocal count
             count += 1
             if count == 4:
                 raise KeyboardInterrupt
-            return evaluate(self.assets, job, plan, fake="start")
+            return evaluate(self.assets, job, plan, fake="start", evidence=evidence)
 
         out = self.folder / "trial"
         with self.assertRaises(KeyboardInterrupt):
-            batch(plan, out, worker)
-        state = batch(plan, out, worker, resume=True)
+            batch(plan, out, worker, capture=True)
+        state = batch(plan, out, worker, resume=True, capture=True)
+        self.assertEqual(len(list(out.glob("attempt-*.json"))), 8)
         self.assertEqual(state["stop"], "complete")
         self.assertEqual(len(state["attempts"]), 9)
         self.assertEqual(sum(r["reason"] == "incorrect" for r in state["attempts"]), 8)
