@@ -172,6 +172,20 @@ public class SnapshotContractTests
     }
 
     [Fact]
+    public void JsonCollectionsWithoutIEnumerableAlsoRequireExplicitSupport()
+    {
+        Reject(new ReadOnlyMemory<int>([1, 2]), "ReadOnlyMemory", resource: true);
+        Reject(new Slot<Memory<int>>(new Memory<int>([3])), "Memory");
+    }
+
+    [Fact]
+    public void ByteBuffersCannotBypassTheCollectionCheckViaBase64()
+    {
+        Reject(new ReadOnlyMemory<byte>([1, 2]), "ReadOnlyMemory");
+        Reject(new Memory<byte>([3]), "Memory");
+    }
+
+    [Fact]
     public void NonDefaultComparersCannotSilentlyChangeAfterRestore()
     {
         Reject(new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["a"] = 1 },
