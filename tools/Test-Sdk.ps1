@@ -99,6 +99,10 @@ internal static class ProbeModules
             ($template -ne 'starter' -and !$state.resources."$template.progress")) {
             throw "Incomplete state for $template"
         }
+        if ($template -eq 'starter' -and ($state.entities[0].components.'starter.position'.x -ne $tick -or
+            $state.resources.'starter.rules'.goal -ne 120)) {
+            throw 'Unexpected starter position or goal.'
+        }
         $save = Join-Path $folder "$template.json"
         $snapshot = & $game snapshot --replay $replay --ticks $tick --out $save | ConvertFrom-Json
         if (!$snapshot.ok -or $snapshot.tick -ne $tick -or $snapshot.hash -ne (Get-FileHash $save).Hash) {

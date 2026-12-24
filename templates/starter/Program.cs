@@ -1,34 +1,7 @@
 using Engine.Cli;
 using Engine.Core;
 using Engine.Windows;
-
-internal sealed record Level(int Goal);
-internal readonly record struct Input(bool Right);
-
-internal sealed class Demo : Simulation<Input>
-{
-    public int X { get; private set; }
-    public int Goal { get; }
-    public override bool Finished => X >= Goal;
-
-    public Demo(Level scene) : base(60)
-    {
-        if (scene.Goal is < 1 or > 500) throw new InvalidDataException("goal must be 1..500.");
-        Goal = scene.Goal;
-        World.Spawn("player");
-    }
-
-    protected override void Update(Input input)
-    {
-        if (input.Right) X++;
-    }
-
-    public object Snapshot(string? id)
-    {
-        if (id != null) World.Find(id);
-        return new { x = X, goal = Goal, won = Finished };
-    }
-}
+using Starter;
 
 internal static class Program
 {
@@ -38,8 +11,8 @@ internal static class Program
     private static int Main(string[] args) => new GameCli<Demo, Input>
     {
         DefaultScene = Path.Combine(AppContext.BaseDirectory, "data", "level.json"),
-        SceneType = typeof(Level),
-        Load = file => new Demo(GameJson.Read<Level>(file)),
+        RegisterComponents = Demo.RegisterComponents,
+        Load = file => new Demo(File.ReadAllText(file)),
         Inspect = (game, id) => game.Snapshot(id),
         Play = Play,
         Capture = (game, path) => GameWindow.SavePng(Size, path, g => Draw(g, game))
@@ -54,7 +27,7 @@ internal static class Program
             if (game.Finished || game.Tick == 0 && !input.Right) return;
             tape?.Append(input);
             game.Step(input);
-        }, g => Draw(g, game), () => { game = new Demo(new(game.Goal)); tape?.Clear(); });
+        }, g => Draw(g, game), () => { game = game.Restart(); tape?.Clear(); });
         window.Run();
     }
 

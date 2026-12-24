@@ -10,10 +10,9 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args) => new GameCli<CourierGame, Input>
     {
-        SceneType = typeof(Route),
         RegisterComponents = CourierGame.RegisterComponents,
         DefaultScene = Path.Combine(AppContext.BaseDirectory, "data", "level.json"),
-        Load = path => new CourierGame(GameJson.Read<Route>(path)),
+        Load = CourierGame.Load,
         Inspect = (game, id) => game.Snapshot(id),
         Capture = (game, path) =>
         {
@@ -29,8 +28,9 @@ internal static class Program
         using var city = new CityView();
         using var audio = new SoundBank();
         audio.Load("letter", Path.Combine(AppContext.BaseDirectory, "data", "pickup.wav"));
-        var slot = new SaveSlot<Journey>(Path.Combine(Environment.GetFolderPath(
-            Environment.SpecialFolder.LocalApplicationData), "AIOnlyGameEngine", "Sunpost", "journey.json"), 1);
+        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "AIOnlyGameEngine", "Sunpost");
+        var slot = new SaveSlot<Journey>(Path.Combine(folder, "journey-v2.json"), Journey.Version);
         var tape = record ?? new Recording<Input>();
         bool paused = false;
         int remaining = 0;
@@ -39,7 +39,7 @@ internal static class Program
         void Notify(string message) { note = message; remaining = 100; }
         void Restart()
         {
-            game = new CourierGame(game.Route);
+            game = game.Restart();
             tape.Clear();
             paused = false;
             remaining = 0;
@@ -69,13 +69,15 @@ internal static class Program
                     }
                     else if (slot.Exists)
                     {
-                        game = CourierGame.Resume(game.Route, slot.Read(), out var loaded);
+                        game = CourierGame.Resume(game.SceneJson, slot.Read(), out var loaded);
                         tape.Clear();
                         foreach (var segment in loaded.Segments)
                             for (int i = 0; i < segment.Ticks; i++) tape.Append(segment.Input);
                         paused = true;
                         Notify("불러오기 완료");
                     }
+                    else if (File.Exists(Path.Combine(folder, "journey.json")))
+                        Notify("이전 버전 저장은 새 씬에서 열 수 없습니다");
                     else Notify("저장된 게임이 없습니다");
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)

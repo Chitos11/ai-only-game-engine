@@ -20,7 +20,7 @@ public sealed class BoxBody2D
     public BoxBody2D(Vector2 center, Vector2 size)
     {
         if (!float.IsFinite(size.X) || !float.IsFinite(size.Y) || size.X <= 0 || size.Y <= 0)
-            throw new ArgumentOutOfRangeException(nameof(size));
+            throw new ArgumentOutOfRangeException(nameof(size), "Both dimensions must be finite and greater than zero.");
         Center = center;
         Size = size;
     }

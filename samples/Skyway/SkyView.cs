@@ -80,7 +80,7 @@ internal sealed class SkyView : IGameView<SkyGame, Drive>
             float lift = Math.Clamp(1.8f + game.Player.Center.Z - wall.Center.Z, .23f, 1);
             DrawWall(wall, lift);
         }
-        DrawGate(game.Collected == game.Total, game.Tick);
+        DrawGate(game.Gate, game.Collected == game.Total, game.Tick);
         foreach (var core in game.World.Read<PowerCore>())
             if (!core.Taken) DrawCore(core.Position, game.Tick);
         DrawPilot(game.Player, game.Tick);
@@ -192,9 +192,9 @@ internal sealed class SkyView : IGameView<SkyGame, Drive>
         }
     }
 
-    private void DrawGate(bool open, long tick)
+    private void DrawGate(Vector3 gate, bool open, long tick)
     {
-        var center = SkyGame.Gate - Vector3.UnitY * .5f;
+        var center = gate - Vector3.UnitY * .5f;
         int signal = open ? 0x5bffe3 : 0xffba41;
         foreach (int side in new[] { -1, 1 })
         {

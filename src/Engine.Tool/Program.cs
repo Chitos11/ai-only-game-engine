@@ -155,14 +155,18 @@ internal static class Program
         Use the Windows .NET 10 SDK or later. Run the following commands from this directory.
 
             dotnet run -- describe
-            dotnet run -- validate
+            dotnet run -- validate --scene data/level.json
+            dotnet run -- inspect --replay data/win.json --ticks 15
+            dotnet run -- snapshot --replay data/win.json --ticks 15
             dotnet run -- run --replay data/win.json
             dotnet run -- verify {replay} --checks data/checks.json
             dotnet run -- capture --replay data/win.json --ticks 15 --out preview.png
             dotnet run -- play
             dotnet publish -c Release -o ../game-build
 
-        Edit the C# source and data/level.json. Keep the lib directory for builds and ship ENGINE-LICENSE.txt.
+        Edit the C# source and data/level.json. Use the scene schema in describe for registered names.
+        List entities in spawn order and supply every coordinate of each vector.
+        Keep the lib directory for builds and ship ENGINE-LICENSE.txt.
         Use verify after changes. Preserve the first differing tick and entity ID if a check fails.
 
         ## Engine issues

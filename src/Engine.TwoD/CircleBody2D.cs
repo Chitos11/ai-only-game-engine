@@ -11,7 +11,7 @@ public sealed class CircleBody2D
     public CircleBody2D(Vector2 position, float radius, EdgeMode edges = EdgeMode.Clamp)
     {
         if (!float.IsFinite(radius) || radius <= 0)
-            throw new ArgumentOutOfRangeException(nameof(radius));
+            throw new ArgumentOutOfRangeException(nameof(radius), "Radius must be finite and greater than zero.");
         Position = position;
         Radius = radius;
         Edges = edges;

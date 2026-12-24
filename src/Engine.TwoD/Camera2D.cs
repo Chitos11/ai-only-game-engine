@@ -8,7 +8,7 @@ public sealed class Camera2D
     public Camera2D(Vector2 viewport)
     {
         if (!float.IsFinite(viewport.X) || !float.IsFinite(viewport.Y) || viewport.X <= 0 || viewport.Y <= 0)
-            throw new ArgumentOutOfRangeException(nameof(viewport));
+            throw new ArgumentOutOfRangeException(nameof(viewport), "Viewport dimensions must be finite and greater than zero.");
         Viewport = viewport;
         Center = viewport / 2;
     }
@@ -19,7 +19,8 @@ public sealed class Camera2D
     public float Zoom
     {
         get;
-        set => field = float.IsFinite(value) && value > 0 ? value : throw new ArgumentOutOfRangeException(nameof(value));
+        set => field = float.IsFinite(value) && value > 0 ? value :
+            throw new ArgumentOutOfRangeException("zoom", "Zoom must be finite and greater than zero.");
     } = 1;
 
     public Matrix3x2 Transform => LayerTransform(1);

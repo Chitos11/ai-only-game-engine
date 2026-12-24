@@ -9,10 +9,9 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args) => new GameCli<SkyGame, Drive>
     {
-        SceneType = typeof(Course),
         RegisterComponents = SkyGame.RegisterComponents,
         DefaultScene = Path.Combine(AppContext.BaseDirectory, "data", "level.json"),
-        Load = path => new SkyGame(GameJson.Read<Course>(path)),
+        Load = SkyGame.Load,
         Inspect = (game, id) => game.Snapshot(id),
         Renderers = ["auto", "gpu", "warp", "cpu"],
         OpenView = SkyView.Open
@@ -27,7 +26,7 @@ internal static class Program
         GameWindow window = null!;
         void Restart()
         {
-            game = new SkyGame(game.Course);
+            game = game.Restart();
             tape?.Clear();
             paused = false;
         }

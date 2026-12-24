@@ -169,6 +169,7 @@ public class SampleSceneTests
             }
             else component["position"]!["x"] = i * 0.1;
             entities.Add(item);
+            if (i == 32) Assert.Equal(entities.Count, new SkyGame(scene.ToJsonString()).World.Entities.Count);
         }
         Reject("skyway", scene, $"$.entities[{entities.Count - 1}].components['{name}']", "item-33");
     }

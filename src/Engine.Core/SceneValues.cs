@@ -57,7 +57,7 @@ public sealed partial class ComponentRegistry
             }
 
             type = Nullable.GetUnderlyingType(type) ?? type;
-            var info = Json.GetTypeInfo(type);
+            var info = SceneJson.GetTypeInfo(type);
             if (info.Kind == JsonTypeInfoKind.Object)
             {
                 if (data.ValueKind != JsonValueKind.Object) { _errors.Add(at, "Expected an object."); return; }

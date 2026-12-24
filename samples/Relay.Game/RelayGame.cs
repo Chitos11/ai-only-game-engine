@@ -65,7 +65,6 @@ public sealed class RelayGame : SystemSimulation<Move>
         registry.Register<CircleBody2D>("engine.circle2d");
         registry.RegisterResource<RelayRules>("relay.rules");
         registry.RegisterResource<RelayProgress>("relay.progress", runtimeOnly: true);
-        RandomStreams.Register(registry);
     }
 
     public static RelayGame Load(string path) => new(File.ReadAllText(path));

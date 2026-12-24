@@ -33,6 +33,16 @@ public class StarterTests
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(500)]
+    public void StarterAcceptsTheGoalBounds(int goal)
+    {
+        var scene = JsonNode.Parse(Scene)!;
+        scene["resources"]!["starter.rules"]!["goal"] = goal;
+        Assert.Equal(goal, new Demo(scene.ToJsonString()).Goal);
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(501)]
     public void StarterReportsInvalidGoals(int goal)

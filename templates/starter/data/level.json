@@ -1,1 +1,7 @@
-{"goal":120}
+{
+  "format": 1,
+  "resources": { "starter.rules": { "goal": 120 } },
+  "entities": [
+    { "id": "player", "components": { "starter.position": { "x": 0 } } }
+  ]
+}

@@ -1,11 +1,27 @@
 {
-  "cores": [
-    { "x": 0, "z": -4 },
-    { "x": -2.5, "z": -12 },
-    { "x": 2.5, "z": -22 }
-  ],
-  "walls": [
-    { "x": 1.5, "z": -8, "width": 6 },
-    { "x": -1.5, "z": -19, "width": 6 }
+  "format": 1,
+  "resources": {},
+  "entities": [
+    { "id": "pilot", "components": {
+      "engine.boxbody3d": { "center": { "x": 0, "y": 0.5, "z": 0 }, "size": { "x": 0.8, "y": 1, "z": 0.8 } }
+    } },
+    { "id": "gate", "components": {
+      "skyway.gate": { "position": { "x": 0, "y": 0.5, "z": -29 } }
+    } },
+    { "id": "wall-1", "components": {
+      "engine.box3d": { "center": { "x": 1.5, "y": 0.625, "z": -8 }, "size": { "x": 6, "y": 1.25, "z": 1 } }
+    } },
+    { "id": "wall-2", "components": {
+      "engine.box3d": { "center": { "x": -1.5, "y": 0.625, "z": -19 }, "size": { "x": 6, "y": 1.25, "z": 1 } }
+    } },
+    { "id": "core-1", "components": {
+      "skyway.powercore": { "position": { "x": 0, "y": 0.8, "z": -4 } }
+    } },
+    { "id": "core-2", "components": {
+      "skyway.powercore": { "position": { "x": -2.5, "y": 0.8, "z": -12 } }
+    } },
+    { "id": "core-3", "components": {
+      "skyway.powercore": { "position": { "x": 2.5, "y": 0.8, "z": -22 } }
+    } }
   ]
 }

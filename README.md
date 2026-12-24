@@ -13,12 +13,17 @@ dotnet run --project src/Engine.Tool -- templates
 dotnet run --project src/Engine.Tool -- new --template sunpost --name Courier --out ../Courier
 Set-Location ../Courier
 dotnet run -- describe
+dotnet run -- validate --scene data/level.json
+dotnet run -- inspect --ticks 100 --replay data/win.json
+dotnet run -- snapshot --ticks 100 --replay data/win.json
 dotnet run -- verify --replay data/win.json --checks data/checks.json
 dotnet run -- play
 dotnet publish -c Release -o ../Courier-build
 ```
 
 Choose `starter` for minimal code, `relay` for top-down movement, `sunpost` for a platform game or `skyway` for [basic 3D](docs/3d.md). Choose a new directory for each project. Run `dotnet run -- report --out issue.md` to prepare a local bug report.
+
+All four templates load `data/level.json` as a [registered scene](docs/hybrid.md#loading-a-registered-scene). In [starter](templates/starter/data/level.json), set `goal` in the `starter.rules` resource to a value from 1 to 500. Set the player's initial `x` in `starter.position`. Use `describe` for the scene schema and `validate` for game rules.
 
 For a 2D game, append `--modules action2d` to the `new` command to include rigid bodies, GPU sprites and streaming audio. See [2D action modules](docs/action2d.md) for animation events, scene lifetime, input and a fixed-tick example.
 
@@ -51,16 +56,22 @@ dotnet publish samples/Relay -c Release --no-build -o artifacts/Relay
 
 ### SUNPOST
 
-옥상 사이를 뛰어넘어 편지를 모으는 횡스크롤 게임이다. A/D 또는 방향키로 이동하고 Space로 점프한다. P나 오른쪽 위 버튼으로 일시 정지한다. F5는 현재 진행을 저장하고 F9는 불러온 뒤 일시 정지한다. 저장은 `%LOCALAPPDATA%/AIOnlyGameEngine/Sunpost/journey.json`에 기록한다. 레벨이 달라지면 저장을 불러오지 않는다.
+옥상 사이를 뛰어넘어 편지를 모으는 횡스크롤 게임이다. A/D 또는 방향키로 이동하고 Space로 점프한다. P나 오른쪽 위 버튼으로 일시 정지한다. F5는 현재 씬과 입력 기록을 `%LOCALAPPDATA%/AIOnlyGameEngine/Sunpost/journey-v2.json`에 저장한다. F9는 같은 씬에서 입력을 다시 실행하고 일시 정지한다. JSON의 공백과 줄바꿈은 무시한다. 이전 버전의 `journey.json`은 그대로 보관하며 새 게임에서는 불러올 수 없다.
+
+[씬](samples/Sunpost/data/level.json)의 `sunpost.map` 리소스에서 제한 시간 `timeLimit`을 1~600초로 설정한다. `rows`에는 같은 길이의 행을 넣고 벽은 `#`, 빈칸은 `.`으로 표시한다. 한 칸은 16×16이다. 배달부 하나(`engine.boxbody2d`), 우체통 하나(`sunpost.postbox`), 편지 한 개 이상(`sunpost.letter`)을 각각 엔티티로 배치한다. 기본 배달부는 칸 중심 (40, 136)보다 1픽셀 아래인 (40, 137)에서 시작한다. 배달부의 몸 전체와 우체통·편지의 위치가 지도 안의 빈 공간에 있어야 한다.
 
 ```powershell
 dotnet run --project samples/Sunpost -- play
+dotnet run --project samples/Sunpost -- validate --scene samples/Sunpost/data/level.json
+dotnet run --project samples/Sunpost -- inspect --component sunpost.letter
 dotnet run --project samples/Sunpost -- verify --replay samples/Sunpost/data/win.json --checks samples/Sunpost/data/checks.json
 ```
 
 ### SKYWAY
 
 공중 도로에서 황금 코어 세 개를 모아 관문에 도착하는 3D 게임이다. WASD나 방향키로 이동한다. W는 −Z 방향이다. 빨간 장벽은 통과할 수 없고 도로 밖으로 떨어지면 게임이 끝난다. P로 일시 정지하고 R로 다시 시작한다. [3D 카메라, 충돌과 셰이더 사용법](docs/3d.md)
+
+[씬](samples/Skyway/data/level.json)에서 조종사는 `engine.boxbody3d`, 관문은 `skyway.gate`, 벽은 `engine.box3d`, 코어는 `skyway.powercore`로 배치한다. 바닥은 코드에서 만든다. SUNPOST와 SKYWAY는 컴포넌트로 역할을 찾으므로 엔티티 ID를 바꿀 수 있다. ID로 상태를 조회하는 명령과 검증 파일도 새 이름에 맞춘다.
 
 ```powershell
 dotnet run --project samples/Skyway -- play
@@ -103,11 +114,11 @@ $hit = "samples/Relay/data/hit.json"
 - `describe`로 레벨과 입력의 구조를 JSON Schema로 조회한다. 수치 범위 등 게임 규칙은 `validate`로 확인한다. `verify`는 틱 순서대로 `expect`에 지정한 상태 필드만 비교한다. 배열의 길이와 순서도 검사한다. 첫 불일치가 발생하면 표준 출력에 틱, 경로, 기대값, 실제값을 기록하고 코드 1로 종료한다.
 - [입력 파일](samples/Relay/data/win.json)은 양의 틱 수와 이동 방향을 담은 구간의 배열이다. 각 축은 -1, 0, 1 중 하나이며 오른쪽과 아래쪽이 양수다. 대각선 이동 속도는 정규화한다.
 
-### RELAY 공통 씬 작성과 검증
+### 공통 씬 작성과 검증
 
-[기본 씬](samples/Relay/data/level.json)은 `format` 1, 공유 값인 `resources`, 스폰 순서대로 나열한 `entities`로 구성된다. 각 엔티티의 `id`는 고유해야 한다. `components`의 키는 등록 이름이다. 선택 항목 `types`에서 생략한 이름의 버전은 1이다. 이전 `Level` 파일은 새 형식으로 옮겨야 한다.
+네 템플릿 모두 `format` 1, 공유 값인 `resources`, 스폰 순서대로 나열한 `entities`를 사용한다. 각 엔티티의 `id`는 고유해야 한다. `components`의 키는 등록 이름이다. 선택 항목 `types`에서 생략한 이름의 버전은 1이다. 벡터를 적을 때는 차원에 맞게 `x`, `y`, `z`, `w`를 빠짐없이 적는다. 선택 항목인 벡터를 통째로 생략하면 기본값을 쓴다. 이전 레벨 파일은 새 형식으로 옮겨야 한다.
 
-예를 들어 `RelayGame.RegisterComponents`에 `registry.Register<Health>("demo.health", version: 2);`를 추가하고 게임 코드에 다음 타입을 선언한다.
+[RELAY 씬](samples/Relay/data/level.json)에 체력을 추가해 보자. `RelayGame.RegisterComponents`에 `registry.Register<Health>("demo.health", version: 2);`를 추가하고 게임 코드에 다음 타입을 선언한다.
 
 ```csharp
 public sealed record Health([property: ComponentRange(0, 100)] int Points);
@@ -142,7 +153,7 @@ dotnet run --project samples/Relay -- inspect --scene artifacts/health.json --co
 
 `describe`의 `scene`이 전체 JSON Schema다. 예를 들어 `points`를 101로 바꾸면 `validate`가 종료 코드 2와 함께 표준 오류에 JSON 한 줄을 쓴다. `error`는 첫 문제를 요약한다. `errorCount`는 전체 개수이고 `errors`에는 파일 순서대로 최대 20개가 담긴다. `path`가 `$.entities[0].components['demo.health'].points`이면 첫 엔티티의 체력을 0~100으로 고친다. `entity`와 `component`로 대상을 확인하고 이름이나 열거 값이 틀렸으면 `allowed`에서 고른다.
 
-`relay.progress`와 `engine.random`은 실행 중에만 사용한다. 씬에는 틱과 순번을 쓰지 않는다. R로 재시작하면 처음 읽은 씬에서 새 월드를 만든다. 게임 규칙 검증과 저장·복원 예제는 [컴포넌트 API](docs/hybrid.md)를 참고한다.
+`relay.progress`, `sunpost.progress`, `skyway.progress`는 각 게임이 실행 중에 생성한다. 씬에는 틱과 순번을 쓰지 않는다. R로 재시작하면 처음 읽은 씬에서 새 월드를 만든다. 게임 규칙 검증과 저장·복원 예제는 [컴포넌트 API](docs/hybrid.md)를 참고한다.
 
 ### 실행 오류와 입력 기록
 

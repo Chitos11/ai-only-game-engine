@@ -5,11 +5,7 @@ using Engine.ThreeD;
 
 namespace Skyway;
 
-public sealed record Course(Spot[] Cores, Barrier[] Walls);
-[method: JsonConstructor]
-public readonly record struct Spot(float X, float Z);
-[method: JsonConstructor]
-public readonly record struct Barrier(float X, float Z, float Width);
+public sealed record ExitGate(Vector3 Position);
 public enum Flight { Running, Won, Fell }
 
 public readonly record struct Drive
@@ -26,13 +22,10 @@ public readonly record struct Drive
     }
 }
 
-public sealed class PowerCore(Vector3 position)
+public sealed class PowerCore(Vector3 position, bool taken = false)
 {
-    [JsonConstructor]
-    public PowerCore(Vector3 position, bool taken) : this(position) => Taken = taken;
-
     public Vector3 Position { get; } = position;
-    public bool Taken { get; internal set; }
+    public bool Taken { get; internal set; } = taken;
 }
 
 public sealed class SkyProgress
@@ -44,12 +37,13 @@ public sealed class SkyProgress
 public sealed class SkyGame : SystemSimulation<Drive>
 {
     public static readonly Box3D Deck = new(new(0, -.5f, -14), new(10, 1, 36));
-    public static readonly Vector3 Gate = new(0, .5f, -29);
+    private const float CoreRadius = .5f, GateRadius = .6f;
 
+    private readonly string _sceneJson;
     private Box3D[] _solids;
     private SkyProgress Progress => World.GetResource<SkyProgress>();
-    public Course Course { get; }
-    public BoxBody3D Player { get; private set; } = new(new(0, .5f, 0), new(.8f, 1, .8f));
+    public Vector3 Gate => World.Read<ExitGate>()[0].Position;
+    public BoxBody3D Player { get; private set; }
     public int Collected => Progress.Collected;
     public int Total => World.Read<PowerCore>().Length;
     public Flight Status => Progress.Status;
@@ -68,43 +62,112 @@ public sealed class SkyGame : SystemSimulation<Drive>
     {
         registry.Register<BoxBody3D>("engine.boxbody3d");
         registry.Register<Box3D>("engine.box3d");
-        registry.Register<Vector3>("engine.vector3");
+        registry.Register<ExitGate>("skyway.gate");
         registry.Register<PowerCore>("skyway.powercore");
-        registry.RegisterResource<SkyProgress>("skyway.progress");
+        registry.RegisterResource<SkyProgress>("skyway.progress", runtimeOnly: true);
     }
 
-    public SkyGame(Course course) : base(60)
+    public static SkyGame Load(string path) => new(File.ReadAllText(path));
+    public SkyGame Restart() => new(_sceneJson);
+
+    public SkyGame(string sceneJson) : base(60)
     {
-        if (course.Cores.Length is < 1 or > 32 || course.Cores.Distinct().Count() != course.Cores.Length)
-            throw new InvalidDataException("Provide 1 to 32 distinct cores.");
-        if (course.Walls.Length > 32) throw new InvalidDataException("Too many walls.");
-        Course = course;
         RegisterComponents(Components);
+        LoadScene(sceneJson, Validate);
+        _sceneJson = sceneJson;
         World.AddResource(new SkyProgress());
-        World.Spawn("pilot").Add(Player);
-        World.Spawn("gate").Add(Gate);
-        int index = 0;
-        foreach (var wall in course.Walls)
-        {
-            if (!(wall.Width >= .5f && wall.Width <= 9 && Math.Abs(wall.X) + wall.Width / 2 <= 5 &&
-                  wall.Z is >= -27 and <= -2))
-                throw new InvalidDataException("Place walls on the deck between z = -27 and -2.");
-            var box = new Box3D(new(wall.X, .625f, wall.Z), new(wall.Width, 1.25f, 1));
-            if (World.Components<Box3D>().Any(box.Overlaps)) throw new InvalidDataException("Walls overlap.");
-            World.Spawn($"wall-{++index}").Add(box);
-        }
+        Player = World.Components<BoxBody3D>().Single();
         _solids = BuildSolids();
-        index = 0;
-        foreach (var core in course.Cores)
-        {
-            var position = new Vector3(core.X, .8f, core.Z);
-            if (!(Math.Abs(core.X) <= 4.5f && core.Z is >= -28 and <= -1) ||
-                World.Components<Box3D>().Any(w => w.TouchesSphere(position, .5f)))
-                throw new InvalidDataException("Place cores on the deck and clear of walls.");
-            World.Spawn($"core-{++index}").Add(new PowerCore(position));
-        }
         AddSystem(Move);
         AddSystem(_ => CheckTriggers());
+    }
+
+    private static void Validate(World world, SceneValidation errors)
+    {
+        const string pilot = "engine.boxbody3d", gate = "skyway.gate", wall = "engine.box3d", core = "skyway.powercore";
+        // A pilot or a trigger can precede the wall it touches in spawn order.
+        var walls = world.Components<Box3D>().Take(32).ToArray();
+        var locations = new HashSet<(float X, float Z)>();
+        int pilots = 0, gates = 0, wallCount = 0, cores = 0;
+        foreach (var entity in world.Entities)
+        {
+            string id = entity.Id;
+            int roles = 0;
+            if (entity.Has<BoxBody3D>())
+            {
+                roles++;
+                if (++pilots > 1) errors.EntityError(id, pilot, "Expected exactly one pilot.");
+                var body = entity.Get<BoxBody3D>().Bounds;
+                if (body.Min.X < Deck.Min.X || body.Max.X > Deck.Max.X)
+                    errors.EntityError(id, pilot, "Place the pilot within the deck width.", "center.x");
+                if (body.Min.Y != 0)
+                    errors.EntityError(id, pilot, "Place the pilot on the deck at half the body height.", "center.y");
+                if (body.Min.Z < Deck.Min.Z || body.Max.Z > Deck.Max.Z)
+                    errors.EntityError(id, pilot, "Place the pilot within the deck length.", "center.z");
+                if (walls.Any(body.Overlaps))
+                    errors.EntityError(id, pilot, "Place the pilot outside walls.", "center");
+            }
+            if (entity.Has<ExitGate>())
+            {
+                roles++;
+                if (++gates > 1) errors.EntityError(id, gate, "Expected exactly one gate.");
+                var p = entity.Get<ExitGate>().Position;
+                CheckTrigger(id, gate, p, GateRadius);
+                if (p.X - GateRadius < Deck.Min.X || p.X + GateRadius > Deck.Max.X)
+                    errors.EntityError(id, gate, "Place the gate trigger within the deck width.", "position.x");
+                if (p.Z - GateRadius < Deck.Min.Z || p.Z + GateRadius > Deck.Max.Z)
+                    errors.EntityError(id, gate, "Place the gate trigger within the deck length.", "position.z");
+            }
+            if (entity.Has<Box3D>())
+            {
+                roles++;
+                var box = entity.Get<Box3D>();
+                if (++wallCount > 32) errors.EntityError(id, wall, "Place at most 32 walls.");
+                else if (walls.Take(wallCount - 1).Any(box.Overlaps))
+                    errors.EntityError(id, wall, "Walls must not overlap.", "center");
+                if (box.Size.X is < .5f or > 9)
+                    errors.EntityError(id, wall, "Expected width from 0.5 to 9.", "size.x");
+                if (box.Size.Y is < .5f or > 4)
+                    errors.EntityError(id, wall, "Expected height from 0.5 to 4.", "size.y");
+                if (box.Size.Z is < .5f or > 4)
+                    errors.EntityError(id, wall, "Expected depth from 0.5 to 4.", "size.z");
+                if (box.Min.X < Deck.Min.X || box.Max.X > Deck.Max.X)
+                    errors.EntityError(id, wall, "Keep the whole wall between x = -5 and 5.", "center.x");
+                if (box.Min.Y != 0)
+                    errors.EntityError(id, wall, "Place the wall on the deck at half its height.", "center.y");
+                if (box.Center.Z is < -27 or > -2)
+                    errors.EntityError(id, wall, "Expected z from -27 to -2.", "center.z");
+            }
+            if (entity.Has<PowerCore>())
+            {
+                roles++;
+                var item = entity.Get<PowerCore>();
+                var p = item.Position;
+                if (++cores > 32) errors.EntityError(id, core, "Place at most 32 cores.");
+                else if (!locations.Add((p.X, p.Z)))
+                    errors.EntityError(id, core, "Each core needs a distinct x and z location.", "position");
+                if (item.Taken) errors.EntityError(id, core, "Cores must start untaken.", "taken");
+                CheckTrigger(id, core, p, CoreRadius);
+                if (Math.Abs(p.X) > 4.5f)
+                    errors.EntityError(id, core, "Expected x from -4.5 to 4.5.", "position.x");
+                if (p.Z is < -28 or > -1)
+                    errors.EntityError(id, core, "Expected z from -28 to -1.", "position.z");
+            }
+            if (roles > 1 || roles == 0 && !errors.HasInputErrors)
+                errors.EntityError(id, null, "Give each entity exactly one role: pilot, gate, wall or core.");
+        }
+        if (errors.HasInputErrors) return;
+        if (pilots == 0) errors.EntitiesError("Expected exactly one pilot.");
+        if (gates == 0) errors.EntitiesError("Expected exactly one gate.");
+        if (cores == 0) errors.EntitiesError("Place at least one core.");
+
+        void CheckTrigger(string id, string name, Vector3 position, float radius)
+        {
+            if (position.Y is < .5f or > 1.5f)
+                errors.EntityError(id, name, "Expected y from 0.5 to 1.5.", "position.y");
+            if (walls.Any(w => w.TouchesSphere(position, radius)))
+                errors.EntityError(id, name, "Keep the trigger clear of all walls.", "position");
+        }
     }
 
     private Box3D[] BuildSolids() => [Deck, .. World.Components<Box3D>()];
@@ -112,7 +175,8 @@ public sealed class SkyGame : SystemSimulation<Drive>
     protected override void OnRestored()
     {
         _ = Progress;
-        Player = World.Find("pilot").Get<BoxBody3D>();
+        Player = World.Components<BoxBody3D>().Single();
+        _ = World.Components<ExitGate>().Single();
         _solids = BuildSolids();
     }
 
@@ -129,12 +193,12 @@ public sealed class SkyGame : SystemSimulation<Drive>
         var progress = Progress;
         foreach (var core in World.Read<PowerCore>())
         {
-            if (core.Taken || !Player.Bounds.TouchesSphere(core.Position, .5f)) continue;
+            if (core.Taken || !Player.Bounds.TouchesSphere(core.Position, CoreRadius)) continue;
             core.Taken = true;
             progress.Collected++;
         }
         if (Player.Center.Y < -2.5f) progress.Status = Flight.Fell;
-        else if (progress.Collected == Total && Player.Bounds.TouchesSphere(Gate, .6f)) progress.Status = Flight.Won;
+        else if (progress.Collected == Total && Player.Bounds.TouchesSphere(Gate, GateRadius)) progress.Status = Flight.Won;
     }
 
     public object Snapshot(string? id)

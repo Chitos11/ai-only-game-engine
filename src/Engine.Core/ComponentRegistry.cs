@@ -35,6 +35,7 @@ public sealed partial class ComponentRegistry
     private readonly Dictionary<Type, Entry> _resources = [];
     private readonly Dictionary<string, Entry> _names = new(StringComparer.Ordinal);
     private static readonly JsonSerializerOptions Json = CreateOptions();
+    private static readonly JsonSerializerOptions SceneJson = CreateOptions(scene: true);
 
     public int Count => _names.Count;
 
@@ -117,13 +118,19 @@ public sealed partial class ComponentRegistry
         return new(entities, unregistered) { Resources = resources };
     }
 
-    private static JsonSerializerOptions CreateOptions()
+    private static JsonSerializerOptions CreateOptions(bool scene = false)
     {
         var options = GameJson.CopyOptions();
         options.IncludeFields = true;
         var resolver = new DefaultJsonTypeInfoResolver();
         resolver.Modifiers.Add(info =>
         {
+            // Only scene input requires complete coordinates. Identify the BCL field contracts
+            // without adding a geometry assembly dependency to Core.
+            if (scene && info.Type.Assembly == typeof(float).Assembly &&
+                info.Type.FullName is "System.Numerics.Vector2" or "System.Numerics.Vector3" or "System.Numerics.Vector4")
+                foreach (var field in info.Properties) field.IsRequired = true;
+
             // Game attributes must not turn non-finite state into named JSON strings.
             if (info.NumberHandling != null) info.NumberHandling = JsonNumberHandling.Strict;
             // Keep get-only auto-properties (e.g. Radius), omit derived getters (e.g. Bounds).
@@ -137,6 +144,7 @@ public sealed partial class ComponentRegistry
             }
         });
         options.TypeInfoResolver = resolver;
+        options.MakeReadOnly();
         return options;
     }
 

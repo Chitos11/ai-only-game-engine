@@ -47,8 +47,11 @@ public sealed class SceneValidation
     /// <summary>Some input could not be installed. Check available values without inferring missing ones.</summary>
     public bool HasInputErrors { get; internal set; }
 
-    public void EntityError(string id, string component, string message, string? field = null) =>
-        Rule(_entities[id].Field("components").Named(component), message, field);
+    public void EntityError(string id, string? component, string message, string? field = null)
+    {
+        var at = _entities[id].Field("components");
+        Rule(component == null ? at : at.Named(component), message, field);
+    }
 
     public void ResourceError(string name, string message, string? field = null) =>
         Rule(new SceneLocation("$.resources").Named(name), message, field);

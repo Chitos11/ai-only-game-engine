@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.Json.Schema;
 
 namespace Engine.Core;
 
@@ -18,7 +19,7 @@ public sealed partial class ComponentRegistry
         foreach (var entry in SceneEntries)
         {
             types.Add(entry.Name, new JsonObject { ["type"] = "integer", ["const"] = entry.Version });
-            var schema = entry.Schema.DeepClone();
+            var schema = SceneJson.GetJsonSchemaAsNode(entry.Type, SchemaOptions);
             string prefix = entry.Resource ? "#/properties/resources" :
                 "#/properties/entities/items/properties/components";
             Rebase(schema, $"{prefix}/properties/{entry.Name}");

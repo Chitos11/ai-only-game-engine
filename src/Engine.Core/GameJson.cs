@@ -29,6 +29,7 @@ public static class GameJson
     public static string Write<T>(T value) => JsonSerializer.Serialize(value, Options);
 
     internal static JsonSerializerOptions CopyOptions() => new(Options);
+    internal static T? FromElement<T>(JsonElement value) => value.Deserialize<T>(Options);
 
     public static JsonElement ToElement<T>(T value) => JsonSerializer.SerializeToElement(value, Options);
 

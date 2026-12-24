@@ -69,11 +69,14 @@ public class SunpostTests
     public void InvalidMapsAndAxesAreRejected()
     {
         var scene = JsonNode.Parse(Scene)!;
+        var entities = scene["entities"]!.AsArray();
+        while (entities.Count > 2) entities.RemoveAt(2);
+        var empty = Assert.Throws<SceneLoadException>(() => new CourierGame(scene.ToJsonString()));
+        Assert.Equal("$.entities", Assert.Single(empty.Errors).Path);
         var map = scene["resources"]!["sunpost.map"]!;
-        map["rows"] = new JsonArray("...", "#..", "###");
-        Assert.Throws<SceneLoadException>(() => new CourierGame(scene.ToJsonString()));
         map["rows"] = new JsonArray("...", "...", "##z");
-        Assert.Throws<SceneLoadException>(() => new CourierGame(scene.ToJsonString()));
+        var invalid = Assert.Throws<SceneLoadException>(() => new CourierGame(scene.ToJsonString()));
+        Assert.Contains(invalid.Errors, e => e.Path == "$.resources['sunpost.map'].rows[2]");
         Assert.Throws<InvalidDataException>(() => new Control(3, false));
     }
 }

@@ -95,6 +95,12 @@ snapshot for `run` and `verify`.
 
 ## Loading a registered scene
 
+All templates load `data/level.json` through the component registry. Start with
+[the minimal game](../templates/starter/Demo.cs) and [its scene](../templates/starter/data/level.json).
+The player owns `starter.position`. The world owns `starter.rules`, including
+the goal from 1 to 500. Both properties read from the current world, so
+restoring a snapshot also restores the values used in the next update.
+
 Use the same `Health` and `CircleBody2D` registrations shown above. The following
 is a complete input for a game with those registrations. RELAY also needs
 `relay.rules`, one ship and at least one node. See its [scene](../samples/Relay/data/level.json).
@@ -118,7 +124,11 @@ The engine spawns entities in array order. Supply `format`, `resources` and
 case. Every name omitted from `types` defaults to version 1, so the version 2
 registration above needs an explicit entry. Optional members keep their
 constructor or initializer defaults. The circle starts with zero velocity
-and clamped edges. A scene has no tick, spawn sequence numbers or runtime
+and clamped edges. Supply every coordinate of a vector, including vectors in
+lists and nested objects. For instance, omit `velocity` or write
+`"velocity": { "x": 0, "y": 0 }`. A `Vector3` also needs `z` and a `Vector4`
+needs both `z` and `w`. These requirements appear in the `scene` schema.
+A scene has no tick, spawn sequence numbers or runtime
 progress. Use a snapshot to resume a running game.
 
 ```csharp
@@ -138,7 +148,8 @@ on a candidate world and a failed load leaves the original untouched. Keep
 the callback read-only. When `errors.HasInputErrors` is true, some values
 could not be loaded. Check independent rules on the available data and
 avoid inferring that a failed value is missing. Use `ResourceError` for a
-resource and `EntitiesError` for a constraint on the whole array. Add
+resource and `EntitiesError` for a constraint on the whole array. Pass a null
+component to `EntityError` for an error in an entity's combination of roles. Add
 runtime state after the scene succeeds. Register it with
 `registry.RegisterResource<Progress>("demo.progress", runtimeOnly: true)`
 to keep it available for inspection and snapshots while excluding it from scenes.
@@ -300,10 +311,23 @@ for components, resources, members, list elements and dictionary values.
 Interfaces, abstract types and polymorphic values cannot be saved. You can
 still use `inspect` to see the registered JSON fields.
 
-SUNPOST keeps jump timing and delivery state in `sunpost.progress`. It rebinds
-the courier and follows its restored position. Its existing `Save` and `Resume`
-methods still use the input history. SKYWAY stores `skyway.progress`, rebinds
-the pilot and rebuilds collision boxes from the restored walls.
+[SUNPOST](../samples/Sunpost/data/level.json) stores `timeLimit` (1–600 seconds)
+and equal-width rows in `sunpost.map`. Each cell is 16 units wide and high.
+Use `#` for walls and `.` for empty cells. Give the courier an `engine.boxbody2d`,
+the mailbox a `sunpost.postbox` and each untaken letter a `sunpost.letter`.
+After restoring, the game rebuilds the collision map from the restored rows,
+rebinds the courier and updates the camera. Jump timing and delivery state
+live in `sunpost.progress`.
+
+F5 and F9 use a separate version 2 save slot. `Save` stores the initial scene
+document and the input segments. `Resume` compares JSON values and replays
+those inputs, so changes to indentation and line endings are safe. The old
+slot stays on disk. R always reloads the scene originally passed to the game.
+
+[SKYWAY](3d.md#editing-the-sample) stores `skyway.progress`, rebinds the pilot
+and rebuilds collision boxes from the restored walls and the fixed deck.
+Both games use components to identify roles, so renaming entities preserves
+the game rules. Change any CLI selectors or expected IDs that reference them.
 
 ```powershell
 dotnet run --project samples/Relay -- snapshot --replay samples/Relay/data/hit.json --ticks 55

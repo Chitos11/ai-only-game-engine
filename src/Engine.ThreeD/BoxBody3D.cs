@@ -8,9 +8,11 @@ public readonly record struct Box3D
     [JsonConstructor]
     public Box3D(Vector3 center, Vector3 size)
     {
-        if (!float.IsFinite(center.LengthSquared())) throw new ArgumentOutOfRangeException(nameof(center));
+        if (!float.IsFinite(center.LengthSquared()))
+            throw new ArgumentOutOfRangeException(nameof(center), "The squared length of the center must be finite.");
         if (!float.IsFinite(size.LengthSquared()) || size.X <= 0 || size.Y <= 0 || size.Z <= 0)
-            throw new ArgumentOutOfRangeException(nameof(size));
+            throw new ArgumentOutOfRangeException(nameof(size),
+                "All dimensions must be greater than zero and their sum of squares must be finite.");
         Center = center;
         Size = size;
     }
