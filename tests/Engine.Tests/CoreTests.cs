@@ -26,7 +26,7 @@ public class CoreTests
     public void CoreHasNoDependencyOnGeometryOrPresentation()
     {
         var refs = typeof(World).Assembly.GetReferencedAssemblies().Select(item => item.Name);
-        Assert.DoesNotContain(refs, name => name is "Engine.TwoD" or "Engine.Windows"
+        Assert.DoesNotContain(refs, name => name is "Engine.TwoD" or "Engine.ThreeD" or "Engine.Windows"
             or "System.Windows.Forms" or "System.Drawing.Common" or "System.Numerics.Vectors");
     }
 

@@ -9,7 +9,12 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" PrivateAssets="all" />
     <Using Include="Xunit" />
     <ProjectReference Include="../../src/Engine.Cli/Engine.Cli.csproj" />
+    <ProjectReference Include="../../src/Engine.ThreeD/Engine.ThreeD.csproj" />
     <ProjectReference Include="../../samples/Relay.Game/Relay.Game.csproj" />
+    <ProjectReference Include="../../samples/Sunpost.Game/Sunpost.Game.csproj" />
+    <ProjectReference Include="../../samples/Skyway.Game/Skyway.Game.csproj" />
+    <None Include="../../samples/Skyway/data/*.json" Link="skyway/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../samples/Sunpost/data/*.json" Link="sunpost/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../samples/Relay/data/*.json" Link="data/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

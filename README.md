@@ -1,22 +1,42 @@
 # AI-Only Game Engine
 
-A modular C# game engine for AI agents. Build a game, run a fixed number of ticks, inspect JSON state, and replay a bug without touching an editor.
+A modular C# game engine for AI agents. Build 2D games and basic 3D games on Windows, run a fixed number of ticks, inspect JSON state and replay a bug without touching an editor.
 
-[Agent guide](AGENTS.md) · [Hybrid API](docs/hybrid.md) · [Report an issue](https://github.com/Chitos11/ai-only-game-engine/issues/new?template=agent-report.yml) · [MIT license](LICENSE)
+[Agent guide](AGENTS.md) · [Hybrid API](docs/hybrid.md) · [Issue guide](docs/REPORTING.md) · [Report an issue](https://github.com/Chitos11/ai-only-game-engine/issues/new?template=agent-report.yml) · [MIT license](LICENSE)
+
+## Create a standalone game
+
+Use Windows and the .NET 10 SDK or later. The generator puts the engine DLLs, source, scenes, replay checks and reporting guide into a new folder. Projects have no path dependency on this checkout.
+
+```powershell
+dotnet run --project src/Engine.Tool -- templates
+dotnet run --project src/Engine.Tool -- new --template sunpost --name Courier --out ../Courier
+Set-Location ../Courier
+dotnet run -- describe
+dotnet run -- verify --replay data/win.json --checks data/checks.json
+dotnet run -- play
+dotnet publish -c Release -o ../Courier-build
+```
+
+Choose `starter` for minimal code, `relay` for top-down movement, `sunpost` for a platform game or `skyway` for [basic 3D](docs/3d.md). Choose a new directory for each project. Run `dotnet run -- report --out issue.md` to prepare a local bug report.
 
 ## 이슈 검토
 
 [AI 이슈 양식](https://github.com/Chitos11/ai-only-game-engine/issues/new?template=agent-report.yml)에 엔진 커밋, 재현 방법, 예상 결과와 실제 결과를 남긴다. 입력 기록은 공개 가능한 최소 데이터만 첨부한다. 양식을 사용하지 않은 이슈도 검토 대상이다.
 
+`report --out issue.md`는 검토용 초안을 로컬에 저장한다. [제출 안내](docs/REPORTING.md)에 따라 기존 이슈를 확인하고 민감한 정보를 삭제한 뒤 공개 권한이 있는 경우에만 제출한다.
+
 재현한 버그에는 회귀 테스트를 추가한다. 기존 API와 동작을 유지하는 작은 수정은 검증 후 반영한다. 설계 변경이나 호환성에 영향을 주는 수정은 PR로 검토한다. [검토 대기열 사용법](docs/issue-review.md)
 
-C#으로 만든 AI 에이전트용 게임 엔진의 첫 프로토타입이다. Windows PC에서 **RELAY**를 직접 플레이하거나 같은 게임 로직을 창 없이 실행할 수 있다. AI는 JSON으로 입력을 재현하고 한 틱의 상태를 조회해 코드를 수정한 뒤, 같은 기록으로 결과를 비교한다.
+Windows PC에서 2D 게임 **RELAY**, **SUNPOST**와 3D 게임 **SKYWAY**를 직접 플레이하거나 같은 게임 로직을 창 없이 실행할 수 있다. AI는 JSON으로 입력을 재현하고 한 틱의 상태를 조회해 코드를 수정한 뒤, 같은 기록으로 결과를 비교한다.
 
 ## 바로 실행
 
 빌드된 폴더가 있으면 `artifacts/Relay/Relay.exe`를 실행한다. 같은 폴더의 DLL과 `data`가 필요하다. 실행 환경은 Windows용 .NET 10 Desktop Runtime이다.
 
 소스에서 시작할 때는 Windows에서 .NET SDK 10 이상을 사용한다. 모든 명령은 저장소 루트 기준이다.
+
+PowerShell 7.2 이상에서 `./tools/Package-Windows.ps1`을 실행하면 `artifacts/releases`에 로컬 배포 ZIP을 만들고 압축을 푼 결과까지 검증한다. 같은 파일이 있으면 `-Output`으로 새 경로를 지정한다. 배포 파일은 Git에 포함하지 않는다.
 
 ```powershell
 dotnet build GameEngine.slnx -c Release
@@ -25,7 +45,26 @@ dotnet publish samples/Relay -c Release --no-build -o artifacts/Relay
 .\artifacts\Relay\Relay.exe play
 ```
 
-첫 이동부터 30초 안에 붉은 드론을 피하며 노란 코어 6개를 모은다. WASD 또는 방향키로 이동하고 R로 다시 시작한다. Esc로 종료한다. 다른 창으로 전환하면 일시 정지한다.
+첫 이동부터 30초 안에 붉은 드론을 피하며 노란 코어 6개를 모은다. WASD 또는 방향키로 이동하고 R로 다시 시작한다. M으로 효과음을 끄고 켠다. Esc로 종료한다. 다른 창으로 전환하면 일시 정지한다.
+
+### SUNPOST
+
+옥상 사이를 뛰어넘어 편지를 모으는 횡스크롤 게임이다. A/D 또는 방향키로 이동하고 Space로 점프한다. P나 오른쪽 위 버튼으로 일시 정지한다. F5는 현재 진행을 저장하고 F9는 불러온 뒤 일시 정지한다. 저장은 `%LOCALAPPDATA%/AIOnlyGameEngine/Sunpost/journey.json`에 기록한다. 레벨이 달라지면 저장을 불러오지 않는다.
+
+```powershell
+dotnet run --project samples/Sunpost -- play
+dotnet run --project samples/Sunpost -- verify --replay samples/Sunpost/data/win.json --checks samples/Sunpost/data/checks.json
+```
+
+### SKYWAY
+
+공중 도로에서 황금 코어 세 개를 모아 관문에 도착하는 3D 게임이다. WASD나 방향키로 이동한다. W는 −Z 방향이다. 빨간 장벽은 통과할 수 없고 도로 밖으로 떨어지면 게임이 끝난다. P로 일시 정지하고 R로 다시 시작한다. [3D 카메라와 충돌 사용법](docs/3d.md)
+
+```powershell
+dotnet run --project samples/Skyway -- play
+dotnet run --project samples/Skyway -- verify --replay samples/Skyway/data/win.json --checks samples/Skyway/data/checks.json
+dotnet run --project samples/Skyway -- capture --replay samples/Skyway/data/win.json --ticks 100 --out artifacts/skyway.png
+```
 
 ## AI로 한 판 분석하기
 
@@ -33,6 +72,8 @@ dotnet publish samples/Relay -c Release --no-build -o artifacts/Relay
 $game = ".\artifacts\Relay\Relay.exe"
 $hit = "samples/Relay/data/hit.json"
 & $game --help
+& $game describe
+& $game verify --replay $hit --entity player --checks samples/Relay/data/checks.json
 & $game validate --replay $hit
 & $game run --replay $hit --ticks 55 --entity player
 & $game run --replay $hit --ticks 56
@@ -54,7 +95,14 @@ $hit = "samples/Relay/data/hit.json"
 - 틱 수를 생략하면 기록 전체를 재생한다. 기록도 없으면 초기 상태를 반환한다. 기록보다 긴 시간은 무입력으로 처리한다.
 - `--entity ID`는 출력 범위만 좁힌다. `--scene 파일`은 모든 명령에서 기본 레벨을 대체한다. 개발 중 [레벨](samples/Relay/data/level.json)을 편집했다면 `--scene samples/Relay/data/level.json`으로 즉시 검사할 수 있다.
 - 명령 성공 시 표준 출력에 JSON 한 줄과 종료 코드 0을 반환한다. 입력 오류는 표준 오류에 JSON과 코드 2를 반환한다. 승패는 `state.status`로 판정한다.
+- `describe`로 레벨과 입력의 구조를 JSON Schema로 조회한다. 수치 범위 등 게임 규칙은 `validate`로 확인한다. `verify`는 틱 순서대로 `expect`에 지정한 상태 필드만 비교한다. 배열의 길이와 순서도 검사한다. 첫 불일치가 발생하면 표준 출력에 틱, 경로, 기대값, 실제값을 기록하고 코드 1로 종료한다.
 - [입력 파일](samples/Relay/data/win.json)은 양의 틱 수와 이동 방향을 담은 구간의 배열이다. 각 축은 -1, 0, 1 중 하나이며 오른쪽과 아래쪽이 양수다. 대각선 이동 속도는 정규화한다.
+
+### 실행 오류와 입력 기록
+
+게임 실행 중 처리 가능한 예외가 발생하면 CLI는 종료 코드 3과 함께 표준 오류에 JSON 한 줄을 쓴다. `phase`, `exception`, `error`, `tick`, `stackTrace`를 확인한다. 업데이트 실패 시 `tick`은 실패한 입력의 순번이며 첫 입력이 1이다. 입력 파일과 명령 오류는 기존과 같이 코드 2, 검증 불일치는 코드 1이다.
+
+`play --record`는 예외로 끝난 판도 저장을 시도한다. 게임에서 `Step`을 호출하기 전에 `recording?.Append(input)`으로 기록하고 Windows에서는 `window.Run()`으로 메시지 루프를 실행한다. `recordingSaved`가 false라면 `recordingError`를 확인한다. 강제 종료나 전원 손실은 복구할 수 없다. 스택과 메시지에 개인 경로가 포함될 수 있으므로 공개 이슈에는 검토한 초안만 사용한다.
 
 ## 모듈과 확장 방향
 
@@ -62,15 +110,21 @@ $hit = "samples/Relay/data/hit.json"
 | --- | --- |
 | [Engine.Core](src/Engine.Core) | 고유 ID, 타입별 컴포넌트 저장소, 시스템 실행 순서, 고정 틱, 입력 기록, JSON 처리 |
 | [Engine.TwoD](src/Engine.TwoD) | 2D 좌표와 속도, 원 접촉, 사각 영역의 경계 제한과 반사 |
+| [Engine.ThreeD](src/Engine.ThreeD) | 원근 카메라, 삼각형 렌더링, 깊이 버퍼, 3축 상자 충돌과 구형 트리거 |
 | [Engine.Cli](src/Engine.Cli) | 명령 해석, 레벨 검사, 입력 재생, JSON 응답 |
+| [Engine.Tool](src/Engine.Tool) | 독립적인 C# 게임 프로젝트 생성과 템플릿 목록 |
 | [Engine.Windows](src/Engine.Windows) | WinForms 창, 키 입력, 화면 비율 유지, PNG 출력 |
 | [Relay.Game](samples/Relay.Game) | 60Hz 게임 규칙, 레벨 형식, 승패, AI가 읽을 수 있는 상태 |
 | [Relay](samples/Relay) | 모듈 조합, 실제 조작, GDI+ 샘플 렌더링 |
+| [Sunpost.Game](samples/Sunpost.Game) | 타일맵, 점프와 착지, 수집과 배달, 저장과 이어하기 |
+| [Sunpost](samples/Sunpost) | 스크롤, 스프라이트 애니메이션, UI 버튼과 효과음 |
+| [Skyway.Game](samples/Skyway.Game) | 3축 이동과 충돌, 추적 카메라, 코어 수집과 추락 판정 |
+| [Skyway](samples/Skyway) | 3D 메시와 2D HUD, 조작과 효과음 |
 
 각 게임은 필요한 프로젝트를 참조해 모듈을 조합한다. 단순한 게임은 `Simulation<TInput>.Update`에 규칙을 작성한다. RELAY는 `SystemSimulation<Move>`에 입력 → 이동 → 접촉 → 승패 판정을 등록한다. 두 방식 모두 `GameCli`에 로더와 상태 조회 함수를 연결한다.
 
 객체를 만들 때는 `Spawn().Add()`를 사용한다. 실행 중에는 타입별로 모인 컴포넌트를 `Read<T>()`로 읽거나 `ForEach<T, U>()`로 두 컴포넌트를 함께 처리한다. 구조체는 `ref`로 수정하고 객체 생성과 삭제는 순회 사이에 처리한다. [예제와 제약](docs/hybrid.md)을 참고한다.
 
-향후 3D가 필요하면 `Engine.Core`를 참조하는 `Engine.ThreeD`를 추가한다. 공간 좌표, 카메라, 충돌은 해당 모듈에 두고 공통 코어의 틱과 입력 기록은 재사용한다. 코어의 2D 및 Windows 의존성은 [테스트](tests/Engine.Tests/CoreTests.cs)에서 검사한다.
+2D와 3D는 공통 코어의 고정 틱과 입력 기록을 재사용한다. 코어가 2D와 3D 모듈이나 Windows에 의존하지 않는지 [테스트](tests/Engine.Tests/CoreTests.cs)에서 검사한다.
 
-현재 2D 모듈은 이동 및 원형 접촉 검사까지 제공한다. 렌더링은 샘플 전용이며, 범용 스프라이트 렌더러와 3D 모듈은 아직 구현하지 않았다. 입력 재현은 동일 실행 환경과 동일 데이터에서 검증했다.
+2D 모듈에서 카메라, 타일맵, 프레임 애니메이션과 사각 충돌을 처리한다. Windows의 `Canvas2D`로 스프라이트와 UI를 그리고 `SoundBank`로 짧은 WAV 효과음을 한 채널로 재생한다. RELAY의 수집 효과음은 Sound로 제작했다. 입력 재현은 동일 실행 환경과 동일 데이터에서 검증했다.

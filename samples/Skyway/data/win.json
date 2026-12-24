@@ -1,0 +1,9 @@
+[
+  { "ticks": 50, "input": { "x": 0, "z": -1 } },
+  { "ticks": 25, "input": { "x": -1, "z": 0 } },
+  { "ticks": 100, "input": { "x": 0, "z": -1 } },
+  { "ticks": 50, "input": { "x": 1, "z": 0 } },
+  { "ticks": 90, "input": { "x": 0, "z": -1 } },
+  { "ticks": 25, "input": { "x": -1, "z": 0 } },
+  { "ticks": 60, "input": { "x": 0, "z": -1 } }
+]

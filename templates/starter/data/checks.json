@@ -1,0 +1,1 @@
+[{"tick":60,"expect":{"x":60,"won":false}},{"tick":120,"expect":{"won":true}}]

@@ -1,13 +1,25 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Engine.Core;
 
 namespace Engine.Cli;
+
+internal sealed class GameFailure(Exception error, long tick, string phase,
+    bool? recordingSaved = null, string? recordingError = null) : Exception(error.Message, error)
+{
+    public Exception Error => InnerException!;
+    public long Tick { get; } = tick;
+    public string Phase { get; } = phase;
+    public bool? RecordingSaved { get; } = recordingSaved;
+    public string? RecordingError { get; } = recordingError;
+}
 
 /// <summary>Games supply the scene format, the public state and optional presentation hooks.</summary>
 public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> where TInput : struct
 {
     public required string DefaultScene { get; init; }
+    public Type? SceneType { get; init; }
     public required Func<string, TGame> Load { get; init; }
     public required Func<TGame, string?, object> Inspect { get; init; }
     public Action<TGame, Recording<TInput>?>? Play { get; init; }
@@ -19,28 +31,69 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         error ??= Console.Error;
         try
         {
-            output.WriteLine(GameJson.Write(Execute(args)));
-            return 0;
+            var result = Execute(args);
+            output.WriteLine(GameJson.Write(result));
+            return result is Mismatch ? 1 : 0;
         }
-        catch (Exception ex) when (ex is ArgumentException or IOException or InvalidDataException
-            or JsonException or UnauthorizedAccessException or KeyNotFoundException)
+        catch (GameFailure failure)
         {
-            error.WriteLine(GameJson.Write(new { ok = false, error = ex.Message }));
+            var ex = failure.Error;
+            error.WriteLine(GameJson.Write(new
+            {
+                ok = false, error = ex.Message, exception = ex.GetType().Name, failure.Tick, failure.Phase,
+                ex.StackTrace, failure.RecordingSaved, failure.RecordingError, issueGuide = IssueReport.Support
+            }));
+            return 3;
+        }
+        catch (Exception ex) when (IsInputError(ex))
+        {
+            error.WriteLine(GameJson.Write(new { ok = false, error = ex.Message, issueGuide = IssueReport.Support }));
             return 2;
         }
+    }
+
+    private static bool IsInputError(Exception ex) => ex is ArgumentException or IOException or InvalidDataException
+        or JsonException or UnauthorizedAccessException or KeyNotFoundException;
+
+    private static bool IsGameError(Exception ex) => ex is not (OutOfMemoryException or GameFailure) &&
+        (!IsInputError(ex) || Simulation<TInput>.FailedTick(ex) != null);
+
+    private object PlayRecorded(TGame game, string target)
+    {
+        var recording = new Recording<TInput>();
+        Exception? failure = null;
+        try
+        {
+            using var stream = new FileStream(target, FileMode.CreateNew, FileAccess.Write);
+            try { Play!(game, recording); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { failure = ex; }
+            using var writer = new StreamWriter(stream);
+            writer.WriteLine(GameJson.Write(recording.Segments));
+        }
+        catch (Exception writeError) when (failure != null && writeError is not OutOfMemoryException)
+        {
+            throw new GameFailure(failure, Simulation<TInput>.FailedTick(failure) ?? recording.Ticks,
+                "play", false, writeError.Message);
+        }
+        if (failure != null)
+            throw new GameFailure(failure, Simulation<TInput>.FailedTick(failure) ?? recording.Ticks, "play", true);
+        return new { ok = true, recording = Path.GetFullPath(target), ticks = recording.Ticks };
     }
 
     private object Execute(string[] args)
     {
         var commands = new Dictionary<string, string[]>
         {
+            ["describe"] = [],
+            ["report"] = ["--out", "--scene", "--replay", "--checks", "--entity", "--ticks"],
+            ["verify"] = ["--scene", "--replay", "--checks", "--entity"],
             ["validate"] = ["--scene", "--replay"],
             ["run"] = ["--scene", "--replay", "--ticks", "--entity"]
         };
         if (Play != null) commands["play"] = ["--scene", "--record"];
         if (Capture != null) commands["capture"] = ["--scene", "--replay", "--ticks", "--out"];
         if (args.Length == 0 || args[0] is "help" or "--help")
-            return new { ok = true, commands, defaultScene = DefaultScene,
+            return new { ok = true, commands, support = IssueReport.Support, defaultScene = DefaultScene,
                 captureRequires = Capture == null ? null : "--out FILE.png" };
 
         string command = args[0];
@@ -57,7 +110,25 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             if (!options.TryAdd(key, args[i + 1])) throw new ArgumentException($"Duplicate option '{key}'.");
         }
 
-        var game = Load(options.GetValueOrDefault("--scene", DefaultScene));
+        if (command == "report") return IssueReport.Write(options, Execute);
+        if (command == "describe")
+            return new { ok = true, commands, support = IssueReport.Support, input = GameJson.Schema(typeof(TInput)),
+                scene = SceneType == null ? null : GameJson.Schema(SceneType),
+                replay = GameJson.Schema(typeof(Segment<TInput>[])), checks = GameJson.Schema(typeof(Checkpoint[])) };
+
+        TGame game;
+        try { game = Load(options.GetValueOrDefault("--scene", DefaultScene)); }
+        catch (Exception ex) when (IsGameError(ex)) { throw new GameFailure(ex, 0, "load"); }
+
+        try { return RunGame(game, command, options); }
+        catch (Exception ex) when (IsGameError(ex))
+        {
+            throw new GameFailure(ex, Simulation<TInput>.FailedTick(ex) ?? game.Tick, command);
+        }
+    }
+
+    private object RunGame(TGame game, string command, Dictionary<string, string> options)
+    {
         Segment<TInput>[] replay = options.TryGetValue("--replay", out string? file)
             ? GameJson.Read<Segment<TInput>[]>(file) : [];
         if (replay.Any(segment => segment.Ticks <= 0))
@@ -73,31 +144,50 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         {
             if (!options.TryGetValue("--record", out var target))
             {
-                Play!(game, null);
+                try { Play!(game, null); }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    throw new GameFailure(ex, Simulation<TInput>.FailedTick(ex) ?? game.Tick, "play");
+                }
                 return new { ok = true };
             }
             if (!string.Equals(Path.GetExtension(target), ".json", StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("--record requires a new .json file.");
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(target))!);
-            using var stream = new FileStream(target, FileMode.CreateNew, FileAccess.Write);
-            var recording = new Recording<TInput>();
-            Play!(game, recording);
-            using var writer = new StreamWriter(stream);
-            writer.WriteLine(GameJson.Write(recording.Segments));
-            return new { ok = true, recording = Path.GetFullPath(target), ticks = recording.Ticks };
+            return PlayRecorded(game, target);
         }
         string? path = options.GetValueOrDefault("--out");
         if (command == "capture" && !string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("capture requires --out FILE.png.");
 
-        foreach (var segment in replay)
+        int index = 0;
+        long end = replay.Length == 0 ? 0 : replay[0].Ticks;
+        void Advance(long target)
         {
-            for (int i = 0; i < segment.Ticks && game.Tick < ticks && !game.Finished; i++)
-                game.Step(segment.Input);
-            if (game.Tick == ticks || game.Finished) break;
+            while (game.Tick < target && !game.Finished)
+            {
+                if (index < replay.Length && game.Tick == end)
+                {
+                    index++;
+                    if (index < replay.Length) end += replay[index].Ticks;
+                }
+                game.Step(index < replay.Length ? replay[index].Input : default);
+            }
         }
-        // The neutral value is also used after the end of a short recording.
-        while (game.Tick < ticks && !game.Finished) game.Step(default);
+        if (command == "verify")
+        {
+            var checks = Checks.Read(options.GetValueOrDefault("--checks")
+                ?? throw new ArgumentException("verify requires --checks FILE.json."));
+            foreach (var check in checks)
+            {
+                Advance(check.Tick);
+                if (game.Tick != check.Tick) return new Mismatch(game.Tick, "tick", check.Tick, game.Tick);
+                var observed = JsonNode.Parse(GameJson.Write(Inspect(game, options.GetValueOrDefault("--entity"))));
+                if (Checks.Compare(game.Tick, check.Expect, observed) is { } mismatch) return mismatch;
+            }
+            return new { ok = true, game.Tick, checks = checks.Length, game.Finished };
+        }
+        Advance(ticks);
         if (command == "capture")
         {
             Capture!(game, path!);

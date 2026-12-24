@@ -2,7 +2,7 @@ name: Engine checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'engine/**']
   pull_request:
     branches: [main]
 
@@ -36,9 +36,26 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           dotnet publish samples/Relay -c Release --no-build -o artifacts/Relay
           $game = '.\artifacts\Relay\Relay.exe'
+          & $game describe
+          & $game verify --entity player --replay samples/Relay/data/hit.json --checks samples/Relay/data/checks.json
           $win = & $game run --replay samples/Relay/data/win.json --entity player | ConvertFrom-Json
           $hit = & $game run --replay samples/Relay/data/hit.json --entity west | ConvertFrom-Json
           if ($win.state.status -ne 'won' -or $win.tick -ne 535) { throw 'Unexpected winning replay' }
           if ($hit.state.hitBy -ne 'west' -or $hit.tick -ne 56) { throw 'Unexpected collision replay' }
           & $game capture --replay samples/Relay/data/hit.json --ticks 55 --out artifacts/before-hit.png
           if ((Get-Item artifacts/before-hit.png).Length -eq 0) { throw 'Empty frame' }
+          dotnet publish samples/Sunpost -c Release --no-build -o artifacts/Sunpost
+          $post = '.\artifacts\Sunpost\Sunpost.exe'
+          & $post verify --replay samples/Sunpost/data/win.json --checks samples/Sunpost/data/checks.json
+          $fall = & $post run --replay samples/Sunpost/data/fall.json | ConvertFrom-Json
+          if ($fall.state.status -ne 'fell' -or $fall.tick -ne 103) { throw 'Unexpected rooftop replay' }
+          & $post capture --replay samples/Sunpost/data/win.json --ticks 210 --out artifacts/rooftop.png
+          dotnet publish samples/Skyway -c Release --no-build -o artifacts/Skyway
+          $sky = '.\artifacts\Skyway\Skyway.exe'
+          & $sky verify --replay samples/Skyway/data/win.json --checks samples/Skyway/data/checks.json
+          $fall = & $sky run --replay samples/Skyway/data/fall.json --entity pilot | ConvertFrom-Json
+          if ($fall.state.status -ne 'fell' -or $fall.tick -ne 87) { throw 'Unexpected skyway replay' }
+          & $sky capture --replay samples/Skyway/data/win.json --ticks 100 --out artifacts/skyway.png
+      - name: Verify the distribution layout and standalone projects without uploading binaries
+        shell: pwsh
+        run: ./tools/Package-Windows.ps1 -CheckOnly

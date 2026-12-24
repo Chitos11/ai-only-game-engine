@@ -2,14 +2,21 @@
   <Folder Name="/src/">
     <Project Path="src/Engine.Core/Engine.Core.csproj" />
     <Project Path="src/Engine.TwoD/Engine.TwoD.csproj" />
+    <Project Path="src/Engine.ThreeD/Engine.ThreeD.csproj" />
     <Project Path="src/Engine.Cli/Engine.Cli.csproj" />
     <Project Path="src/Engine.Windows/Engine.Windows.csproj" />
+    <Project Path="src/Engine.Tool/Engine.Tool.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/Relay.Game/Relay.Game.csproj" />
     <Project Path="samples/Relay/Relay.csproj" />
+    <Project Path="samples/Sunpost.Game/Sunpost.Game.csproj" />
+    <Project Path="samples/Sunpost/Sunpost.csproj" />
+    <Project Path="samples/Skyway.Game/Skyway.Game.csproj" />
+    <Project Path="samples/Skyway/Skyway.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Engine.Tests/Engine.Tests.csproj" />
+    <Project Path="tests/Engine.Windows.Tests/Engine.Windows.Tests.csproj" />
   </Folder>
 </Solution>

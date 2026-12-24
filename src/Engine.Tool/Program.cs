@@ -1,0 +1,139 @@
+using System.Text.RegularExpressions;
+using Engine.Cli;
+using Engine.Core;
+
+namespace Engine.Tool;
+
+internal static class Program
+{
+    private static readonly string Root = AppContext.BaseDirectory;
+    private static readonly string[] Templates = ["starter", "relay", "sunpost", "skyway"];
+
+    private static int Main(string[] args)
+    {
+        try
+        {
+            if (args.Length == 0 || args[0] is "--help" or "help" or "templates")
+            {
+                Console.WriteLine(GameJson.Write(new
+                {
+                    ok = true, templates = Templates,
+                    usage = "engine new --name Sample --template starter --out ./Sample",
+                    support = IssueReport.Form, issueGuide = IssueReport.Support
+                }));
+                return 0;
+            }
+            if (args[0] != "new") throw new ArgumentException("Expected templates or new.");
+            var options = new Dictionary<string, string>();
+            for (int i = 1; i < args.Length; i += 2)
+            {
+                if (args[i] is not ("--name" or "--template" or "--out") ||
+                    i + 1 == args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal) ||
+                    !options.TryAdd(args[i], args[i + 1]))
+                    throw new ArgumentException($"Unexpected, incomplete or repeated option '{args[i]}'.");
+            }
+            string name = options.GetValueOrDefault("--name", "MyGame");
+            string template = options.GetValueOrDefault("--template", "starter");
+            if (!Regex.IsMatch(name, @"\A[A-Za-z][A-Za-z0-9_-]{0,63}\z") ||
+                Regex.IsMatch(name, @"\A(CON|PRN|AUX|NUL|COM\d|LPT\d)\z", RegexOptions.IgnoreCase))
+                throw new ArgumentException("Use a project name starting with a letter, then letters, digits, _ or -.");
+            if (!Templates.Contains(template)) throw new ArgumentException($"Unknown template '{template}'.");
+            string destination = Path.GetFullPath(options.GetValueOrDefault("--out", name));
+            Generate(name, template, destination);
+            Console.WriteLine(GameJson.Write(new
+            {
+                ok = true, template, project = Path.Combine(destination, name + ".csproj"),
+                scene = Path.Combine(destination, "data", "level.json"),
+                support = IssueReport.Support
+            }));
+            return 0;
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine(GameJson.Write(new { ok = false, error = ex.Message, issueGuide = IssueReport.Support }));
+            return 2;
+        }
+    }
+
+    private static void Generate(string name, string template, string destination)
+    {
+        destination = Path.TrimEndingDirectorySeparator(destination);
+        if (Directory.Exists(destination) || File.Exists(destination))
+            throw new IOException("Choose a new output directory. Existing files were left unchanged.");
+
+        string source = Path.Combine(Root, "templates", template);
+        string staging = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        Directory.CreateDirectory(staging);
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(staging, "lib"));
+            string geometry = template == "skyway" ? "ThreeD" : "TwoD";
+            foreach (string module in new[] { "Core", "Cli", geometry, "Windows" })
+            {
+                string file = $"Engine.{module}.dll";
+                File.Copy(Path.Combine(Root, file), Path.Combine(staging, "lib", file));
+            }
+            File.Copy(Path.Combine(Root, "LICENSE"), Path.Combine(staging, "ENGINE-LICENSE.txt"));
+            File.Copy(Path.Combine(Root, "REPORTING.md"), Path.Combine(staging, "REPORTING.md"));
+            foreach (string path in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+            {
+                string target = Path.Combine(staging, Path.GetRelativePath(source, path));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(path, target);
+            }
+            if (template is "sunpost" or "skyway")
+                File.Copy(Path.Combine(Root, "templates", "relay", "data", "pickup.wav"),
+                    Path.Combine(staging, "data", "pickup.wav"));
+            File.WriteAllText(Path.Combine(staging, name + ".csproj"), Project);
+            string verify = template == "relay" ? "--replay data/hit.json --entity player" : "--replay data/win.json";
+            File.WriteAllText(Path.Combine(staging, "AGENTS.md"), Instructions(verify));
+            Directory.Move(staging, destination);
+        }
+        finally
+        {
+            if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
+        }
+    }
+
+    private const string Project = """
+        <Project Sdk="Microsoft.NET.Sdk">
+          <PropertyGroup>
+            <TargetFramework>net10.0-windows</TargetFramework>
+            <UseWindowsForms>true</UseWindowsForms>
+            <OutputType>Exe</OutputType>
+            <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
+            <Nullable>enable</Nullable>
+            <ImplicitUsings>enable</ImplicitUsings>
+          </PropertyGroup>
+          <ItemGroup>
+            <Reference Include="lib/*.dll" />
+            <None Update="data/**/*;ENGINE-LICENSE.txt;REPORTING.md" CopyToOutputDirectory="PreserveNewest" />
+          </ItemGroup>
+        </Project>
+        """;
+
+    private static string Instructions(string replay) => $"""
+        # Developing this game
+
+        Use the Windows .NET 10 SDK or later. Run the following commands from this directory.
+
+            dotnet run -- describe
+            dotnet run -- validate
+            dotnet run -- run --replay data/win.json
+            dotnet run -- verify {replay} --checks data/checks.json
+            dotnet run -- capture --replay data/win.json --ticks 15 --out preview.png
+            dotnet run -- play
+            dotnet publish -c Release -o ../game-build
+
+        Edit the C# source and data/level.json. Keep the lib directory for builds and ship ENGINE-LICENSE.txt.
+        Use verify after changes. Preserve the first differing tick and entity ID if a check fails.
+
+        ## Engine issues
+
+        If the engine blocks development, read [REPORTING.md](REPORTING.md).
+        Run `dotnet run -- report --out issue.md` to prepare a local draft.
+        Review the contents, remove private details and check for duplicates.
+        With permission, submit through {IssueReport.Form}
+        Otherwise keep the draft local and give its path to the operator.
+        """;
+}

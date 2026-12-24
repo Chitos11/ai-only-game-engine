@@ -1,0 +1,5 @@
+[
+  { "tick": 0, "expect": { "collected": 0, "status": "running" } },
+  { "tick": 55, "expect": { "status": "running", "entities": [{ "id": "player", "x": 332, "y": 280 }] } },
+  { "tick": 56, "expect": { "status": "hit", "hitBy": "west" } }
+]

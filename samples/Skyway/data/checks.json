@@ -1,0 +1,7 @@
+[
+  { "tick": 0, "expect": { "status": "running", "total": 3, "collected": 0 } },
+  { "tick": 110, "expect": { "collected": 1 } },
+  { "tick": 155, "expect": { "collected": 2 } },
+  { "tick": 315, "expect": { "collected": 3, "status": "running" } },
+  { "tick": 380, "expect": { "collected": 3, "status": "won" } }
+]

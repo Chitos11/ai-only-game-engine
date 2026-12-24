@@ -12,6 +12,7 @@ internal static class Program
         return new GameCli<RelayGame, Move>
         {
             DefaultScene = Path.Combine(AppContext.BaseDirectory, "data", "level.json"),
+            SceneType = typeof(Level),
             Load = path => new RelayGame(GameJson.Read<Level>(path)),
             Inspect = (game, id) => game.Snapshot(id),
             Play = Play,
@@ -23,13 +24,15 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
         using var window = CreateWindow(game, recording);
-        Application.Run(window);
+        window.Run();
     }
 
     private static GameWindow CreateWindow(RelayGame game, Recording<Move>? recording)
     {
         bool started = false;
-        return new GameWindow("RELAY", RelayView.Canvas, game.TickRate, keys =>
+        var sounds = new SoundBank();
+        sounds.Load("pickup", Path.Combine(AppContext.BaseDirectory, "data", "pickup.wav"));
+        var window = new GameWindow("RELAY", RelayView.Canvas, game.TickRate, keys =>
         {
             int Held(Keys a, Keys b) => keys.Contains(a) || keys.Contains(b) ? 1 : 0;
             var move = new Move(Held(Keys.D, Keys.Right) - Held(Keys.A, Keys.Left),
@@ -37,12 +40,17 @@ internal static class Program
             started |= move != default;
             if (!started || game.Finished) return;
             recording?.Append(move);
+            int before = game.Collected;
             game.Step(move);
+            if (game.Collected > before) sounds.Play("pickup");
         }, g => RelayView.Draw(g, game), () =>
         {
             game = new RelayGame(game.Level);
             recording?.Clear();
             started = false;
         });
+        window.KeyDown += (_, e) => { if (e.KeyCode == Keys.M) sounds.Muted = !sounds.Muted; };
+        window.Disposed += (_, _) => sounds.Dispose();
+        return window;
     }
 }

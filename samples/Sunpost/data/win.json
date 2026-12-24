@@ -1,0 +1,9 @@
+[
+  { "ticks": 70, "input": { "x": 1, "jump": false } },
+  { "ticks": 1, "input": { "x": 1, "jump": true } },
+  { "ticks": 119, "input": { "x": 1, "jump": false } },
+  { "ticks": 1, "input": { "x": 1, "jump": true } },
+  { "ticks": 103, "input": { "x": 1, "jump": false } },
+  { "ticks": 1, "input": { "x": 1, "jump": true } },
+  { "ticks": 140, "input": { "x": 1, "jump": false } }
+]
