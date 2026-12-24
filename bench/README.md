@@ -4,7 +4,7 @@ Linux x64에서 Python 3.10 이상(표준 라이브러리), Git, curl, .NET 10 S
 
 ## 격리 측정 준비
 
-`measure.py`는 Linux x64에서 작동한다. 아래의 `run.py`는 검토한 답안을 보정하는 별도 도구다. **현재 단계에서는 가짜 도구로만 확인한다.** 실제 측정은 모델과 한도를 정한 뒤 별도로 시작한다.
+`measure.py`는 Linux x64에서 작동한다. 아래의 `run.py`는 검토한 답안을 보정하는 별도 도구다. 기록 기능과 채점은 가짜 도구로 확인할 수 있다. 실제 시험은 측정 전용 로그인이 준비되고 실행이 승인된 뒤에만 시작한다.
 
 ### 새 환경에서 확인하기
 
@@ -15,7 +15,8 @@ Linux x64에서 Python 3.10 이상(표준 라이브러리), Git, curl, .NET 10 S
 
 ```sh
 python3 bench/measure.py bench/trial.json --dry-run
-python3 -u bench/check_measure.py Contracts Sandbox.test_isolation Sandbox.test_network Sandbox.test_adapter Sandbox.test_offline
+python3 -u bench/check_evidence.py
+python3 -u bench/check_measure.py Contracts Sandbox.test_isolation Sandbox.test_network Sandbox.test_adapter Sandbox.test_offline Sandbox.test_timeout_evidence
 scratch=$(mktemp -d)
 python3 -c 'import json; p=json.load(open("bench/trial.json")); p.update(model="example",reasoning="medium"); print(json.dumps(p))' > "$scratch/mock.json"
 python3 bench/measure.py "$scratch/mock.json" --fake start --out "$scratch/demo"
@@ -50,16 +51,23 @@ python3 -u bench/check_codex.py "$CODEX_BIN"
 2. **구독 로그인.** 사전 점검을 통과한 네이티브 ELF 파일을 `CODEX_BIN`으로 쓴다. npm의 JS 진입점은 쓸 수 없다. 보조 파일도 같은 배포본에서 가져온다. `LOGIN_DIR`은 저장소와 결과 밖의 측정 전용 디렉터리(0700)다. 이미 전용 파일 로그인이 있다면 재사용한다. 없다면 사용자가 별도로 `CODEX_HOME="$LOGIN_DIR" "$CODEX_BIN" -c 'cli_auth_credentials_store="file"' login`을 실행해 ChatGPT 구독으로 로그인한다. `auth.json`은 소유자만 읽고 쓰는 일반 파일(0600)이어야 한다. API 키와 공유 로그인 사본을 사용하지 않는다.
 3. **위험 확인.** 구독 한도와 크레딧·추가 사용 설정을 확인한다. 같은 계정의 다른 작업까지 한도에 걸릴 수 있다. 전용 로그인을 동시에 쓰는 세션을 모두 종료하고, 실제 CLI의 내부 파일 차단 정책과 서비스 연결 조건을 확인한 뒤에만 시작한다. 시험 중에는 동시에 하나만 실행한다.
 
-실제 측정이 승인된 뒤에만 다음 명령을 쓴다. `PLAN`은 채운 JSON, `OUT`은 저장소·로그인 밖의 새 비공개 결과 폴더다. 중단 후에는 원래 명령 끝에 `--resume`을 붙인다.
+실제 측정이 승인된 뒤에만 다음 명령을 쓴다. `PLAN`은 채운 JSON, `OUT`은 저장소·로그인 밖의 새 비공개 결과 폴더다. 시험 계획은 첫 시도 뒤에 한 번 멈춘다. 먼저 로그인 없이 사전 점검을 마친다.
 
 ```sh
+python3 bench/measure.py --preflight --codex "$CODEX_BIN"
 python3 bench/measure.py "$PLAN" --dry-run
-python3 bench/measure.py "$PLAN" --codex "$CODEX_BIN" --login-home "$LOGIN_DIR" --out "$OUT"
+python3 bench/measure.py "$PLAN" --codex "$CODEX_BIN" --login-home "$LOGIN_DIR" --out "$OUT" --stop-after-first
+```
+
+`--stop-after-first`는 시도 번호 1을 기록하고 `first_attempt`로 멈춘다. 사용 한도나 사용량 누락으로 인한 중지가 우선한다. 서비스 연결, 토큰 집계와 전용 로그인 유지가 확인된 뒤에만 같은 커밋과 계획에서 아래 명령으로 이어 간다. 시도 번호와 예산을 초기화하지 않는다.
+
+```sh
+python3 bench/measure.py "$PLAN" --codex "$CODEX_BIN" --login-home "$LOGIN_DIR" --out "$OUT" --resume
 ```
 
 **로그인 위험과 갱신.** 전용 폴더를 잠그고 `auth.json`만 임시 메모리 파일 시스템의 `CODEX_HOME`으로 전달한다. 개인 설정·MCP 구성·기록·기억은 전달하지 않는다. Codex의 파일 로그인은 약 8일이 지나거나 401을 받으면 자체 갱신할 수 있다. 변경이 있으면 원본의 동시 변경 여부를 검사한 뒤 전용 파일을 교체한다. 기존 시드로 덮어쓰지 않는다. 동시 갱신, 강제 종료, 토큰 폐기 시 이전 로그인이 무효가 될 수 있다. 이런 경우 사용자가 전용 로그인을 복구한다.
 
-바깥 격리만으로는 같은 권한의 하위 명령이 로그인 파일을 읽을 수 있다. 공식 CLI의 내부 프로필에서 `/session`과 `/run` 읽기 차단을 가짜 파일로 확인한다. 하위 명령은 루프백 중계기 포트에 접근할 수 있으므로 중계기 인증과 환경 변수 제외가 모두 필요하다. 실계정 로그인과 갱신, 실제 서비스 연결은 이 검사에 포함하지 않는다. 신뢰할 수 없는 도구에 로그인 파일을 제공하지 않는다. 자유 형식 출력, 표준 오류, 프로젝트, 계정 파일, 명령 로그를 보관하지 않는다.
+바깥 격리만으로는 같은 권한의 하위 명령이 로그인 파일을 읽을 수 있다. 공식 CLI의 내부 프로필에서 `/session`과 `/run` 읽기 차단을 가짜 파일로 확인한다. 하위 명령은 루프백 중계기 포트에 접근할 수 있으므로 중계기 인증과 환경 변수 제외가 모두 필요하다. 실계정 로그인과 갱신, 실제 서비스 연결은 이 검사에 포함하지 않는다. 신뢰할 수 없는 도구에 로그인 파일을 제공하지 않는다. 원본 이벤트 스트림과 표준 오류, 프로젝트 전체, 계정 파일은 결과에 남기지 않는다. 시도별 진단 자료는 아래 규칙으로 선별한다.
 
 ### 도구와 기록 형식
 
@@ -67,6 +75,16 @@ python3 bench/measure.py "$PLAN" --codex "$CODEX_BIN" --login-home "$LOGIN_DIR" 
 
 - `codex_adapter.py`는 `codex exec --json --ephemeral --skip-git-repo-check --ignore-user-config --ignore-rules --web-search disabled`에 `--model`과 `--effort`를 주고 표준 입력으로 지시한다. 실측에는 ChatGPT 파일 로그인만 쓰고 웹 검색, 앱, 플러그인, 기억, 훅과 하위 에이전트를 끈다. 새 도구는 이 연결 부분에서 분리한다.
 - JSONL의 `turn.completed.usage`에서 입력·출력·캐시를 읽고 `command_execution` 항목은 같은 ID를 한 번만 센다. 한 셸 안의 하위 명령은 별도로 세지 않는다. 기존 `--metrics`와 같은 JSON으로 전달한다. 출력에 요청 모델과 일치하는 명시적 이름이 있을 때만 `model`에 넣는다. 공식 이벤트에서 모델명이 보장되지 않으며 누락값은 `null`이다. `model_requested`는 사용자 선택이다. `turn.failed`와 오류의 구독 한도 문구 판별은 가짜 출력으로만 확인했다. 알 수 없는 오류·형식 오류는 `service_error`다.
+
+### 시도별 비공개 자료
+
+`measure.py`는 채점과 별개로 저장소 밖의 비공개 결과 폴더에 `attempt-0001.json`과 같은 파일을 만든다. 번호는 `attempts.json`의 `number`와 일치한다. 재개해도 앞선 파일을 덮어쓰지 않는다. 결과 폴더는 소유자만 접근하고 파일은 소유자만 읽고 쓸 수 있다. 이 자료는 커밋하거나 공개 로그에 복사하지 않는다.
+
+- `diff`는 시작 상태와 제출물의 텍스트 차이다. 빌드·캐시 폴더, 버전 관리 정보, 바이너리와 링크는 제외한다.
+- `commands`는 명령별로 `command`, `exit_code`, `output_tail`, `truncated`를 담는다. 실행 중 시간 초과가 나면 그때까지 받은 완전한 JSONL 이벤트와 작업 폴더를 사용한다. 끝나지 않은 명령의 종료 코드는 `null`이다. `last_answer`에는 마지막으로 받은 답변을 남긴다.
+- UTF-8 JSON 기준 명령 한 건은 4,096바이트, 한 시도는 2,097,152바이트 이하다. 긴 명령은 앞부분, 출력은 끝부분을 남긴다. 전체 한도를 넘으면 세 항목이 공간을 나누고 남는 공간을 긴 항목에 배분한다. 잘린 곳이 있으면 `truncated`가 참이다.
+- 저장 전에 자르지 않은 후보를 갱신 전후 로그인 파일의 모든 비어 있지 않은 문자열 값과 시도별 중계기 비밀값에 대조한다. 하나라도 발견되거나 로그인 값을 안전하게 확인할 수 없으면 해당 시도의 자료 전체를 버린다. 어느 값이 어디서 발견됐는지는 적지 않는다.
+- 시도 기록의 `evidence`는 저장 성공 시 `saved`, 잘린 경우 `truncated`, 비밀값 검사로 보관을 거부한 경우 `withheld`, 기록할 수 없는 경우 `unavailable`이다. 결과를 쓰지 못해도 판정과 집계는 유지한다.
 
 ### 계획과 재개
 

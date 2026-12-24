@@ -13,6 +13,7 @@ import sys
 import tempfile
 
 from codex_adapter import invoke, private_file, simulator
+from evidence import Evidence
 from fixtures import GODOT, ROOT, TASKS, LIBRARY, GAMES, prepare, prompt
 from gateway import SERVICES
 from grade import InvalidAnswer, grade
@@ -75,7 +76,7 @@ def schedule(plan, preview=False):
     return jobs
 
 
-def evaluate(assets, job, plan, *, fake=None, tool=None, login=None):
+def evaluate(assets, job, plan, *, fake=None, tool=None, login=None, evidence=None):
     task, engine = job["task"], job["engine"]
     row = dict(reason="grader_error", success=False, failed=[], tokens=None, commands=None, model=None,
                exit_code=None, setup_seconds=None, command_seconds=None, grading_seconds=None)
@@ -101,7 +102,7 @@ def evaluate(assets, job, plan, *, fake=None, tool=None, login=None):
                 metrics = Path(private) / "metrics.json"
             stage = "command"
             with measure(row, stage):
-                response = invoke(assets, work, engine, text, plan, tool, login, metrics)
+                response = invoke(assets, work, engine, text, plan, tool, login, metrics, evidence=evidence)
             counters(row, metrics, None, [])
             row.update(reason=response["reason"], exit_code=response["exit_code"])
             if row["reason"] != "completed":
@@ -128,6 +129,9 @@ def evaluate(assets, job, plan, *, fake=None, tool=None, login=None):
             row.update(reason="incorrect" if stage == "grading" else "grader_error", failed=[stage + "-limit"])
         except Exception as error:
             row.update(reason="grader_error", failed=[stage, type(error).__name__])
+        finally:
+            if evidence is not None:
+                row["evidence"] = evidence.save(root / "seed", root / "work")
     return row
 
 
@@ -140,7 +144,8 @@ def commit(path, data):
     os.replace(f.name, path)
 
 
-def batch(plan, folder, worker, resume=False, *, mode="mock", revision=None):
+def batch(plan, folder, worker, resume=False, *, mode="mock", revision=None,
+          capture=False, stop_after_first=False):
     jobs = schedule(plan)
     digest = sha256(json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -198,7 +203,7 @@ def batch(plan, folder, worker, resume=False, *, mode="mock", revision=None):
                 state["stop"] = None
                 commit(path, state)
                 try:
-                    result = worker(job)
+                    result = worker(job, evidence=Evidence(folder, row["number"])) if capture else worker(job)
                 except Exception as error:
                     result = dict(reason="grader_error", failed=[type(error).__name__],
                                   success=False, tokens=None)
@@ -208,6 +213,8 @@ def batch(plan, folder, worker, resume=False, *, mode="mock", revision=None):
                     return stop("quota")
                 if total(row) is None and not (reason == "timeout" and limit == "unlimited"):
                     return stop("tokens_unknown")
+                if stop_after_first and len(attempts) == 1:
+                    return stop("first_attempt")
                 commit(path, state)
                 if reason not in ("service_error", "grader_error"):
                     break
@@ -221,6 +228,8 @@ def main():
     parser.add_argument("--preflight", action="store_true", help="offline Codex checks only, no login")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--stop-after-first", action="store_true",
+                        help="pause once after attempt 1 for an account and usage check")
     parser.add_argument("--login-home", type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true")
@@ -235,7 +244,7 @@ def main():
             if program.read(4) != b"\x7fELF" or not os.access(args.codex, os.X_OK):
                 parser.error("expected a standalone Linux executable")
     if args.preflight:
-        if not args.codex or args.login_home or args.resume or args.out or args.plan:
+        if not args.codex or args.login_home or args.resume or args.out or args.plan or args.stop_after_first:
             parser.error("use --preflight with only --codex FILE")
         with Assets() as assets:
             preflight(assets, args.codex)
@@ -274,17 +283,19 @@ def main():
             preflight(assets, args.codex)
             private_file(login / "auth.json")
 
-        def worker(job):
+        def worker(job, *, evidence):
             nonlocal assets
             if assets is None:
                 assets = stack.enter_context(Assets())
-            return evaluate(assets, job, plan, fake=args.fake, tool=args.codex, login=args.login_home)
+            return evaluate(assets, job, plan, fake=args.fake, tool=args.codex, login=args.login_home,
+                            evidence=evidence)
 
-        state = batch(plan, folder, worker, args.resume, revision=revision,
+        state = batch(plan, folder, worker, args.resume, revision=revision, capture=True,
+                      stop_after_first=args.stop_after_first,
                       mode="fake:" + args.fake if args.fake else "codex")
     print(json.dumps(dict(stop=state["stop"], attempts=len(state["attempts"]),
                           scored=sum(r["reason"] in VALID for r in state["attempts"]))))
-    return 0 if state["stop"] == "complete" else 2
+    return 0 if state["stop"] in ("complete", "first_attempt") else 2
 
 
 if __name__ == "__main__":

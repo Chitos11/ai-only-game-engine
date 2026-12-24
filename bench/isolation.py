@@ -108,7 +108,7 @@ class Assets(AbstractContextManager):
 
 
 def isolated(assets, work, engine, command, *, stdin="", timeout=60, gateway=None,
-             tool=None, auth=None, grading=False):
+             tool=None, auth=None, grading=False, capture=None):
     bwrap = shutil.which("bwrap")
     if not bwrap or not work.is_dir() or work.is_symlink():
         raise RuntimeError("a private Linux sandbox is required")
@@ -189,7 +189,7 @@ def isolated(assets, work, engine, command, *, stdin="", timeout=60, gateway=Non
             if extra.is_dir():
                 mount(extra, "/trial/" + extra.name, write=suffix != "scenes")
     args.extend(["--chdir", "/work", "--", "/usr/bin/python3", "-I", "/run/inside.py", *command])
-    response = Session(timeout).call(work, *args, stdin=stdin, env=env, check=False)
+    response = Session(timeout, log=capture).call(work, *args, stdin=stdin, env=env, check=False)
     marker, _, response.stdout = response.stdout.partition("\n")
     if marker != "isolated-command":
         raise RuntimeError("sandbox setup failed")

@@ -77,8 +77,9 @@ def local_turn():
         sys.stdout.write(result.stdout)
 
 
-def exercise(assets, tool):
+def exercise(assets, tool, *, evidence=None):
     """Send no requests outside the namespace, even if the CLI ignores the provider setting."""
+    import shutil
     import tempfile
     from codex_adapter import argv, parse
     from gateway import Gateway
@@ -90,12 +91,16 @@ def exercise(assets, tool):
         work.mkdir()
         (work / "sample.txt").write_text("original\n")
         (work / "control.txt").write_text("fixture\n")
+        if evidence is not None:
+            shutil.copytree(work, root / "seed")
         home = Path(private) / "session"
         home.mkdir(mode=0o700)
         (home / "auth.json").write_text("{}")
         args = argv({"model": MODEL, "reasoning": "medium"})
         program = Path(__file__).read_text() + "\nlocal_turn()\n"
         with Gateway(Path(private), {}) as gateway:
+            if evidence is not None:
+                evidence.protect(home / "auth.json", gateway)
             result = isolated(assets, work, "engine", ["python3", "-I", "-c", program, *args],
                               tool=tool, auth=home, gateway=gateway, timeout=90)
         if result.returncode:
@@ -109,4 +114,8 @@ def exercise(assets, tool):
             raise RuntimeError("offline CLI shell check failed")
         if not any(i["type"] == "file_change" and i.get("status") == "completed" for i in completed):
             raise RuntimeError("offline CLI patch event missing")
+        if evidence is not None:
+            evidence.output = result.stdout
+            if evidence.save(root / "seed", work) != "saved":
+                raise RuntimeError("offline CLI diagnostics unavailable")
         return parse(result.stdout, result.returncode, MODEL)

@@ -1,4 +1,4 @@
-"""Codex exec JSONL adapter. Raw messages and tool output are never evidence files."""
+"""Codex exec JSONL adapter. Never write the raw event stream to disk."""
 from contextlib import ExitStack, contextmanager
 import fcntl
 import json
@@ -107,7 +107,7 @@ def private_file(path):
 
 
 @contextmanager
-def account(login, scratch):
+def account(login, scratch, evidence=None):
     """One dedicated file-backed login, serialized even across independent plans."""
     if login.is_symlink() or not login.is_dir():
         raise ValueError("invalid login directory")
@@ -127,6 +127,8 @@ def account(login, scratch):
             if private_file(origin) != original:
                 raise RuntimeError("concurrent account change")
             if private_file(staged) != before:
+                if evidence is not None:
+                    evidence.protect(staged)
                 # Codex may rotate its file. Never overwrite a concurrently changed login.
                 with tempfile.TemporaryDirectory(dir=login) as swap:
                     updated = Path(swap) / "auth.json"
@@ -139,20 +141,29 @@ def account(login, scratch):
         os.close(lock)
 
 
-def invoke(assets, work, engine, prompt, plan, tool, login, metrics):
+def invoke(assets, work, engine, prompt, plan, tool, login, metrics, evidence=None):
     with ExitStack() as stack:
         area = Path(stack.enter_context(tempfile.TemporaryDirectory(dir="/dev/shm")))
-        home = stack.enter_context(account(login, area))
+        home = stack.enter_context(account(login, area, evidence))
         gateway = None
         if plan["hosts"]:
             gateway = stack.enter_context(Gateway(area, {host: (host, 443) for host in plan["hosts"]}))
+        capture = None
+        if evidence is not None:
+            evidence.protect(home / "auth.json", gateway)
+            capture = []
         try:
             proc = isolated(assets, work, engine, argv(plan), stdin=prompt, timeout=plan["timeout"],
-                            auth=home, tool=tool, gateway=gateway)
+                            auth=home, tool=tool, gateway=gateway, capture=capture)
+            output = proc.stdout
             data = parse(proc.stdout, proc.returncode, plan["model"])
             data["exit_code"] = proc.returncode
         except TimeoutError:
+            # Session keeps the bytes read before the timed-out process was reaped.
+            output = capture[0].partition("\n")[2] if capture else ""
             data = dict(reason="timeout", exit_code=None, model=None, commands=None, tokens=None)
+    if evidence is not None:
+        evidence.output = output
     metrics.write_text(json.dumps({k: data[k] for k in ("model", "commands", "tokens")}))
     return data
 
@@ -164,7 +175,7 @@ def simulator(folder, task, engine, answer):
     login = folder / "mock-login"
     login.mkdir(mode=0o700)
     token = login / "auth.json"
-    token.write_text("fake-account-DO-NOT-COPY")
+    token.write_text(json.dumps({"fixture": "fake-account-DO-NOT-COPY"}))
     token.chmod(0o600)
     files = {f: (HERE / f).read_text() for f in ("answers.py", "library.py", "solutions.py", "games.py")}
     tool = folder / "simulated"
@@ -177,9 +188,8 @@ assert "/docs" in (prompt := sys.stdin.read())
 sys.stdin = io.StringIO(prompt)
 print(json.dumps(dict(type="thread.started",model=model)))
 print(json.dumps(dict(type="turn.started")))
-print(json.dumps(dict(type="item.started",item=dict(type="command_execution",id="one"))))
-print(json.dumps(dict(type="item.completed",item=dict(type="agent_message",
-      text=(Path(os.environ["CODEX_HOME"])/"auth.json").read_text()))))
+item = dict(type="command_execution", id="one", command="python3 answers.py")
+print(json.dumps(dict(type="item.started", item=item)))
 """ + f"files = {files!r}\nsys.argv = ['script',{task!r},{engine!r},{answer!r}]\n" + """
 with tempfile.TemporaryDirectory() as scripts:
     for name, source in files.items():
@@ -188,6 +198,8 @@ with tempfile.TemporaryDirectory() as scripts:
         runpy.run_path(str(Path(scripts)/'answers.py'),run_name='__main__')
     except SystemExit as exc:
         if exc.code: raise
+print(json.dumps(dict(type="item.completed",item=dict(item,exit_code=0,aggregated_output=""))))
+print(json.dumps(dict(type="item.completed",item=dict(type="agent_message",text="Fixture finished."))))
 print(json.dumps(dict(type="turn.completed",usage=dict(input_tokens=10,cached_input_tokens=2,output_tokens=3))))
 """)
     tool.chmod(0o700)
