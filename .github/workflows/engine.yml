@@ -1,0 +1,39 @@
+name: Engine checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build engine, game and Windows host
+        run: dotnet build GameEngine.slnx -c Release
+      - name: Run regression tests
+        run: dotnet test GameEngine.slnx -c Release --no-build
+      - name: Verify the published CLI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet publish samples/Relay -c Release --no-build -o artifacts/Relay
+          $game = '.\artifacts\Relay\Relay.exe'
+          $win = & $game run --replay samples/Relay/data/win.json --entity player | ConvertFrom-Json
+          $hit = & $game run --replay samples/Relay/data/hit.json --entity west | ConvertFrom-Json
+          if ($win.state.status -ne 'won' -or $win.tick -ne 535) { throw 'Unexpected winning replay' }
+          if ($hit.state.hitBy -ne 'west' -or $hit.tick -ne 56) { throw 'Unexpected collision replay' }
+          & $game capture --replay samples/Relay/data/hit.json --ticks 55 --out artifacts/before-hit.png
+          if ((Get-Item artifacts/before-hit.png).Length -eq 0) { throw 'Empty frame' }
