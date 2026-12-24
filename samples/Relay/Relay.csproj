@@ -10,6 +10,6 @@
     <ProjectReference Include="../../src/Engine.Cli/Engine.Cli.csproj" />
     <ProjectReference Include="../../src/Engine.Windows/Engine.Windows.csproj" />
     <ProjectReference Include="../Relay.Game/Relay.Game.csproj" />
-    <None Update="data/*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="data/*.json;data/*.wav" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

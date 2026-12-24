@@ -11,5 +11,6 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Engine.Tests/Engine.Tests.csproj" />
+    <Project Path="tests/Engine.Windows.Tests/Engine.Windows.Tests.csproj" />
   </Folder>
 </Solution>

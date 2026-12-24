@@ -10,6 +10,12 @@ namespace Engine.Windows;
 public sealed class GameWindow : Form
 {
     private readonly HashSet<Keys> _keys = [];
+    private readonly HashSet<Keys> _pressed = [];
+    private Point? _pointer;
+    private PointF? _click;
+    public bool Pressed(Keys key) => _pressed.Contains(key);
+    public PointF? Pointer => _pointer.HasValue ? Map(_pointer.Value) : null;
+    public bool Clicked(RectangleF target) => _click.HasValue && target.Contains(_click.Value);
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 8 };
     private readonly Stopwatch _watch = new();
     private readonly FixedStepClock _clock;
@@ -37,7 +43,23 @@ public sealed class GameWindow : Form
         ClientSize = new((int)(canvas.Width * fit), (int)(canvas.Height * fit));
         _timer.Tick += (_, _) => Pump();
         Activated += (_, _) => { _watch.Restart(); _timer.Start(); };
-        Deactivate += (_, _) => { _timer.Stop(); _keys.Clear(); _clock.Reset(); };
+        Deactivate += (_, _) => { _timer.Stop(); _keys.Clear(); ClearEdges(); _clock.Reset(); };
+        MouseMove += (_, e) => _pointer = e.Location;
+        MouseLeave += (_, _) => _pointer = null;
+        MouseDown += (_, e) =>
+        {
+            _pointer = e.Location;
+            if (e.Button == MouseButtons.Left) _click = Map(e.Location);
+        };
+    }
+
+    private PointF? Map(Point point) => ClientSize.Width > 0 && ClientSize.Height > 0
+        ? Viewport.Fit(ClientSize, _canvas).Pointer(point) : null;
+
+    private void ClearEdges()
+    {
+        _pressed.Clear();
+        _click = null;
     }
 
     private void Pump()
@@ -47,7 +69,11 @@ public sealed class GameWindow : Form
         if (WindowState == FormWindowState.Minimized) return;
         // Ignore long host stalls, e.g. dragging the window or waking the computer.
         int steps = _clock.Advance(TimeSpan.FromMilliseconds(Math.Min(250, elapsed.TotalMilliseconds)));
-        for (int i = 0; i < steps; i++) _step(_keys);
+        for (int i = 0; i < steps; i++)
+        {
+            _step(_keys);
+            ClearEdges();
+        }
         if (steps > 0) Invalidate();
     }
 
@@ -57,8 +83,11 @@ public sealed class GameWindow : Form
     protected override void OnKeyDown(KeyEventArgs e)
     {
         if (e.KeyCode == Keys.Escape) { Close(); return; }
-        if (_keys.Add(e.KeyCode) && e.KeyCode == Keys.R)
+        bool firstPress = _keys.Add(e.KeyCode);
+        if (firstPress) _pressed.Add(e.KeyCode);
+        if (firstPress && e.KeyCode == Keys.R)
         {
+            ClearEdges();
             _clock.Reset();
             _reset();
             Invalidate();
@@ -77,9 +106,10 @@ public sealed class GameWindow : Form
         if (ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
         var g = e.Graphics;
         g.Clear(Color.FromArgb(6, 10, 20));
-        float s = Math.Min((float)ClientSize.Width / _canvas.Width, (float)ClientSize.Height / _canvas.Height);
-        g.TranslateTransform((ClientSize.Width - _canvas.Width * s) / 2, (ClientSize.Height - _canvas.Height * s) / 2);
-        g.ScaleTransform(s, s);
+        var view = Viewport.Fit(ClientSize, _canvas);
+        g.TranslateTransform(view.Left, view.Top);
+        g.ScaleTransform(view.Scale, view.Scale);
+        g.SetClip(new Rectangle(Point.Empty, _canvas));
         PaintFrame(g, _draw);
     }
 

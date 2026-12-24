@@ -25,7 +25,7 @@ dotnet publish samples/Relay -c Release --no-build -o artifacts/Relay
 .\artifacts\Relay\Relay.exe play
 ```
 
-첫 이동부터 30초 안에 붉은 드론을 피하며 노란 코어 6개를 모은다. WASD 또는 방향키로 이동하고 R로 다시 시작한다. Esc로 종료한다. 다른 창으로 전환하면 일시 정지한다.
+첫 이동부터 30초 안에 붉은 드론을 피하며 노란 코어 6개를 모은다. WASD 또는 방향키로 이동하고 R로 다시 시작한다. M으로 효과음을 끄고 켠다. Esc로 종료한다. 다른 창으로 전환하면 일시 정지한다.
 
 ## AI로 한 판 분석하기
 
@@ -76,4 +76,4 @@ $hit = "samples/Relay/data/hit.json"
 
 향후 3D가 필요하면 `Engine.Core`를 참조하는 `Engine.ThreeD`를 추가한다. 공간 좌표, 카메라, 충돌은 해당 모듈에 두고 공통 코어의 틱과 입력 기록은 재사용한다. 코어의 2D 및 Windows 의존성은 [테스트](tests/Engine.Tests/CoreTests.cs)에서 검사한다.
 
-현재 2D 모듈은 이동 및 원형 접촉 검사까지 제공한다. 렌더링은 샘플 전용이며, 범용 스프라이트 렌더러와 3D 모듈은 아직 구현하지 않았다. 입력 재현은 동일 실행 환경과 동일 데이터에서 검증했다.
+2D 모듈에서 카메라, 타일맵, 프레임 애니메이션과 사각 충돌을 처리한다. Windows의 `Canvas2D`로 스프라이트와 UI를 그리고 `SoundBank`로 짧은 WAV 효과음을 한 채널로 재생한다. RELAY의 수집 효과음은 Sound로 제작했다. 입력 재현은 동일 실행 환경과 동일 데이터에서 검증했다.
