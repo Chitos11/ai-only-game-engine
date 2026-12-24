@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Engine.Core;
 using Skyway;
 
@@ -6,15 +7,15 @@ namespace Engine.Tests;
 public sealed class SkywayTests
 {
     private static string Data(string file) => Path.Combine(AppContext.BaseDirectory, "skyway", file);
-    private static Course Level => GameJson.Read<Course>(Data("level.json"));
+    private static string Scene => File.ReadAllText(Data("level.json"));
 
     [Theory]
     [InlineData("win.json", Flight.Won)]
     [InlineData("fall.json", Flight.Fell)]
     public void ReplayReachesExpectedOutcomeAndCanBeInspected(string file, Flight status)
     {
-        var game = new SkyGame(Level);
-        var twin = new SkyGame(Level);
+        var game = new SkyGame(Scene);
+        var twin = new SkyGame(Scene);
         foreach (var part in GameJson.Read<Segment<Drive>[]>(Data(file)))
         {
             for (int i = 0; i < part.Ticks; i++)
@@ -34,9 +35,9 @@ public sealed class SkywayTests
     }
 
     [Fact]
-    public void PilotStopsAtBarrierCanSlideAlongItAndCannotWinWithoutCores()
+    public void PilotStopsAtWallCanSlideAlongItAndCannotWinWithoutCores()
     {
-        var game = new SkyGame(Level);
+        var game = new SkyGame(Scene);
         for (int i = 0; i < 200; i++) game.Step(new(0, -1));
         Assert.InRange(game.Player.Center.Z, -7.3f, -6.8f);
         Assert.Equal(.5f, game.Player.Center.Y);
@@ -47,7 +48,11 @@ public sealed class SkywayTests
         Assert.Equal(-7.1f, game.Player.Center.Z, 3);
         for (int i = 0; i < 10; i++) game.Step(new(-1, -1));
         Assert.True(game.Player.Center.Z < -7.4f);
-        var skip = new SkyGame(Level with { Walls = [] });
+        var open = JsonNode.Parse(Scene)!;
+        var entities = open["entities"]!.AsArray();
+        entities.RemoveAt(3);
+        entities.RemoveAt(2);
+        var skip = new SkyGame(open.ToJsonString());
         for (int i = 0; i < 290; i++) skip.Step(new(0, -1));
         Assert.Equal(Flight.Running, skip.Status);
     }
@@ -56,22 +61,28 @@ public sealed class SkywayTests
     public void RejectsInvalidAxesAndUnusableScenes()
     {
         Assert.Throws<InvalidDataException>(() => new Drive(0, -2));
-        Assert.Throws<InvalidDataException>(() => new SkyGame(Level with { Cores = [] }));
-        Assert.Throws<InvalidDataException>(() => new SkyGame(Level with { Cores = [new(0, -8)] }));
-        Assert.Throws<InvalidDataException>(() => new SkyGame(Level with { Walls = [new(0, 0, 1)] }));
+        var scene = JsonNode.Parse(Scene)!;
+        var entities = scene["entities"]!.AsArray();
+        var core = entities[4]!["components"]!["skyway.powercore"]!["position"]!;
+        core["z"] = -8;
+        Assert.Throws<SceneLoadException>(() => new SkyGame(scene.ToJsonString()));
+        while (entities.Count > 4) entities.RemoveAt(4);
+        Assert.Throws<SceneLoadException>(() => new SkyGame(scene.ToJsonString()));
+        entities[2]!["components"]!["engine.box3d"]!["center"]!["z"] = 0;
+        var error = Assert.Throws<SceneLoadException>(() => new SkyGame(scene.ToJsonString()));
+        Assert.Contains(error.Errors, e => e.Entity == "wall-1" && e.Path.EndsWith(".center.z"));
     }
 
     [Theory]
-    [InlineData("""{"cores":[{"z":-5}],"walls":[]}""")]
-    [InlineData("""{"cores":[{"x":0,"z":-5}],"walls":[{"width":1,"z":-12}]}""")]
-    public void SceneCoordinatesMustBeExplicit(string json)
+    [InlineData(4, "skyway.powercore", "position")]
+    [InlineData(2, "engine.box3d", "center")]
+    public void SceneCoordinatesMustBeExplicit(int index, string component, string field)
     {
-        var file = Path.GetTempFileName();
-        try
-        {
-            File.WriteAllText(file, json);
-            Assert.Throws<System.Text.Json.JsonException>(() => GameJson.Read<Course>(file));
-        }
-        finally { File.Delete(file); }
+        var scene = JsonNode.Parse(Scene)!;
+        var entity = scene["entities"]![index]!;
+        entity["components"]![component]![field]!.AsObject().Remove("x");
+        var error = Assert.Single(Assert.Throws<SceneLoadException>(() => new SkyGame(scene.ToJsonString())).Errors);
+        Assert.Equal(entity["id"]!.GetValue<string>(), error.Entity);
+        Assert.Equal($"$.entities[{index}].components['{component}'].{field}.x", error.Path);
     }
 }

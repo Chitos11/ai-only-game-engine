@@ -13,10 +13,10 @@ public class SampleSnapshotTests
             .SelectMany(s => Enumerable.Repeat(s.Input, s.Ticks)).ToArray();
 
     private static CourierGame Courier() =>
-        new(GameJson.Read<Route>(Path.Combine(AppContext.BaseDirectory, "sunpost", "level.json")));
+        CourierGame.Load(Path.Combine(AppContext.BaseDirectory, "sunpost", "level.json"));
 
     private static SkyGame Pilot() =>
-        new(GameJson.Read<Course>(Path.Combine(AppContext.BaseDirectory, "skyway", "level.json")));
+        SkyGame.Load(Path.Combine(AppContext.BaseDirectory, "skyway", "level.json"));
 
     [Theory]
     [InlineData("win.json", 410, new[] { 0, 1, 100, 250, 409 })]
@@ -74,7 +74,7 @@ public class SampleSnapshotTests
         }
 
         foreach (int tick in saved.Keys) Resume(create(), tick);
-        Resume(reference, ticks.Contains(100) ? 100 : 0);
+        foreach (int tick in ticks) Resume(reference, tick);
     }
 
     [Fact]
