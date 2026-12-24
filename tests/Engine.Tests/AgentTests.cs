@@ -28,6 +28,22 @@ public sealed class AgentTests : IDisposable
     }
 
     [Fact]
+    public void HeadlessHostDefaultsToHelpAndExplainsUnavailablePresentationCommands()
+    {
+        var (code, help) = Invoke();
+        Assert.Equal(0, code);
+        Assert.True(JsonElement.DeepEquals(Invoke("--help").Body, help));
+        foreach (string command in new[] { "play", "capture" })
+        {
+            Assert.False(help.GetProperty("commands").TryGetProperty(command, out _));
+            var result = Invoke(command);
+            Assert.Equal(2, result.Code);
+            Assert.Contains("Windows build", result.Body.GetProperty("error").GetString());
+        }
+        Assert.Contains("Unknown command", Invoke("typo").Body.GetProperty("error").GetString());
+    }
+
+    [Fact]
     public void DescribeExposesRealInputAndLevelFields()
     {
         var (code, body) = Invoke("describe");
