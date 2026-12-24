@@ -17,7 +17,7 @@ internal sealed class SkyView : IDisposable
     private static readonly Mesh3D Pine = Mesh3D.Column(7, 0);
     private static readonly Mesh3D Hill = Mesh3D.Column(9, .18f);
     private static readonly Mesh3D Disc = Mesh3D.Column(56);
-    private readonly Renderer3D _renderer = new(Width, Height);
+    private readonly Renderer3D _renderer = new(Width, Height) { CullBackFaces = true };
     private readonly PixelSurface _surface = new(Width, Height);
     private readonly Font _title = new("Segoe UI", 26, FontStyle.Bold | FontStyle.Italic, GraphicsUnit.Pixel);
     private readonly Font _label = new("Malgun Gothic", 16, FontStyle.Bold, GraphicsUnit.Pixel);

@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace Engine.ThreeD;
 
-/// <summary>Opaque, double-sided triangles with a depth buffer. Colors are 0xRRGGBB.</summary>
+/// <summary>Opaque triangles with a depth buffer. Colors are 0xRRGGBB.</summary>
 public sealed class Renderer3D
 {
     private const int Opaque = unchecked((int)0xff000000);
@@ -14,6 +14,8 @@ public sealed class Renderer3D
 
     public int Width { get; }
     public int Height { get; }
+    /// <summary>Skip triangles facing away from the camera. Leave false for two-sided geometry.</summary>
+    public bool CullBackFaces { get; set; }
     public ReadOnlySpan<int> Pixels => _pixels;
 
     public Renderer3D(int width, int height)
@@ -129,7 +131,8 @@ public sealed class Renderer3D
         var ab = b - a;
         var ac = c - a;
         var area = ab.X * ac.Y - ab.Y * ac.X;
-        if (MathF.Abs(area) < .00001f) return;
+        // Projection flips Y, so front-facing triangles have negative signed area.
+        if (MathF.Abs(area) < .00001f || (CullBackFaces && area > 0)) return;
         var min = Vector3.Min(a, Vector3.Min(b, c));
         var max = Vector3.Max(a, Vector3.Max(b, c));
         int left = Math.Max(0, (int)min.X), right = Math.Min(Width - 1, (int)max.X);
@@ -137,10 +140,32 @@ public sealed class Renderer3D
 
         // Interpolate projected depth with the two screen-space barycentric coordinates.
         float inv = 1 / area;
+        int lanes = Vector<float>.Count;
+        int lastBlock = Vector.IsHardwareAccelerated ? right - lanes + 1 : -1;
         for (int y = top; y <= bottom; y++)
         {
             float dy = y + .5f - a.Y;
-            for (int x = left; x <= right; x++)
+            int x = left;
+            for (; x <= lastBlock; x += lanes)
+            {
+                // Keep the same sample centers and edge tolerance as the scalar remainder.
+                var dx = Vector<float>.Indices + new Vector<float>(x + .5f) - new Vector<float>(a.X);
+                var u = (dx * ac.Y - new Vector<float>(dy * ac.X)) * inv;
+                var v = (new Vector<float>(dy * ab.X) - dx * ab.Y) * inv;
+                var inside = Vector.GreaterThanOrEqual(u, new Vector<float>(-.000001f)) &
+                             Vector.GreaterThanOrEqual(v, new Vector<float>(-.000001f)) &
+                             Vector.LessThanOrEqual(u + v, new Vector<float>(1.000001f));
+                if (inside == Vector<int>.Zero) continue;
+                int index = y * Width + x;
+                var z = new Vector<float>(a.Z) + u * ab.Z + v * ac.Z;
+                var old = new Vector<float>(_depth, index);
+                var visible = inside & Vector.LessThan(z, old);
+                if (visible == Vector<int>.Zero) continue;
+                Vector.ConditionalSelect(visible, z, old).CopyTo(_depth, index);
+                Vector.ConditionalSelect(visible, new Vector<int>(color), new Vector<int>(_pixels, index))
+                    .CopyTo(_pixels, index);
+            }
+            for (; x <= right; x++)
             {
                 float dx = x + .5f - a.X;
                 float u = (dx * ac.Y - dy * ac.X) * inv;

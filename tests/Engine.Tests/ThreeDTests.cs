@@ -56,6 +56,22 @@ public sealed class ThreeDTests
     }
 
     [Fact]
+    public void ClosedMeshesCanCullBackFacesWithoutDroppingVisibleEdges()
+    {
+        var frame = new Renderer3D(73, 53) { CullBackFaces = true };
+        Vector3[] corners = [new(-4, -4, -2), new(4, -4, -2), new(4, 4, -2), new(-4, 4, -2)];
+        var front = new Mesh3D(corners, [0, 1, 2, 0, 2, 3]);
+        var back = new Mesh3D(corners, [2, 1, 0, 3, 2, 0]);
+        frame.Begin(Camera, 0, 0);
+        frame.Draw(front, Matrix4x4.Identity, 0xf7f4e1, false);
+        frame.Draw(back, Matrix4x4.CreateTranslation(0, 0, .5f), 0xff0044, false);
+        Assert.All(frame.Pixels.ToArray(), value => Assert.Equal(0xf7f4e1, value & 0xffffff));
+        frame.CullBackFaces = false;
+        frame.Draw(back, Matrix4x4.CreateTranslation(0, 0, .5f), 0xff0044, false);
+        Assert.All(frame.Pixels.ToArray(), value => Assert.Equal(0xff0044, value & 0xffffff));
+    }
+
+    [Fact]
     public void KinematicBoxesRespectAllAxesAndSphereTriggers()
     {
         var body = new BoxBody3D(new(0, 2, 0), Vector3.One) { Velocity = new(40, -10, -90) };
