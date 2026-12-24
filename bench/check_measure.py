@@ -201,6 +201,9 @@ class Contracts(unittest.TestCase):
         import preflight
         for message, stage in (("bwrap: setting up uid map: Operation not permitted", "uid map"),
                                ("bwrap: Operation not permitted", "namespace"),
+                               ("bwrap: No permissions to create a new namespace", "creation denied"),
+                               ("bwrap: Creating new namespace failed: nesting depth exceeded", "nesting limit"),
+                               ("bwrap: Failed to make / slave: Operation not permitted", "mount propagation"),
                                ("bwrap: Can't mount proc: Operation not permitted", "proc denied"),
                                ("bwrap: Unknown option --argv0", "unsupported option"),
                                ("bwrap: Can't bind mount: No such file or directory", "bind missing"),
