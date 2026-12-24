@@ -119,6 +119,49 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(row["evidence"], "withheld")
         self.assertFalse(any(self.out.iterdir()))
 
+    def test_escaped_login_and_invalid_login(self):
+        from evidence import Evidence
+        auth = self.login / "auth.json"
+        work, seed = self.root / "work", self.root / "seed"
+        work.mkdir()
+        seed.mkdir()
+        value = secrets.token_hex(12) + '"\n한'
+        duplicate = '{"field":' + json.dumps(value) + ',"field":"other"}'
+        for raw in (duplicate, "{"):
+            with self.subTest(valid=raw == duplicate):
+                out = self.out / ("valid" if raw == duplicate else "invalid")
+                out.mkdir(mode=0o700)
+                auth.write_text(raw)
+                evidence = Evidence(out, 1)
+                evidence.protect(auth)
+                evidence.output = transcript("check", "ok", "done")
+                (work / "changed.json").write_text(json.dumps({"copy": value}))
+                self.assertEqual(evidence.save(seed, work), "withheld")
+                self.assertFalse(any(out.iterdir()))
+
+    def test_multiple_commands_and_private_destination(self):
+        from evidence import Evidence
+        auth = self.login / "auth.json"
+        auth.write_text(json.dumps({"token": secrets.token_hex(16)}))
+        work, seed = self.root / "work", self.root / "seed"
+        work.mkdir()
+        seed.mkdir()
+        (work / "link").symlink_to(auth)
+        stream = "\n".join(json.dumps(dict(type="item.completed", item=dict(
+            type="command_execution", id=str(i), command="run", exit_code=0,
+            aggregated_output="x" * 5000 + "END"))) for i in range(540))
+        for mode, expected in ((0o755, "unavailable"), (0o700, "truncated")):
+            self.out.chmod(mode)
+            evidence = Evidence(self.out, 1)
+            evidence.protect(auth)
+            evidence.output = stream
+            self.assertEqual(evidence.save(seed, work), expected)
+        self.assertLessEqual(self.file.stat().st_size, 2097152)
+        data = json.loads(self.file.read_bytes())
+        self.assertEqual(data["diff"], "")
+        self.assertTrue(data["truncated"] and 0 < len(data["commands"]) < 540)
+        self.assertTrue(all(c["output_tail"].endswith("END") for c in data["commands"]))
+
     def test_utf8_limits(self):
         row = self.run_job(huge=True)
         self.assertEqual(row["evidence"], "truncated")
