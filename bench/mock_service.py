@@ -98,7 +98,9 @@ def exercise(assets, tool):
         with Gateway(Path(private), {}) as gateway:
             result = isolated(assets, work, "engine", ["python3", "-I", "-c", program, *args],
                               tool=tool, auth=home, gateway=gateway, timeout=90)
-        if result.returncode or (work / "sample.txt").read_text() != "modified\n":
+        if result.returncode:
+            raise RuntimeError("offline CLI turn failed")
+        if (work / "sample.txt").read_text() != "modified\n":
             raise RuntimeError("offline CLI edit failed")
         events = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
         completed = [e["item"] for e in events if e["type"] == "item.completed"]

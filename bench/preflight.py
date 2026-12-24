@@ -54,6 +54,20 @@ class PreflightError(RuntimeError):
     pass
 
 
+def failure_stage(output):
+    # The CLI and children may print private data. Only fixed labels leave this probe.
+    if "access-checked" in output.splitlines():
+        return "workload"
+    for fragment, stage in (("uid map", "uid map"), ("bwrap:", "namespace"),
+                            ("Operation not permitted", "permission"), ("Permission denied", "permission"),
+                            ("No such file", "dependency"), ("private ", "access"),
+                            ("unexpected interface", "network"), ("outbound connection", "network"),
+                            ("missing ", "dependency"), ("Traceback", "probe")):
+        if fragment in output:
+            return stage
+    return "sandbox"
+
+
 def observed(case, work, output):
     if case == "game":
         replay = json.loads(output.strip().splitlines()[-1])
@@ -67,6 +81,7 @@ def observed(case, work, output):
 def preflight(assets, tool):
     """Use only fresh starter copies, a dummy login and loopback, with no service relay."""
     for case, task, engine, command in CASES:
+        stage = "setup"
         try:
             with tempfile.TemporaryDirectory() as area, tempfile.TemporaryDirectory(dir="/dev/shm") as private:
                 root = Path(area)
@@ -75,12 +90,16 @@ def preflight(assets, tool):
                 home.mkdir(mode=0o700)
                 (home / "auth.json").write_text("{}")
                 # A zero exit from a non-functional tool is not enough.
-                script = 'exec 2>&1\npython3 -I -c "$1"\n' + command
-                probe = sandbox(["sh", "-ec", script, "check", ACCESS])
+                script = 'python3 -I -c "$1"\n' + command
+                # Capture stderr only for this offline, dummy-account probe.
+                probe = ["sh", "-c", 'exec "$@" 2>&1', "probe",
+                         *sandbox(["sh", "-ec", script, "check", ACCESS])]
+                stage = "isolation"
                 result = isolated(assets, work, engine, probe, auth=home, tool=tool, timeout=300)
+                stage = failure_stage(result.stdout)
                 if (result.returncode or "access-checked" not in result.stdout.splitlines()
                         or not observed(case, work, result.stdout)):
                     raise ValueError("inner check failed")
-        except Exception as error:
-            raise PreflightError(f"preflight {case} failed, measurement refused") from error
+        except Exception:
+            raise PreflightError(f"preflight {case} failed ({stage}), measurement refused") from None
         print(f"preflight {case} ok", flush=True)
