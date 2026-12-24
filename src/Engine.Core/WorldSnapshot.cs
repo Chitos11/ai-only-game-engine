@@ -23,6 +23,8 @@ public sealed partial class ComponentRegistry
         var declared = new HashSet<Type>();
         string? restoreError = SnapshotContractError(type, name, declared);
         // Keep format 1 readable. Newly detected omissions block only SaveSnapshot and StateHash.
+        if (declared.FirstOrDefault(UnsupportedCollection) is { } collection)
+            return new(restoreError, $"{name} cannot save collection '{collection}'.", false);
         string? saveError = restoreError;
         if (saveError == null)
         {
@@ -38,6 +40,31 @@ public sealed partial class ComponentRegistry
         }
         // Even sealed arrays can be covariant. Fully sealed value graphs need no extra walk.
         return new(restoreError, saveError, declared.Any(t => !t.IsSealed || t.IsArray));
+    }
+
+    private static bool UnsupportedCollection(Type type)
+    {
+        if (type == typeof(string) || type.IsSZArray) return false;
+        // Memory<T> is a JSON collection without IEnumerable. Its byte variants use base64.
+        if (type == typeof(Memory<byte>) || type == typeof(ReadOnlyMemory<byte>)) return true;
+        if (!typeof(IEnumerable).IsAssignableFrom(type) && Json.GetTypeInfo(type).ElementType == null)
+            return false;
+        // Only exact types have known round-trip behavior. A subclass can hide extra fields.
+        if (!type.IsGenericType) return true;
+        var definition = type.GetGenericTypeDefinition();
+        return definition != typeof(List<>) && definition != typeof(Queue<>) &&
+            definition != typeof(Dictionary<,>) && definition != typeof(SortedDictionary<,>) &&
+            definition != typeof(HashSet<>);
+    }
+
+    private static void CheckComparer(Type type, object value, string path)
+    {
+        if (!type.IsGenericType || type.GetProperty("Comparer") is not { } property) return;
+        var family = type.GetGenericTypeDefinition() == typeof(SortedDictionary<,>)
+            ? typeof(Comparer<>) : typeof(EqualityComparer<>);
+        var expected = family.MakeGenericType(type.GenericTypeArguments[0]).GetProperty("Default")!.GetValue(null);
+        if (!ReferenceEquals(property.GetValue(value), expected))
+            throw new InvalidDataException($"{path} has a non-default comparer for '{type}'.");
     }
 
     // Use the serializer's selected constructor, including its actual member bindings for structs.
@@ -109,14 +136,11 @@ public sealed partial class ComponentRegistry
         var info = Json.GetTypeInfo(declared);
         if (info.ElementType is { } element)
         {
+            CheckComparer(declared, value, path);
             IEnumerable items = value is IDictionary dictionary ? dictionary.Values : (IEnumerable)value;
-            // Generic-only dictionaries enumerate KeyValuePair<TKey, TValue>.
-            var valueProperty = info.KeyType is { } key && value is not IDictionary
-                ? typeof(KeyValuePair<,>).MakeGenericType(key, element).GetProperty("Value") : null;
             int index = 0;
             foreach (var item in items)
-                CheckRuntimeType(element, valueProperty == null ? item : valueProperty.GetValue(item),
-                    $"{path}[{index++}]", depth + 1);
+                CheckRuntimeType(element, item, $"{path}[{index++}]", depth + 1);
         }
         else
         {

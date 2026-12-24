@@ -118,6 +118,51 @@ its reference. `describe` lists resource schemas and versions in `resources`.
 component filter narrows the entity list. Its `unregistered` list still describes
 components. Saving fails with a list of every unregistered component and resource.
 
+## Seeded random streams
+
+Give each independent rule a stream name. Drawing extra loot then has no
+effect on spawn positions. Names match `[a-z][a-z0-9_]*`. The seed is an
+integer from 0 through 9,007,199,254,740,991 inclusive. Pass it to the game
+constructor and register the resource only in games that use it.
+
+```csharp
+// In RegisterComponents
+RandomStreams.Register(registry);  // engine.random, version 1
+
+// In the game constructor, after registering components
+World.AddResource(new RandomStreams(seed));
+
+// In a simulation tick
+var rules = World.GetResource<RandomStreams>();
+int x = rules.GetStream("spawn").NextInt(-10, 11);  // -10 through 10
+var loot = rules.GetStream("loot");
+uint roll = loot.NextUInt32();
+float chance = loot.NextFloat();                   // [0, 1)
+int[] cards = [1, 2, 3, 4];
+loot.Shuffle(cards);                               // in place
+```
+
+Each stream uses `xoshiro128**`. Its four initial words depend only on the
+seed and name. All handles for one name in the same resource advance the
+same sequence. `GetStream` and `GetState()` leave the hash unchanged.
+`GetState()` returns a copy of the four words before the next draw.
+`NextInt(min, max)` requires `min < max` and draws from `[min, max)`.
+
+`describe` shows the resource schema. `inspect` and snapshots contain the
+seed and the four `uint` words of each stream that has drawn a value.
+Reacquire the resource and its handles after restoring a snapshot. A stream
+first used after a restore starts from the restored seed.
+
+**Never draw from a game stream in rendering or effects code.** Frame counts
+can vary between runs. Create a separate instance once in the view and keep
+it outside the world so these draws stay out of snapshots and state hashes.
+
+```csharp
+// In the view
+private readonly RandomStreams _effects = new(42);
+private float SparkAngle() => _effects.GetStream("sparks").NextFloat() * MathF.Tau;
+```
+
 ## Saving, restoring and comparing state
 
 Save between ticks, outside `ForEach`. A snapshot contains the number of
@@ -145,6 +190,11 @@ future spawns keep their sequence after removals. Object keys use ordinal
 order. Array order is significant. `StateHash()` computes lowercase SHA-256
 over these exact bytes on demand. `Step` does no hashing.
 
+Snapshot collections must be single-dimensional arrays or the exact types
+`List<T>`, `Queue<T>`, `Dictionary<TKey, TValue>`, `SortedDictionary<TKey, TValue>`
+or `HashSet<T>`. Use the default comparer for dictionaries and sets. Saving
+and hashing reject other collections, subclasses and custom comparers, even
+in nested values. These checks leave inspection and format 1 reads unchanged.
 Iteration order for `Dictionary` and `HashSet` can change after restoration.
 Keep game rules independent of that order. Use a list when order matters.
 
