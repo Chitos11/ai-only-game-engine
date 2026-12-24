@@ -12,6 +12,7 @@ internal static class Program
         return new GameCli<RelayGame, Move>
         {
             DefaultScene = Path.Combine(AppContext.BaseDirectory, "data", "level.json"),
+            SceneType = typeof(Level),
             Load = path => new RelayGame(GameJson.Read<Level>(path)),
             Inspect = (game, id) => game.Snapshot(id),
             Play = Play,

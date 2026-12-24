@@ -1,4 +1,7 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Schema;
+using System.Text.Json.Serialization.Metadata;
 using System.Text.Json.Serialization;
 
 namespace Engine.Core;
@@ -11,6 +14,7 @@ public static class GameJson
         RespectNullableAnnotations = true,
         RespectRequiredConstructorParameters = true,
         AllowDuplicateProperties = false,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false) }
     };
@@ -23,4 +27,7 @@ public static class GameJson
     }
 
     public static string Write<T>(T value) => JsonSerializer.Serialize(value, Options);
+
+    public static JsonNode Schema(Type type) => Options.GetJsonSchemaAsNode(type,
+        new JsonSchemaExporterOptions { TreatNullObliviousAsNonNullable = true });
 }

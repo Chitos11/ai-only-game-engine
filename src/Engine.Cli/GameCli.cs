@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Engine.Core;
 
 namespace Engine.Cli;
@@ -8,6 +9,7 @@ namespace Engine.Cli;
 public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> where TInput : struct
 {
     public required string DefaultScene { get; init; }
+    public Type? SceneType { get; init; }
     public required Func<string, TGame> Load { get; init; }
     public required Func<TGame, string?, object> Inspect { get; init; }
     public Action<TGame, Recording<TInput>?>? Play { get; init; }
@@ -19,8 +21,9 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         error ??= Console.Error;
         try
         {
-            output.WriteLine(GameJson.Write(Execute(args)));
-            return 0;
+            var result = Execute(args);
+            output.WriteLine(GameJson.Write(result));
+            return result is Mismatch ? 1 : 0;
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or InvalidDataException
             or JsonException or UnauthorizedAccessException or KeyNotFoundException)
@@ -34,6 +37,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     {
         var commands = new Dictionary<string, string[]>
         {
+            ["describe"] = [],
+            ["verify"] = ["--scene", "--replay", "--checks", "--entity"],
             ["validate"] = ["--scene", "--replay"],
             ["run"] = ["--scene", "--replay", "--ticks", "--entity"]
         };
@@ -56,6 +61,11 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 throw new ArgumentException($"Missing value for {key}.");
             if (!options.TryAdd(key, args[i + 1])) throw new ArgumentException($"Duplicate option '{key}'.");
         }
+
+        if (command == "describe")
+            return new { ok = true, commands, input = GameJson.Schema(typeof(TInput)),
+                scene = SceneType == null ? null : GameJson.Schema(SceneType),
+                replay = GameJson.Schema(typeof(Segment<TInput>[])), checks = GameJson.Schema(typeof(Checkpoint[])) };
 
         var game = Load(options.GetValueOrDefault("--scene", DefaultScene));
         Segment<TInput>[] replay = options.TryGetValue("--replay", out string? file)
@@ -90,14 +100,34 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         if (command == "capture" && !string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("capture requires --out FILE.png.");
 
-        foreach (var segment in replay)
+        int index = 0;
+        long end = replay.Length == 0 ? 0 : replay[0].Ticks;
+        void Advance(long target)
         {
-            for (int i = 0; i < segment.Ticks && game.Tick < ticks && !game.Finished; i++)
-                game.Step(segment.Input);
-            if (game.Tick == ticks || game.Finished) break;
+            while (game.Tick < target && !game.Finished)
+            {
+                if (index < replay.Length && game.Tick == end)
+                {
+                    index++;
+                    if (index < replay.Length) end += replay[index].Ticks;
+                }
+                game.Step(index < replay.Length ? replay[index].Input : default);
+            }
         }
-        // The neutral value is also used after the end of a short recording.
-        while (game.Tick < ticks && !game.Finished) game.Step(default);
+        if (command == "verify")
+        {
+            var checks = Checks.Read(options.GetValueOrDefault("--checks")
+                ?? throw new ArgumentException("verify requires --checks FILE.json."));
+            foreach (var check in checks)
+            {
+                Advance(check.Tick);
+                if (game.Tick != check.Tick) return new Mismatch(game.Tick, "tick", check.Tick, game.Tick);
+                var observed = JsonNode.Parse(GameJson.Write(Inspect(game, options.GetValueOrDefault("--entity"))));
+                if (Checks.Compare(game.Tick, check.Expect, observed) is { } mismatch) return mismatch;
+            }
+            return new { ok = true, game.Tick, checks = checks.Length, game.Finished };
+        }
+        Advance(ticks);
         if (command == "capture")
         {
             Capture!(game, path!);

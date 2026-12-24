@@ -2,7 +2,7 @@ name: Engine checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'engine/**']
   pull_request:
     branches: [main]
 
@@ -36,6 +36,8 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           dotnet publish samples/Relay -c Release --no-build -o artifacts/Relay
           $game = '.\artifacts\Relay\Relay.exe'
+          & $game describe
+          & $game verify --entity player --replay samples/Relay/data/hit.json --checks samples/Relay/data/checks.json
           $win = & $game run --replay samples/Relay/data/win.json --entity player | ConvertFrom-Json
           $hit = & $game run --replay samples/Relay/data/hit.json --entity west | ConvertFrom-Json
           if ($win.state.status -ne 'won' -or $win.tick -ne 535) { throw 'Unexpected winning replay' }

@@ -1,0 +1,76 @@
+using System.Text.Json;
+using Engine.Cli;
+using Engine.Core;
+using Relay;
+
+namespace Engine.Tests;
+
+public sealed class AgentTests : IDisposable
+{
+    private readonly string _folder = Directory.CreateTempSubdirectory("agent-").FullName;
+    private static string Data(string file) => Path.Combine(AppContext.BaseDirectory, "data", file);
+    public void Dispose() => Directory.Delete(_folder, true);
+
+    private (int Code, JsonElement Body) Invoke(params string[] args)
+    {
+        var cli = new GameCli<RelayGame, Move>
+        {
+            DefaultScene = Data("level.json"),
+            SceneType = typeof(Level),
+            Load = file => new RelayGame(GameJson.Read<Level>(file)),
+            Inspect = (game, id) => game.Snapshot(id)
+        };
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        int code = cli.Run(args, output, error);
+        using var json = JsonDocument.Parse(code == 2 ? error.ToString() : output.ToString());
+        return (code, json.RootElement.Clone());
+    }
+
+    [Fact]
+    public void DescribeExposesRealInputAndLevelFields()
+    {
+        var (code, body) = Invoke("describe");
+        Assert.Equal(0, code);
+        Assert.True(body.GetProperty("scene").GetProperty("properties").TryGetProperty("speed", out _));
+        Assert.True(body.GetProperty("input").GetProperty("properties").TryGetProperty("x", out _));
+        Assert.True(body.GetProperty("commands").TryGetProperty("verify", out _));
+    }
+
+    [Theory]
+    [InlineData("""[{"tick":0,"expect":{"collected":0}},{"tick":55,"expect":{"status":"running"}},{"tick":56,"expect":{"status":"hit","hitBy":"west"}}]""", 0)]
+    [InlineData("""[{"tick":55,"expect":{"status":"hit"}}]""", 1)]
+    [InlineData("""[{"tick":57,"expect":{"status":"hit"}}]""", 1)]
+    [InlineData("""[{"tick":7,"expect":{"total":6}},{"tick":2,"expect":{"total":6}}]""", 2)]
+    [InlineData("""[{"tick":1,"expect":{}}]""", 2)]
+    [InlineData("""[]""", 2)]
+    public void VerifyDistinguishesMismatchesFromBadTests(string checks, int expected)
+    {
+        string file = Path.Combine(_folder, "checks.json");
+        File.WriteAllText(file, checks);
+        var (code, body) = Invoke("verify", "--replay", Data("hit.json"), "--checks", file);
+        Assert.Equal(expected, code);
+        Assert.Equal(code == 0, body.GetProperty("ok").GetBoolean());
+        if (code == 1)
+        {
+            Assert.NotEmpty(body.GetProperty("path").GetString()!);
+            Assert.True(body.TryGetProperty("actual", out _));
+        }
+    }
+
+    [Fact]
+    public void SaveSlotsRoundTripAndRejectWrongVersionAndDamagedFiles()
+    {
+        string path = Path.Combine(_folder, "saves", "progress.json");
+        var slot = new SaveSlot<Move>(path, 1);
+        Assert.False(slot.Exists);
+        slot.Write(new Move(1, 0));
+        slot.Write(new Move(-1, 1));
+        Assert.Equal(new Move(-1, 1), slot.Read());
+        Assert.Single(Directory.GetFiles(Path.GetDirectoryName(path)!));
+        Assert.Throws<InvalidDataException>(() => new SaveSlot<Move>(path, 2).Read());
+        File.WriteAllText(path, "{");
+        Assert.Throws<InvalidDataException>(() => slot.Read());
+        Assert.Equal("{", File.ReadAllText(path));
+    }
+}

@@ -33,6 +33,8 @@ dotnet publish samples/Relay -c Release --no-build -o artifacts/Relay
 $game = ".\artifacts\Relay\Relay.exe"
 $hit = "samples/Relay/data/hit.json"
 & $game --help
+& $game describe
+& $game verify --replay $hit --entity player --checks samples/Relay/data/checks.json
 & $game validate --replay $hit
 & $game run --replay $hit --ticks 55 --entity player
 & $game run --replay $hit --ticks 56
@@ -54,6 +56,7 @@ $hit = "samples/Relay/data/hit.json"
 - 틱 수를 생략하면 기록 전체를 재생한다. 기록도 없으면 초기 상태를 반환한다. 기록보다 긴 시간은 무입력으로 처리한다.
 - `--entity ID`는 출력 범위만 좁힌다. `--scene 파일`은 모든 명령에서 기본 레벨을 대체한다. 개발 중 [레벨](samples/Relay/data/level.json)을 편집했다면 `--scene samples/Relay/data/level.json`으로 즉시 검사할 수 있다.
 - 명령 성공 시 표준 출력에 JSON 한 줄과 종료 코드 0을 반환한다. 입력 오류는 표준 오류에 JSON과 코드 2를 반환한다. 승패는 `state.status`로 판정한다.
+- `describe`로 레벨과 입력의 구조를 JSON Schema로 조회한다. 수치 범위 등 게임 규칙은 `validate`로 확인한다. `verify`는 틱 순서대로 `expect`에 지정한 상태 필드만 비교한다. 배열의 길이와 순서도 검사한다. 첫 불일치가 발생하면 표준 출력에 틱, 경로, 기대값, 실제값을 기록하고 코드 1로 종료한다.
 - [입력 파일](samples/Relay/data/win.json)은 양의 틱 수와 이동 방향을 담은 구간의 배열이다. 각 축은 -1, 0, 1 중 하나이며 오른쪽과 아래쪽이 양수다. 대각선 이동 속도는 정규화한다.
 
 ## 모듈과 확장 방향
