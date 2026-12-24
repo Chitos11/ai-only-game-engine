@@ -31,7 +31,8 @@ public sealed partial class TraceTests : IDisposable
 
         public Action<World, long>? Change;
         public long FinishAt = long.MaxValue;
-        public override bool Finished => Tick >= FinishAt;
+        public long FailStatusAt = -1;
+        public override bool Finished => Tick == FailStatusAt ? throw new InvalidOperationException("status") : Tick >= FinishAt;
 
         public Probe(Action<World, long>? change) : base(60)
         {
@@ -50,11 +51,11 @@ public sealed partial class TraceTests : IDisposable
         }
     }
 
-    private GameCli<Probe, int> Cli(Action<World, long>? change = null, long finish = long.MaxValue) => new()
+    private GameCli<Probe, int> Cli(Action<World, long>? change = null, long finish = long.MaxValue, long failAt = -1) => new()
     {
         DefaultScene = "probe",
         RegisterComponents = Probe.Register,
-        Load = _ => new Probe(change) { FinishAt = finish },
+        Load = _ => new Probe(change) { FinishAt = finish, FailStatusAt = failAt },
         Inspect = (_, _) => throw new InvalidOperationException("Do not query public game state.")
     };
 

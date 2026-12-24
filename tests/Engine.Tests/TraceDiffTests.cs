@@ -227,6 +227,49 @@ public sealed partial class TraceTests
     }
 
     [Fact]
+    public void InvalidEscapesAndMalformedRegistrationKeysAreFileErrorsEvenInMatchingFiles()
+    {
+        Trace(Before);
+        string valid = File.ReadAllText(Before);
+        foreach (string text in new[]
+        {
+            valid.Replace("\"speed\"", "\"\\ud800\""),
+            valid.Replace("\"speed\":5", "\"speed\":\"\\ud800\""),
+            valid.Replace("\"demo.stats\"", "\"unnamespaced\"")
+        })
+        {
+            File.WriteAllText(After, text);
+            Invoke(Cli(), 2, "diff", "--before", After, "--after", After);
+        }
+    }
+
+    [Fact]
+    public void FailureInStatusSavesTheLastGoodTickBetweenSamples()
+    {
+        var result = Invoke(Cli(failAt: 3), 3, "trace", "--replay", Replay, "--every", "4", "--out", Before);
+        Assert.True(result["traceSaved"]!.GetValue<bool>());
+        var rows = Lines(Before);
+        Assert.Equal(new[] { 0, 2 }, rows[1..^1].Select(r => r["tick"]!.GetValue<int>()));
+        Assert.Equal("exception", rows[^1]["reason"]!.ToString());
+        Assert.Equal(3, rows[^1]["tick"]!.GetValue<int>());
+        Invoke(Cli(failAt: 3), 0, "diff", "--before", Before, "--replay", Replay);
+    }
+
+    [Fact]
+    public void SamplingReportsTheLastMatchingTickAndTheFirstObservedChange()
+    {
+        Trace(Before, "--every", "3", "--fields", "demo.stats.items[1].x", "--entity", "b");
+        var changed = Cli((world, tick) =>
+        {
+            if (tick >= 1) world.Find("b").Get<Stats>().Items[1] = new(8, 4);
+        });
+        var result = Invoke(changed, 1, "diff", "--before", Before, "--replay", Replay);
+        Assert.Equal(0, result["lastEqualTick"]!.GetValue<int>());
+        Assert.Equal(3, result["tick"]!.GetValue<int>());
+        Assert.Equal("items[1].x", OnlyChange(result)["path"]!.ToString());
+    }
+
+    [Fact]
     public void FileComparisonDoesNotLoadAGameAndRequiresExactlyOneOtherSource()
     {
         Trace(Before);
