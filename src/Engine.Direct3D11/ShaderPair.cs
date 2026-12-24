@@ -21,7 +21,8 @@ internal sealed class ShaderPair : IDisposable
         return reader.ReadToEnd();
     }
 
-    public ShaderPair(ID3D11Device device, string source, string name, bool sky = false)
+    public ShaderPair(ID3D11Device device, string source, string name, bool sky = false,
+        InputElementDescription[]? inputs = null)
     {
         if (string.IsNullOrWhiteSpace(source)) throw new InvalidDataException($"Empty shader {name}.");
         byte[] utf8 = Encoding.UTF8.GetBytes(source);
@@ -32,7 +33,7 @@ internal sealed class ShaderPair : IDisposable
             _vertex = device.CreateVertexShader(vs);
             _pixel = device.CreatePixelShader(ps);
             if (!sky)
-                _layout = device.CreateInputLayout(
+                _layout = device.CreateInputLayout(inputs ??
                     [new InputElementDescription("POSITION", 0, Format.R32G32B32_Float, 0, 0)], vs);
         }
         catch
