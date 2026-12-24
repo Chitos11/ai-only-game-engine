@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Engine.Cli;
 using Engine.Core;
 using Relay;
@@ -16,7 +17,7 @@ public class RelayTests
     {
         DefaultScene = Data("level.json"),
         RegisterComponents = RelayGame.RegisterComponents,
-        Load = path => new RelayGame(GameJson.Read<Level>(path)),
+        Load = RelayGame.Load,
         Inspect = (game, id) => game.Snapshot(id),
         Play = play
     };
@@ -52,7 +53,9 @@ public class RelayTests
     public void SnapshotCommandReportsTheHashOfTheExactNewFileAndExposesProgress()
     {
         using var description = JsonDocument.Parse(Execute("describe"));
-        var resource = Assert.Single(description.RootElement.GetProperty("resources").EnumerateArray());
+        var resources = description.RootElement.GetProperty("resources").EnumerateArray().ToArray();
+        var resource = Assert.Single(resources, r => r.GetProperty("name").GetString() == "relay.progress");
+        Assert.Contains(resources, r => r.GetProperty("name").GetString() == "relay.rules");
         Assert.Equal("relay.progress", resource.GetProperty("name").GetString());
         Assert.Equal(1, resource.GetProperty("version").GetInt32());
         Assert.True(resource.GetProperty("schema").GetProperty("properties").TryGetProperty("hitBy", out _));
@@ -77,7 +80,7 @@ public class RelayTests
     [Fact]
     public void FailedShipReconnectionRollsBackTheWorldClockAndCache()
     {
-        var game = new RelayGame(GameJson.Read<Level>(Data("level.json")));
+        var game = RelayGame.Load(Data("level.json"));
         var snapshot = System.Text.Json.Nodes.JsonNode.Parse(game.SaveSnapshot())!;
         snapshot["entities"]![0]!["components"]!.AsObject().Remove("engine.circle2d");
         game.Step(new Move(1, 0));
@@ -93,7 +96,7 @@ public class RelayTests
     [Fact]
     public void RewindRebindsTheShipAndRestoresCollectedNodesAndProgress()
     {
-        var game = new RelayGame(GameJson.Read<Level>(Data("level.json")));
+        var game = RelayGame.Load(Data("level.json"));
         var inputs = Inputs("win.json");
         foreach (var input in inputs.Take(100)) game.Step(input);
         var snapshot = game.SaveSnapshot();
@@ -131,7 +134,7 @@ public class RelayTests
     [InlineData("hit.json", 55)]
     public void RestoredInstanceMatchesEveryRemainingReplayHash(string replay, int tick)
     {
-        var level = GameJson.Read<Level>(Data("level.json"));
+        var level = File.ReadAllText(Data("level.json"));
         var reference = new RelayGame(level);
         var inputs = Inputs(replay);
         for (int i = 0; i < tick; i++) reference.Step(inputs[i]);
@@ -157,7 +160,7 @@ public class RelayTests
     [Fact]
     public void NonGameplayEntitiesCanShareTheWorldWithoutParticipatingInContacts()
     {
-        var game = new RelayGame(GameJson.Read<Level>(Data("level.json")));
+        var game = RelayGame.Load(Data("level.json"));
         game.World.Spawn("camera").Add("debug marker");
         game.Step(new(1, 0));
         Assert.Equal(116, game.Ship.Position.X);
@@ -196,8 +199,9 @@ public class RelayTests
     [Fact]
     public void ShortTimerExpiresAndFinishedWorldStaysFrozen()
     {
-        var level = GameJson.Read<Level>(Data("level.json"));
-        var game = new RelayGame(level with { TimeLimitSeconds = 1 });
+        var level = Scene();
+        level["resources"]!["relay.rules"]!["timeLimitSeconds"] = 1;
+        var game = new RelayGame(level.ToJsonString());
         for (int i = 0; i < 60; i++) game.Step(default);
         Assert.Equal(Outcome.Timeout, game.Status);
         game.Step(new(1, 0));
@@ -208,7 +212,7 @@ public class RelayTests
     [Fact]
     public void ReturningDroneEventuallyHitsIdleShipInDefaultLevel()
     {
-        var game = new RelayGame(GameJson.Read<Level>(Data("level.json")));
+        var game = RelayGame.Load(Data("level.json"));
         for (int i = 0; i < 1800; i++) game.Step(default);
         Assert.Equal(Outcome.Hit, game.Status);
         Assert.Equal(772, game.Tick);
@@ -233,14 +237,83 @@ public class RelayTests
         Assert.NotEmpty(response.RootElement.GetProperty("error").GetString()!);
     }
 
-    [Fact]
-    public void InvalidLevelIsRejectedBeforeSimulation()
+    private static JsonNode Scene() => JsonNode.Parse(File.ReadAllText(Data("level.json")))!;
+
+    [Theory]
+    [InlineData("noNodes", "$.entities", null)]
+    [InlineData("noShip", "$.entities", null)]
+    [InlineData("twoShips", "$.entities[1].components['relay.actor'].kind", "n1")]
+    [InlineData("duplicate", "$.entities[1].id", "player")]
+    [InlineData("outside", "$.entities[1].components['engine.circle2d'].position", "n1")]
+    [InlineData("radius", "$.entities[1].components['engine.circle2d'].radius", "n1")]
+    [InlineData("collected", "$.entities[1].components['relay.actor'].collected", "n1")]
+    [InlineData("movingShip", "$.entities[0].components['engine.circle2d'].velocity", "player")]
+    [InlineData("movingNode", "$.entities[1].components['engine.circle2d'].velocity", "n1")]
+    [InlineData("fastX", "$.entities[7].components['engine.circle2d'].velocity.x", "west")]
+    [InlineData("fastY", "$.entities[7].components['engine.circle2d'].velocity.y", "west")]
+    [InlineData("speed", "$.resources['relay.rules'].speed", null)]
+    [InlineData("time", "$.resources['relay.rules'].timeLimitSeconds", null)]
+    [InlineData("noRules", "$.resources['relay.rules']", null)]
+    [InlineData("noActor", "$.entities[1].components['relay.actor']", "n1")]
+    [InlineData("noBody", "$.entities[1].components['engine.circle2d']", "n1")]
+    public void InvalidLevelIsRejectedBeforeSimulation(string problem, string path, string? id)
     {
-        var player = new Spawn("player", Kind.Ship, 112, 280);
-        var outside = new Spawn("node", Kind.Node, -1, 150);
-        Assert.Throws<InvalidDataException>(() => new RelayGame(new(30, 240, [player])));
-        Assert.Throws<InvalidDataException>(() => new RelayGame(new(30, 240, [player, outside])));
-        Assert.Throws<ArgumentException>(() => new RelayGame(new(30, 240, [player, player])));
+        var scene = Scene();
+        var items = scene["entities"]!.AsArray();
+        JsonObject Components(int i) => items[i]!["components"]!.AsObject();
+        JsonNode Body(int i) => Components(i)["engine.circle2d"]!;
+        switch (problem)
+        {
+            case "noNodes": while (items.Count > 1) items.RemoveAt(1); break;
+            case "noShip": items.RemoveAt(0); break;
+            case "twoShips": Components(1)["relay.actor"]!["kind"] = "ship"; break;
+            case "duplicate": items[1]!["id"] = "player"; break;
+            case "outside": Body(1)["position"]!["x"] = -1; break;
+            case "radius": Body(1)["radius"] = 0; break;
+            case "collected": Components(1)["relay.actor"]!["collected"] = true; break;
+            case "movingShip": Body(0)["velocity"] = new JsonObject { ["x"] = 1 }; break;
+            case "movingNode": Body(1)["velocity"] = new JsonObject { ["y"] = -1 }; break;
+            case "fastX": Body(7)["velocity"]!["x"] = -601; break;
+            case "fastY": Body(7)["velocity"]!["y"] = 601; break;
+            case "speed": scene["resources"]!["relay.rules"]!["speed"] = 0; break;
+            case "time": scene["resources"]!["relay.rules"]!["timeLimitSeconds"] = 3601; break;
+            case "noRules": scene["resources"]!.AsObject().Clear(); break;
+            case "noActor": Components(1).Remove("relay.actor"); break;
+            case "noBody": Components(1).Remove("engine.circle2d"); break;
+        }
+        var ex = Assert.Throws<SceneLoadException>(() => new RelayGame(scene.ToJsonString()));
+        var error = Assert.Single(ex.Errors);
+        Assert.Equal(path, error.Path);
+        Assert.Equal(id, error.Entity);
+    }
+
+    [Fact]
+    public void RestartUsesFreshObjectsFromTheOriginalSceneEvenAfterTheFileIsRemoved()
+    {
+        var scene = Scene();
+        var body = scene["entities"]![0]!["components"]!["engine.circle2d"]!;
+        body["radius"] = 18;
+        body["edges"] = "bounce";
+        string file = Path.GetTempFileName();
+        RelayGame game;
+        try
+        {
+            File.WriteAllText(file, scene.ToJsonString());
+            game = RelayGame.Load(file);
+        }
+        finally { File.Delete(file); }
+        string hash = game.StateHash();
+        Assert.Equal(18, game.Ship.Radius);
+        Assert.Equal(Engine.TwoD.EdgeMode.Bounce, game.Ship.Edges);
+        foreach (var input in Inputs("win.json").Take(100)) game.Step(input);
+        Assert.True(game.Collected > 0);
+        var next = game.Restart();
+        Assert.Equal(0, next.Tick);
+        Assert.NotSame(next.Ship, game.Ship);
+        Assert.NotSame(next.World.GetResource<RelayProgress>(), game.World.GetResource<RelayProgress>());
+        Assert.Equal(hash, next.StateHash());
+        var rules = JsonNode.Parse(next.SaveSnapshot())!["resources"]!["relay.rules"]!;
+        Assert.Equal(240, rules["speed"]!.GetValue<int>());
     }
 
     [Theory]

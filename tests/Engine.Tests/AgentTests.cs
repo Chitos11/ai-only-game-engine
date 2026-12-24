@@ -16,9 +16,8 @@ public sealed class AgentTests : IDisposable
         var cli = new GameCli<RelayGame, Move>
         {
             DefaultScene = Data("level.json"),
-            SceneType = typeof(Level),
             RegisterComponents = RelayGame.RegisterComponents,
-            Load = file => new RelayGame(GameJson.Read<Level>(file)),
+            Load = RelayGame.Load,
             Inspect = (game, id) => game.Snapshot(id)
         };
         using var output = new StringWriter();
