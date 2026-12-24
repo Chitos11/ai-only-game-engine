@@ -13,6 +13,7 @@ internal static class Program
         {
             DefaultScene = Path.Combine(AppContext.BaseDirectory, "data", "level.json"),
             SceneType = typeof(Level),
+            RegisterComponents = RelayGame.RegisterComponents,
             Load = path => new RelayGame(GameJson.Read<Level>(path)),
             Inspect = (game, id) => game.Snapshot(id),
             Play = Play,

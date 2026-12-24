@@ -17,6 +17,7 @@ public sealed class AgentTests : IDisposable
         {
             DefaultScene = Data("level.json"),
             SceneType = typeof(Level),
+            RegisterComponents = RelayGame.RegisterComponents,
             Load = file => new RelayGame(GameJson.Read<Level>(file)),
             Inspect = (game, id) => game.Snapshot(id)
         };
@@ -35,6 +36,12 @@ public sealed class AgentTests : IDisposable
         Assert.True(body.GetProperty("scene").GetProperty("properties").TryGetProperty("speed", out _));
         Assert.True(body.GetProperty("input").GetProperty("properties").TryGetProperty("x", out _));
         Assert.True(body.GetProperty("commands").TryGetProperty("verify", out _));
+        Assert.True(body.GetProperty("commands").TryGetProperty("inspect", out _));
+        var circle = body.GetProperty("components")[0];
+        Assert.Equal("engine.circle2d", circle.GetProperty("name").GetString());
+        Assert.Equal(1, circle.GetProperty("version").GetInt32());
+        var position = circle.GetProperty("schema").GetProperty("properties").GetProperty("position");
+        Assert.True(position.GetProperty("properties").TryGetProperty("x", out _));
     }
 
     [Theory]

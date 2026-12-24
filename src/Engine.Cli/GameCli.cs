@@ -30,6 +30,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     public Type? SceneType { get; init; }
     public required Func<string, TGame> Load { get; init; }
     public required Func<TGame, string?, object> Inspect { get; init; }
+    /// <summary>Use the game's registration method to discover components without loading a scene.</summary>
+    public Action<ComponentRegistry>? RegisterComponents { get; init; }
     public Action<TGame, Recording<TInput>?>? Play { get; init; }
     public Action<TGame, string>? Capture { get; init; }
     public string[] Renderers { get; init; } = [];
@@ -103,6 +105,14 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             ["validate"] = ["--scene", "--replay"],
             ["run"] = ["--scene", "--replay", "--ticks", "--entity"]
         };
+        ComponentRegistry? registry = null;
+        if (RegisterComponents != null && args.FirstOrDefault() is null or "help" or "--help" or "describe" or "inspect")
+        {
+            registry = new();
+            RegisterComponents(registry);
+            if (registry.Count > 0)
+                commands["inspect"] = ["--scene", "--replay", "--ticks", "--entity", "--component"];
+        }
         if (Play != null) commands["play"] = ["--scene", "--record"];
         if (Capture != null) commands["capture"] = ["--scene", "--replay", "--ticks", "--out"];
         if (OpenView != null)
@@ -131,6 +141,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         if (command == "report") return IssueReport.Write(options, Execute);
         if (command == "describe")
             return new { ok = true, commands, Renderers, support = IssueReport.Support, input = GameJson.Schema(typeof(TInput)),
+                components = registry?.Describe() ?? [],
                 scene = SceneType == null ? null : GameJson.Schema(SceneType),
                 replay = GameJson.Schema(typeof(Segment<TInput>[])), checks = GameJson.Schema(typeof(Checkpoint[])) };
 
@@ -147,6 +158,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
 
     private object RunGame(TGame game, string command, Dictionary<string, string> options)
     {
+        if (command == "inspect" && game.Components.Count == 0)
+            throw new ArgumentException("This game has no registered components.");
         Segment<TInput>[] replay = options.TryGetValue("--replay", out string? file)
             ? GameJson.Read<Segment<TInput>[]>(file) : [];
         if (replay.Any(segment => segment.Ticks <= 0))
@@ -217,6 +230,12 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             return new { ok = true, game.Tick, checks = checks.Length, game.Finished };
         }
         Advance(ticks);
+        if (command == "inspect")
+        {
+            var result = game.Components.Inspect(game.World, options.GetValueOrDefault("--entity"),
+                options.GetValueOrDefault("--component"));
+            return new { ok = true, game.TickRate, game.Tick, game.Finished, result.Entities, result.Unregistered };
+        }
         if (command == "capture")
         {
             using var view = CreateView();

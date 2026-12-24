@@ -14,6 +14,7 @@ public class RelayTests
     private static GameCli<RelayGame, Move> CreateCli(Action<RelayGame, Recording<Move>?>? play = null) => new()
     {
         DefaultScene = Data("level.json"),
+        RegisterComponents = RelayGame.RegisterComponents,
         Load = path => new RelayGame(GameJson.Read<Level>(path)),
         Inspect = (game, id) => game.Snapshot(id),
         Play = play
@@ -55,6 +56,23 @@ public class RelayTests
         Assert.Equal(116, game.Ship.Position.X);
         Assert.Equal(Outcome.Running, game.Status);
         Assert.DoesNotContain("camera", GameJson.Write(game.Snapshot(null)));
+    }
+
+    [Fact]
+    public void InspectReadsPlayerComponentsAtTheRequestedTick()
+    {
+        using var result = JsonDocument.Parse(Execute("inspect", "--scene", Data("level.json"),
+            "--replay", Data("hit.json"), "--ticks", "55", "--entity", "player"));
+        var root = result.RootElement;
+        Assert.Equal(55, root.GetProperty("tick").GetInt32());
+        Assert.Empty(root.GetProperty("unregistered").EnumerateArray());
+        var player = Assert.Single(root.GetProperty("entities").EnumerateArray());
+        Assert.Equal("player", player.GetProperty("id").GetString());
+        var components = player.GetProperty("components");
+        Assert.Equal("ship", components.GetProperty("relay.actor").GetProperty("kind").GetString());
+        var position = components.GetProperty("engine.circle2d").GetProperty("position");
+        Assert.Equal(332, position.GetProperty("x").GetSingle());
+        Assert.Equal(280, position.GetProperty("y").GetSingle());
     }
 
     [Fact]

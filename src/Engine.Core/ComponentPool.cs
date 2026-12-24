@@ -4,6 +4,7 @@ namespace Engine.Core;
 
 internal interface IComponentPool
 {
+    object? Find(Entity owner);
     void Remove(Entity owner);
 }
 
@@ -21,6 +22,9 @@ internal sealed class ComponentPool<T> : IComponentPool where T : notnull
     internal ComponentPool() => Items = _values.AsReadOnly();
 
     internal bool Has(Entity entity) => _indices.ContainsKey(entity);
+
+    object? IComponentPool.Find(Entity owner) =>
+        _indices.TryGetValue(owner, out int index) ? _values[index] : null;
 
     internal T Get(Entity entity) => _indices.TryGetValue(entity, out var index)
         ? _values[index] : throw new KeyNotFoundException($"'{entity.Id}' has no {typeof(T).Name}.");

@@ -45,8 +45,15 @@ public sealed class RelayGame : SystemSimulation<Move>
     public long TicksLeft => Level.TimeLimitSeconds * TickRate - Tick;
     public override bool Finished => Status != Outcome.Running;
 
+    public static void RegisterComponents(ComponentRegistry registry)
+    {
+        registry.Register<Actor>("relay.actor");
+        registry.Register<CircleBody2D>("engine.circle2d");
+    }
+
     public RelayGame(Level level) : base(60)
     {
+        RegisterComponents(Components);
         if (level.TimeLimitSeconds is < 1 or > 3600 || level.Speed is < 1 or > 600)
             throw new InvalidDataException("timeLimitSeconds must be 1..3600 and speed 1..600.");
         Level = level;
