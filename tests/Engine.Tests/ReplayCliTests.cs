@@ -179,6 +179,25 @@ public sealed class ReplayCliTests : IDisposable
     }
 
     [Fact]
+    public void AChangedFileIsDiagnosedBeforeTheNewSceneCanFailToLoad()
+    {
+        string recorded = Record()["sceneHash"]!.GetValue<string>();
+        File.WriteAllText(Scene, "broken scene");
+        var cli = new GameCli<Trial, int>
+        {
+            DefaultScene = Scene,
+            Load = _ => throw new InvalidDataException("Cannot load this scene."),
+            Inspect = (_, _) => new { }
+        };
+        var error = Invoke(cli, 2, "run", "--replay", Tape)["error"]!.ToString();
+        Assert.Contains(recorded, error);
+        Assert.Contains(SceneHash.FromFile(Scene), error);
+        var allowed = Invoke(cli, 2, "run", "--replay", Tape, "--scene-mismatch", "allow");
+        Assert.Contains("Cannot load", allowed["error"]!.ToString());
+        Assert.Single(allowed["warnings"]!.AsArray());
+    }
+
+    [Fact]
     public void AllowCannotBypassTickRateOrSeedChecks()
     {
         var saved = Record(739245);
