@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/Engine.Core/Engine.Core.csproj" />
     <Project Path="src/Engine.TwoD/Engine.TwoD.csproj" />
+    <Project Path="src/Engine.Physics2D/Engine.Physics2D.csproj" />
     <Project Path="src/Engine.ThreeD/Engine.ThreeD.csproj" />
     <Project Path="src/Engine.Direct3D11/Engine.Direct3D11.csproj" />
     <Project Path="src/Engine.Cli/Engine.Cli.csproj" />
