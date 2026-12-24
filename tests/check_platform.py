@@ -11,7 +11,7 @@ import tempfile
 WINDOWS = os.name == "nt"
 GAMES = {
     "Relay": {"win": (535, "won"), "hit": (56, "hit")},
-    "Sunpost": {"win": (410, "won"), "fall": (103, "fell")},
+    "Sunpost": {"win": (410, "delivered"), "fall": (103, "fell")},
     "Skyway": {"win": (380, "won"), "fall": (87, "fell")},
 }
 COMMANDS = {"describe", "validate", "run", "verify", "inspect", "snapshot", "trace", "diff", "report"}
