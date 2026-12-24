@@ -109,6 +109,17 @@ class ProxyTests(unittest.TestCase):
                 thread.join(2)
                 self.assertTrue(all(target == server.server_address for target in seen))
 
+    def test_direct_only_without_proxy_and_idle_timeout(self):
+        from gateway import Proxy, relay
+        target = ("chatgpt.com", 443)
+        left, right = socket.socketpair()
+        with left, right, patch.dict(os.environ, HTTPS_PROXY="", https_proxy=""), \
+                patch("gateway.socket.create_connection", return_value=left) as connect:
+            with Proxy().tunnel(target) as upstream, patch("gateway.select.select", return_value=([], [], [])) as wait:
+                self.assertEqual(relay(upstream, right), "idle")
+                self.assertEqual(wait.call_args.args[-1], 600)
+            self.assertEqual(connect.call_args.args[0], target)
+
     def test_verified_connect(self):
         from preflight import service_check
         for auth in (False, True):
@@ -148,7 +159,10 @@ import os, socket, urllib.parse
 p=urllib.parse.urlsplit(os.environ['HTTPS_PROXY'])
 assert p.username=='trial' and p.hostname=='127.0.0.1'
 assert os.statvfs(os.environ['CODEX_CA_CERTIFICATE']).f_flag & os.ST_RDONLY
-print(dict(os.environ))
+# Emit only hashes of the synthetic environment's fields, never the relay key.
+import hashlib
+for value in os.environ.values():
+    print(hashlib.sha256(value.encode()).hexdigest())
 for host, expected in [('else.invalid',b'403'),('chatgpt.com',b'407')]:
     with socket.create_connection((p.hostname,p.port),timeout=2) as c:
         c.sendall(('CONNECT '+host+':443 HTTP/1.1\\r\\n\\r\\n').encode())
@@ -156,8 +170,10 @@ for host, expected in [('else.invalid',b'403'),('chatgpt.com',b'407')]:
 """
                 p = isolated(self.assets, self.root / "work", "godot", ["python3", "-I", "-c", code], gateway=link)
                 self.assertEqual(p.returncode, 0)
-                self.assertFalse(any(x in p.stdout for x in (USER, PASSWORD, BASIC, "tiny%3Akey",
-                                                             str(self.ca), os.environ["HTTPS_PROXY"])))
+                import hashlib
+                hashes = p.stdout.splitlines()
+                for value in (USER, PASSWORD, BASIC, "tiny%3Akey", str(self.ca), os.environ["HTTPS_PROXY"]):
+                    self.assertNotIn(hashlib.sha256(value.encode()).hexdigest(), hashes)
             self.assertEqual(server.seen, [])
             self.assertEqual(stats["else.invalid"], {"host_denied": 1})
             self.assertEqual(stats["chatgpt.com"], {"auth_failed": 1})

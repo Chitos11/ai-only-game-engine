@@ -18,7 +18,7 @@ from fixtures import GODOT, ROOT, TASKS, LIBRARY, GAMES, prepare, prompt
 from gateway import SERVICES
 from grade import InvalidAnswer, grade
 from isolation import Assets, Judge, check_tree
-from preflight import PreflightError, preflight
+from preflight import PreflightError, preflight, service_check
 from processes import Session
 from records import counters
 from results import VALID, save, total
@@ -284,6 +284,7 @@ def main():
         if args.codex:
             assets = stack.enter_context(Assets())
             preflight(assets, args.codex)
+            service_check(assets)
             private_file(login / "auth.json")
 
         def worker(job, *, evidence):

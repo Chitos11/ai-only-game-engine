@@ -113,3 +113,62 @@ def preflight(assets, tool):
         except Exception:
             raise PreflightError(f"preflight {case} failed ({stage}), measurement refused") from None
         print(f"preflight {case} ok", flush=True)
+
+
+# The launcher has generated a loopback-only proxy. CONNECT to it using the
+# ephemeral relay key; no service request, account file or real CLI is needed.
+TLS_CHECK = """
+import base64, http.client, os, ssl, sys, urllib.parse
+proxy = urllib.parse.urlsplit(os.environ['HTTPS_PROXY'])
+assert proxy.hostname == '127.0.0.1' and proxy.username == 'trial'
+proof = base64.b64encode((proxy.username + ':' + proxy.password).encode()).decode()
+ctx = ssl.create_default_context()
+if os.getenv('CODEX_CA_CERTIFICATE'):
+    ctx.load_verify_locations(os.environ['CODEX_CA_CERTIFICATE'])
+for host in sys.argv[1:]:
+    client = http.client.HTTPSConnection(proxy.hostname, proxy.port, timeout=35, context=ctx)
+    client.set_tunnel(host, 443, headers={'Proxy-Authorization': 'Basic ' + proof})
+    try:
+        client.connect()
+        print(host, 'ok', flush=True)
+    except ssl.SSLCertVerificationError:
+        print(host, 'certificate', flush=True)
+    except OSError:
+        print(host, 'connection', flush=True)
+    finally:
+        client.close()
+"""
+
+
+def service_check(assets):
+    """Check both approved destinations before opening a login or attempt journal."""
+    from gateway import Gateway, ProxyError, SERVICES
+
+    counts = {}
+    try:
+        with tempfile.TemporaryDirectory() as work, tempfile.TemporaryDirectory(dir="/dev/shm") as area:
+            with Gateway(Path(area), {h: (h, 443) for h in SERVICES}, counts=counts) as link:
+                result = isolated(assets, Path(work), "godot",
+                                  ["python3", "-I", "-c", TLS_CHECK, *sorted(SERVICES)],
+                                  gateway=link, timeout=90)
+    except ProxyError as error:
+        raise PreflightError(str(error)) from None
+    except Exception:
+        raise PreflightError("service preflight failed (sandbox or certificate bundle)") from None
+
+    # Never report arbitrary stderr, headers, proxy names or rejected hostnames.
+    lines = result.stdout.splitlines()
+    failures = []
+    for host in sorted(SERVICES):
+        stats = counts.get(host, {})
+        if f"{host} ok" in lines and stats.get("connected"):
+            continue
+        reason = "certificate" if f"{host} certificate" in lines else "connection"
+        for label in ("proxy_refused", "dns_failed", "connect_failed", "name_mismatch", "auth_failed"):
+            if stats.get(label):
+                reason = label
+                break
+        failures.append(f"{host} {reason}")
+    if failures or result.returncode:
+        raise PreflightError("service preflight failed " + ", ".join(failures))
+    print("preflight service TLS ok", flush=True)

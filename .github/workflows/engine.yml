@@ -227,6 +227,7 @@ jobs:
         run: |
           if [[ "${{ matrix.group }}" == "isolation" ]]; then
             python3 -u bench/check_evidence.py
+            python3 -u bench/check_proxy.py
           fi
           if [[ "${{ matrix.suite }}" == "check_codex.py" ]]; then
             binary=$(sh bench/prepare_codex.sh)

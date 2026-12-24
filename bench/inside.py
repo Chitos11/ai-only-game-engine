@@ -16,7 +16,7 @@ class Tunnel(socketserver.BaseRequestHandler):
         with contextlib.suppress(OSError), socket.socket(socket.AF_UNIX) as peer:
             peer.connect("/run/relay.sock")
             while True:
-                readable, _, _ = select.select([self.request, peer], [], [], 100)
+                readable, _, _ = select.select([self.request, peer], [], [], 600)
                 if not readable:
                     return
                 for source in readable:

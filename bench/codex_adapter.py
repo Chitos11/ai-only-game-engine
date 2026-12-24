@@ -147,7 +147,8 @@ def invoke(assets, work, engine, prompt, plan, tool, login, metrics, evidence=No
         home = stack.enter_context(account(login, area, evidence))
         gateway = None
         if plan["hosts"]:
-            gateway = stack.enter_context(Gateway(area, {host: (host, 443) for host in plan["hosts"]}))
+            gateway = stack.enter_context(Gateway(area, {host: (host, 443) for host in plan["hosts"]},
+                                                  evidence=evidence))
         capture = None
         if evidence is not None:
             evidence.protect(home / "auth.json", gateway)

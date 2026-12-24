@@ -158,6 +158,15 @@ def isolated(assets, work, engine, command, *, stdin="", timeout=60, gateway=Non
         mount(assets.binary, "/opt/bin/godot")
     if gateway:
         mount(gateway, "/run/relay.sock")
+        # Pass only an explicitly configured bundle, never a directory or a host path in the environment.
+        for name in ("CODEX_CA_CERTIFICATE", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
+            if os.getenv(name):
+                bundle = Path(os.environ[name]).resolve(strict=True)
+                if not bundle.is_file():
+                    raise ValueError("invalid certificate bundle")
+                mount(bundle, "/run/service-ca.pem")
+                env["CODEX_CA_CERTIFICATE"] = "/run/service-ca.pem"
+                break
         mount(gateway.with_suffix(".key"), "/run/relay.key")
     if auth is not None:
         mount(auth, "/session", write=True)

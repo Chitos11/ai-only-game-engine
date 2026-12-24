@@ -92,16 +92,14 @@ def changes(seed, work, check):
             yield line if line.endswith("\n") else line + "\n"
 
 
-def items(output):
+def events(output):
     for line in output.splitlines():
         try:
             event = json.loads(line)
         except ValueError:  # A timeout can interrupt a JSONL line.
             continue
-        if isinstance(event, dict) and event.get("type") in ("item.started", "item.updated", "item.completed"):
-            item = event.get("item")
-            if isinstance(item, dict):
-                yield item
+        if isinstance(event, dict):
+            yield event
 
 
 class Evidence:
@@ -109,8 +107,14 @@ class Evidence:
         self.folder = folder
         self.number = number
         self.values = set()
+        self.network = {}
         self.invalid = False
         self.output = None
+
+    def protect_values(self, values):
+        for value in values:
+            self.values.update((value, json.dumps(value)[1:-1],
+                                json.dumps(value, ensure_ascii=False)[1:-1]))
 
     def protect(self, auth, gateway=None):
         """Inspect only validated, staged login versions while the account lock is held."""
@@ -124,8 +128,7 @@ class Evidence:
                 elif isinstance(value, str) and len(value) >= MIN_LOGIN_CHARS:
                     # Filter short account metadata before escaping, never the relay password.
                     # A submitted file can itself contain JSON with escaped values.
-                    self.values.update((value, json.dumps(value)[1:-1],
-                                        json.dumps(value, ensure_ascii=False)[1:-1]))
+                    self.protect_values((value,))
             if gateway:
                 password = gateway.with_suffix(".key").read_text()
                 if not password:
@@ -141,7 +144,27 @@ class Evidence:
     def render(self, seed, work):
         commands = {}
         answer = ""
-        for item in items(self.output):
+        errors = []
+        for event in events(self.output):
+            if event.get("type") in ("error", "turn.failed"):
+                # Scan every complete event before bounding the combined private text.
+                encoded = encode(event).decode()
+                self.check(encoded)
+                stack = [event]
+                while stack:
+                    value = stack.pop()
+                    if isinstance(value, dict):
+                        stack.extend(value.values())
+                    elif isinstance(value, list):
+                        stack.extend(value)
+                    elif isinstance(value, str):
+                        self.check(value)
+                errors.append(encoded)
+            if event.get("type") not in ("item.started", "item.updated", "item.completed"):
+                continue
+            item = event.get("item")
+            if not isinstance(item, dict):
+                continue
             if item.get("type") == "command_execution":
                 self.check(item.get("command") or "", item.get("aggregated_output") or "")
                 commands.setdefault(item["id"], {}).update(item)
@@ -158,7 +181,9 @@ class Evidence:
                 lines.append(line[:ATTEMPT_LIMIT - length])
             length += len(line)
         diff = "".join(lines)
-        result = dict(commands=[], diff="", last_answer="", truncated=False)
+        error_text = "\n".join(errors)
+        result = dict(commands=[], diff="", last_answer="", truncated=False,
+                      errors=fit(error_text, COMMAND_LIMIT - 2, tail=False), network=self.network)
         space = ATTEMPT_LIMIT - len(encode(result))
         records = [command_record(c) for c in commands.values()]
         sizes = dict(commands=len(encode(records)) - 2, diff=cost(diff), last_answer=cost(answer))
@@ -174,7 +199,8 @@ class Evidence:
             result["commands"].append(record)
         result["diff"] = fit(diff, sizes["diff"])
         result["last_answer"] = fit(answer, sizes["last_answer"])
-        result["truncated"] = (len(result["commands"]) != len(records) or any(r["truncated"] for r in records)
+        result["truncated"] = (result["errors"] != error_text or len(result["commands"]) != len(records)
+                               or any(r["truncated"] for r in records)
                                or len(result["diff"]) < length or result["last_answer"] != answer)
         data = encode(result)
         self.check(data.decode())
