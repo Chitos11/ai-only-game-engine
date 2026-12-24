@@ -119,6 +119,60 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(row["evidence"], "withheld")
         self.assertFalse(any(self.out.iterdir()))
 
+    def test_login_length_and_relay(self):
+        from evidence import Evidence
+        seed, work = self.root / "seed", self.root / "work"
+        seed.mkdir()
+        work.mkdir()
+        (work / "Program.cs").write_text("class Program { }\n")
+        auth = self.login / "auth.json"
+        gateway = self.root / "relay.sock"
+        gateway.with_suffix(".key").write_text("tiny-relay")
+        token = secrets.token_hex(8)
+        # Apply the cutoff to decoded characters, not bytes or JSON escape sequences.
+        cases = [
+            ("plan", {"plan": "pro", "tokens": [token]}, "project", False, "saved"),
+            ("short", {"a": "한" * 15, "b": token}, "한" * 15, False, "saved"),
+            ("boundary", {"a": token}, token, False, "withheld"),
+            ("unicode", {"a": "한" * 16}, "한" * 16, False, "withheld"),
+            ("short relay", {"a": token}, "tiny-relay", True, "withheld"),
+            ("relay only", {"plan": "pro"}, "project", True, "saved"),
+            ("no usable value", {"plan": "pro"}, "ok", False, "withheld"),
+            ("empty", {}, "ok", False, "withheld"),
+        ]
+        for number, (name, login, output, relay, expected) in enumerate(cases, 1):
+            with self.subTest(case=name):
+                auth.write_text(json.dumps(login))
+                record = Evidence(self.out, number)
+                record.protect(auth, gateway if relay else None)
+                record.output = transcript("build", output, "done")
+                self.assertEqual(record.save(seed, work), expected)
+                path = self.out / f"attempt-{number:04d}.json"
+                self.assertEqual(path.exists(), expected == "saved")
+                if path.exists():
+                    self.assertIn("+class Program { }", json.loads(path.read_bytes())["diff"])
+
+    def test_codex_resume_requires_first_record(self):
+        for status in ("withheld", "unavailable", None, "saved", "truncated"):
+            with self.subTest(status=status):
+                folder = self.out / str(status)
+                seen = []
+
+                def worker(job, *, evidence):
+                    seen.append(evidence.number)
+                    return dict(success(), evidence=status)
+
+                opts = dict(mode="codex", capture=True)
+                batch(sample(), folder, worker, stop_after_first=True, **opts)
+                self.assertEqual(seen, [1])
+                if status in ("saved", "truncated"):
+                    batch(sample(), folder, worker, resume=True, **opts)
+                    self.assertEqual(seen, list(range(1, 9)))
+                else:
+                    with self.assertRaisesRegex(ValueError, "evidence"):
+                        batch(sample(), folder, worker, resume=True, **opts)
+                    self.assertEqual(seen, [1])
+
     def test_escaped_login_and_invalid_login(self):
         from evidence import Evidence
         auth = self.login / "auth.json"
