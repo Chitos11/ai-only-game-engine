@@ -59,25 +59,14 @@ def failure_stage(output):
     if "access-checked" in output.splitlines():
         return "workload"
     for fragment, stage in (("uid map", "uid map"), ("gid map", "gid map"),
-                            ("Unknown option", "unsupported option"),
-                            ("Operation not permitted", "permission"), ("Permission denied", "permission"),
-                            ("No such file", "dependency"), ("private ", "access"),
+                            ("unknown option", "unsupported option"), ("mount proc", "proc denied"),
+                            ("bind mount: no such file", "bind missing"), ("bwrap:", "namespace"),
+                            ("not permitted", "permission"), ("permission denied", "permission"),
+                            ("no such file", "dependency"), ("private ", "access"),
                             ("unexpected interface", "network"), ("outbound connection", "network"),
-                            ("missing ", "dependency"), ("Traceback", "probe")):
-        if fragment in output:
-            if "bwrap:" not in output or stage in ("uid map", "gid map", "unsupported option"):
-                return stage
-    if "bwrap:" in output:
-        message = output.partition("bwrap:")[2].split("\n")[0].lower()
-        operation = next((name for name in ("proc", "bind", "loopback", "namespace", "mkdir",
-                          "symlink", "remount", "mount", "execvp", "seccomp", "capabilities", "chdir",
-                          "open", "stat", "option", "argument", "socket", "copy", "create", "fd")
-                          if name in message), "namespace")
-        reason = next((name for word, name in (("not permitted", "denied"), ("permission denied", "denied"),
-                       ("read-only", "read-only"), ("no such", "missing"), ("invalid", "invalid"),
-                       ("exists", "exists"), ("directory", "directory"), ("support", "unsupported"))
-                       if word in message), "failed")
-        return "namespace " + operation + " " + reason
+                            ("missing ", "dependency"), ("traceback", "probe")):
+        if fragment in output.lower():
+            return stage
     return "sandbox"
 
 

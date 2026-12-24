@@ -126,7 +126,15 @@ def isolated(assets, work, engine, command, *, stdin="", timeout=60, gateway=Non
                  "/etc/ssl/certs/ca-certificates.crt", "/etc/protocols", "/etc/services"):
         if Path(path).exists():
             mount(path)
+    # The outer sandbox always uses the system bwrap. Give the inner CLI the
+    # helper from its own release instead of a different host CLI interface.
+    bundled = tool.parent / "codex-resources/bwrap" if tool else None
+    if bundled and not bundled.is_file() and tool.parent.name == "bin":
+        bundled = tool.parent.parent / "codex-resources/bwrap"
     for name in COMMANDS + ["rg"]:
+        if name == "bwrap" and bundled and bundled.is_file():
+            mount(bundled, "/opt/bin/codex-resources/bwrap")
+            continue
         path = Path("/usr/bin") / name
         if path.is_file():
             mount(path.resolve(), path)
