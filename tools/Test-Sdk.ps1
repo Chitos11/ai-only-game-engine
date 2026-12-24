@@ -74,7 +74,12 @@ internal static class ProbeModules
         $data = Join-Path $publish 'data'
         $scene = & $game validate | ConvertFrom-Json
         if (!$scene.ok) { throw "Invalid generated level for $template" }
-        $null = & $game describe | ConvertFrom-Json
+        $description = & $game describe | ConvertFrom-Json
+        $level = Get-Content -LiteralPath (Join-Path $data 'level.json') -Raw
+        if ($description.scene.properties.format.const -ne 1 -or
+            !(Test-Json -Json $level -Schema ($description.scene | ConvertTo-Json -Depth 100))) {
+            throw "Published scene does not match the $template schema."
+        }
         $report = Join-Path $folder "$template.md"
         $draft = & $game report --out $report | ConvertFrom-Json
         if ($draft.published -ne $false -or !(Test-Path -LiteralPath $report) -or
@@ -88,16 +93,16 @@ internal static class ProbeModules
             $options = @('--entity', 'player')
         }
         $test = & $game verify --replay $replay --checks $checks @options | ConvertFrom-Json
-        if ($template -in 'sunpost', 'skyway') {
-            $state = & $game inspect --replay $replay --ticks 100 | ConvertFrom-Json
-            if (!$state.ok -or $state.unregistered.Count -ne 0 -or !$state.resources."$template.progress") {
-                throw "Incomplete state for $template"
-            }
-            $save = Join-Path $folder "$template.json"
-            $snapshot = & $game snapshot --replay $replay --ticks 100 --out $save | ConvertFrom-Json
-            if (!$snapshot.ok -or $snapshot.tick -ne 100 -or $snapshot.hash -ne (Get-FileHash $save).Hash) {
-                throw "Invalid snapshot for $template"
-            }
+        $tick = if ($template -eq 'relay') { 55 } else { 100 }
+        $state = & $game inspect --replay $replay --ticks $tick | ConvertFrom-Json
+        if (!$state.ok -or $state.unregistered.Count -ne 0 -or !$state.entities.Count -or
+            ($template -ne 'starter' -and !$state.resources."$template.progress")) {
+            throw "Incomplete state for $template"
+        }
+        $save = Join-Path $folder "$template.json"
+        $snapshot = & $game snapshot --replay $replay --ticks $tick --out $save | ConvertFrom-Json
+        if (!$snapshot.ok -or $snapshot.tick -ne $tick -or $snapshot.hash -ne (Get-FileHash $save).Hash) {
+            throw "Invalid snapshot for $template"
         }
         $image = Join-Path $folder "$template.png"
         $captureOptions = @()
