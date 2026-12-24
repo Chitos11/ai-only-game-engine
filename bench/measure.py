@@ -17,6 +17,7 @@ from fixtures import GODOT, ROOT, TASKS, LIBRARY, GAMES, prepare, prompt
 from gateway import SERVICES
 from grade import InvalidAnswer, grade
 from isolation import Assets, Judge, check_tree
+from preflight import PreflightError, preflight
 from processes import Session
 from records import counters
 from results import VALID, save, total
@@ -205,7 +206,7 @@ def batch(plan, folder, worker, resume=False, *, mode="mock", revision=None):
                 reason = row["reason"]
                 if reason == "quota":
                     return stop("quota")
-                if total(row) is None:
+                if total(row) is None and not (reason == "timeout" and limit == "unlimited"):
                     return stop("tokens_unknown")
                 commit(path, state)
                 if reason not in ("service_error", "grader_error"):
@@ -216,7 +217,8 @@ def batch(plan, folder, worker, resume=False, *, mode="mock", revision=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("plan", type=Path)
+    parser.add_argument("plan", type=Path, nargs="?")
+    parser.add_argument("--preflight", action="store_true", help="offline Codex checks only, no login")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--login-home", type=Path)
@@ -225,6 +227,21 @@ def main():
     mode.add_argument("--fake", choices=("start", "correct"))
     mode.add_argument("--codex", type=Path, help="standalone native Codex executable")
     args = parser.parse_args()
+    if args.codex and os.geteuid() == 0:
+        parser.error("Codex needs a regular user. Running as root prevents the inner uid map.")
+    if args.codex:
+        args.codex = args.codex.resolve(strict=True)
+        with args.codex.open("rb") as program:
+            if program.read(4) != b"\x7fELF" or not os.access(args.codex, os.X_OK):
+                parser.error("expected a standalone Linux executable")
+    if args.preflight:
+        if not args.codex or args.login_home or args.resume or args.out or args.plan:
+            parser.error("use --preflight with only --codex FILE")
+        with Assets() as assets:
+            preflight(assets, args.codex)
+        return 0
+    if not args.plan:
+        parser.error("a plan is required")
     plan = json.loads(args.plan.read_text(encoding="utf-8"))
     jobs = schedule(plan, preview=args.dry_run)
     if args.dry_run:
@@ -244,10 +261,6 @@ def main():
         if (args.login_home.is_symlink() or login.is_relative_to(ROOT) or folder.is_relative_to(login)
                 or login.is_relative_to(folder) or login.stat().st_mode & 0o077):
             parser.error("use a private, independent, dedicated login directory")
-        private_file(login / "auth.json")
-        with args.codex.open("rb") as program:
-            if program.read(4) != b"\x7fELF" or not os.access(args.codex, os.X_OK):
-                parser.error("expected a standalone Linux executable")
     elif args.login_home:
         parser.error("fake trials never use login files")
     session = Session(15)
@@ -256,6 +269,10 @@ def main():
         parser.error("measure only from a clean revision")
     with ExitStack() as stack:
         assets = None
+        if args.codex:
+            assets = stack.enter_context(Assets())
+            preflight(assets, args.codex)
+            private_file(login / "auth.json")
 
         def worker(job):
             nonlocal assets
@@ -275,6 +292,8 @@ if __name__ == "__main__":
         sys.exit(main())
     except KeyboardInterrupt:
         sys.exit("Interrupted. Inspect the journal before resuming.")
+    except PreflightError as error:
+        sys.exit(str(error))
     except Exception as error:
         # File, account and subprocess errors can contain private values.
         sys.exit(f"Measurement refused or interrupted ({type(error).__name__}). Check inputs and prerequisites.")

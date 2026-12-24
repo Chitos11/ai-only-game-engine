@@ -205,6 +205,8 @@ jobs:
           - group: isolated-engine
             suite: check_measure.py
             tests: Sandbox.test_engine
+          - group: codex
+            suite: check_codex.py
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -213,7 +215,7 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: Require bubblewrap for isolated calibration
-        if: matrix.suite == 'check_measure.py'
+        if: matrix.suite == 'check_measure.py' || matrix.suite == 'check_codex.py'
         run: |
           if ! command -v bwrap; then
             sudo apt-get update
@@ -221,7 +223,13 @@ jobs:
           fi
           bwrap --version
       - name: Calibrate headless tasks with scripted answers
-        run: python3 -u bench/${{ matrix.suite || 'check.py' }} ${{ matrix.tests }}
+        run: |
+          if [[ "${{ matrix.suite }}" == "check_codex.py" ]]; then
+            binary=$(sh bench/prepare_codex.sh)
+            python3 -u bench/check_codex.py "$binary"
+          else
+            python3 -u bench/${{ matrix.suite || 'check.py' }} ${{ matrix.tests }}
+          fi
 
   compare:
     needs: [windows, linux]

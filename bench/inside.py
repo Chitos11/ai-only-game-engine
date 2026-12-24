@@ -1,5 +1,7 @@
-"""Small launcher mounted on the private side. No host names or credentials."""
+"""Private launcher. Relay credentials exist only for this attempt."""
+import contextlib
 import os
+from pathlib import Path
 import select
 import socket
 import socketserver
@@ -10,7 +12,8 @@ import threading
 
 class Tunnel(socketserver.BaseRequestHandler):
     def handle(self):
-        with socket.socket(socket.AF_UNIX) as peer:
+        # A dropped or rejected connection must not put a traceback into JSONL.
+        with contextlib.suppress(OSError), socket.socket(socket.AF_UNIX) as peer:
             peer.connect("/run/relay.sock")
             while True:
                 readable, _, _ = select.select([self.request, peer], [], [], 100)
@@ -27,8 +30,10 @@ if os.path.exists("/run/relay.sock"):
     proxy = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Tunnel)
     proxy.daemon_threads = True
     threading.Thread(target=proxy.serve_forever, daemon=True).start()
+    password = Path("/run/relay.key").read_text()
     for key in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"):
-        os.environ[key] = "http://127.0.0.1:" + str(proxy.server_address[1])
+        os.environ[key] = f"http://trial:{password}@127.0.0.1:{proxy.server_address[1]}"
+    os.environ["NO_PROXY"] = os.environ["no_proxy"] = "127.0.0.1,localhost"
 
 print("isolated-command", flush=True)
 # Only JSONL on stdout leaves the tool. Stderr may contain account details.

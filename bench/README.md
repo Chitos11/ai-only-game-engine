@@ -21,18 +21,31 @@ python3 -c 'import json; p=json.load(open("bench/trial.json")); p.update(model="
 python3 bench/measure.py "$scratch/mock.json" --fake start --out "$scratch/demo"
 ```
 
-`--fake start`는 8개 모두 시작 상태를 채점한다. `--fake correct`는 기존 정답을 적용한다. 두 경우 모두 서비스 연결을 만들지 않으며 토큰과 명령 수는 합성값이다. 전체 재현은 `python3 -u bench/check_measure.py`로 한다. 이 검사는 중단과 재개, 20개 과제의 28개 조합에서 시작 상태의 실패 항목과 정답의 통과 여부도 확인한다. CI에서는 네 작업으로 나눈다.
+`--fake start`는 8개 모두 시작 상태를 채점한다. `--fake correct`는 기존 정답을 적용한다. 두 경우 모두 서비스 연결을 만들지 않으며 토큰과 명령 수는 합성값이다. `python3 -u bench/check_measure.py`는 중단과 재개, 20개 과제의 28개 조합에서 시작 상태의 실패 항목과 정답의 통과 여부도 확인한다. CI에서는 이 검사를 네 작업으로 나누고 공식 CLI 통합 검사를 별도로 실행한다.
+
+### 로그인 없이 공식 CLI 점검하기
+
+일반 사용자로 아래 명령을 실행한다. root에서는 내부 사용자 ID 매핑이 실패하므로 `--codex`는 시작할 때 거부한다. 준비 스크립트는 [공식 npm 배포본](https://registry.npmjs.org/@openai/codex/-/codex-0.180.0-linux-x64.tgz)을 받아 버전 0.180.0-linux-x64의 고정 SHA-512와 대조한다. 일치할 때만 새 임시 폴더에 `codex`, `codex-code-mode-host`, `rg`를 꺼낸다. `tar`와 `sha512sum`이 필요하다. 기존 설치와 로그인은 바꾸지 않는다.
+
+```sh
+CODEX_BIN=$(sh bench/prepare_codex.sh)
+python3 bench/measure.py --preflight --codex "$CODEX_BIN"
+python3 -u bench/check_codex.py "$CODEX_BIN"
+```
+
+- 두 번째 명령은 계획·구독·키·로그인 폴더 없이 실행한다. 새 작업 복사본에 가짜 로그인 파일을 두고 서비스 중계기 없이 `codex sandbox`에 실측과 같은 내부 권한 설정을 적용한다. 로그인 파일과 `/run` 차단, 외부 연결 차단, 로컬 소켓, 게임 재생, 저장소 복사본의 테스트 결과, Godot 가져오기와 실행을 확인한다. 하나라도 실패하면 중단한다. 실제 `--codex` 측정과 재개에서도 로그인 파일을 전달하거나 측정 기록을 만들기 전에 같은 점검을 거친다.
+- 세 번째 명령은 CI의 `pilot-codex`와 같은 검사다. 위 사전 점검과 함께, 외부 호스트 허용 목록이 빈 격리 환경에서 공식 `codex exec`와 루프백 가짜 응답 서버로 한 턴을 실행한다. 셸 명령 한 번과 별도 패치 한 번을 확인한다. 응답 두 건의 합성 사용량은 입력 40, 출력 6, 캐시 4다. 실제 모델의 성능이나 구독 인증을 검증하는 절차로 쓸 수 없다.
 
 ### 격리 범위
 
 - 매번 빈 루트에서 `/work`만 작업용으로 붙인다. 공통 시스템 라이브러리와 선별한 명령, 대상 런타임, 임시 홈, 가상 사용자 항목, 별도 `/proc`, 읽기 전용 `/docs`, 도구 실행 파일과 최소 설정만 노출한다. 엔진 개선 과제에는 원격과 원래 이력을 제거한 사본을 준다. `ai`, `bench`, CI, 로드맵, 이슈 검토 문서는 제외한다. 채점은 도구가 종료된 뒤 제출 사본에서 별도 격리로 한다. 채점에는 로그인과 통신 경로가 없다.
 - 지시 마지막에 두 엔진 모두 “공식 문서는 /docs 폴더에서 읽을 수 있어.” 한 문장만 추가한다. 엔진은 README, AGENTS, hybrid, platforms, action2d, 3d, REPORTING 및 각 프로젝트에 생성된 안내서를 쓴다. Godot은 고정 실행 파일의 `--headless --doctool` 클래스 XML을 제공한다. 시작할 때 `DOCS`에 각 문서 폴더의 파일 수와 바이트가 나온다.
-- 네트워크는 분리한다. 실제 모드에서만 로컬 CONNECT 프록시를 두며 호스트 쪽에서 계획의 `hosts`와 TLS ClientHello의 서버 이름을 검사한다. 허용 가능한 대상은 `chatgpt.com`, `auth.openai.com`의 443 포트뿐이다. 임의의 주소, 와일드카드, GitHub와 검색 사이트는 허용하지 않는다. TLS 인증서 검증은 클라이언트가 맡는다. 도구가 프록시를 무시하거나 다른 필수 호스트를 요구하면 연결이 실패한다.
+- 바깥 네트워크 공간에는 루프백만 있다. 내부 권한은 .NET 초기화용 임시 홈 쓰기와 테스트 호스트가 쓰는 로컬 소켓을 허용한다. 바깥의 CONNECT 중계기는 시도마다 새로 만든 인증값을 요구한다. 도구에만 인증된 프록시 주소를 주고 `shell_environment_policy.exclude`로 명령 환경에서 프록시 변수를 뺀다. 중계기는 계획의 `hosts`와 TLS ClientHello의 서버 이름을 검사한다. 실측에서 허용 가능한 대상은 `chatgpt.com`, `auth.openai.com`의 443 포트뿐이다. 임의 주소, 와일드카드, GitHub와 검색 사이트는 허용하지 않는다. 인증서 검증은 클라이언트가 맡는다. 도구가 프록시를 무시하거나 다른 필수 호스트를 요구하면 연결이 실패한다.
 
 ### 실제 측정 전에 사용자가 할 일
 
 1. **모델 선택.** 계정에서 사용할 수 있는 Codex 모델 ID와 추론 수준을 확인한다. 저장소 밖에 `bench/trial.json`을 복사하고 `model`과 `reasoning`만 먼저 채운다. 예시는 `gpt-6.3-astra`, `medium`이다. 같은 계획을 두 엔진에 적용한다. 전체 반복 수는 시험 결과를 보고 결정한다.
-2. **구독 로그인.** 신뢰하는 Linux 환경에서 공식 Codex CLI의 독립 실행 파일을 확인한다. `CODEX_BIN`은 네이티브 ELF 파일을 가리켜야 한다. npm의 JS 진입점은 쓸 수 없다. `LOGIN_DIR`은 저장소와 결과 밖의 측정 전용 디렉터리(0700)다. 이미 전용 파일 로그인이 있다면 재사용한다. 없다면 사용자가 별도로 `CODEX_HOME="$LOGIN_DIR" "$CODEX_BIN" -c 'cli_auth_credentials_store="file"' login`을 실행해 ChatGPT 구독으로 로그인한다. `auth.json`은 소유자만 읽고 쓰는 일반 파일(0600)이어야 한다. API 키와 공유 로그인 사본을 사용하지 않는다.
+2. **구독 로그인.** 사전 점검을 통과한 네이티브 ELF 파일을 `CODEX_BIN`으로 쓴다. npm의 JS 진입점은 쓸 수 없다. 보조 파일도 같은 배포본에서 가져온다. `LOGIN_DIR`은 저장소와 결과 밖의 측정 전용 디렉터리(0700)다. 이미 전용 파일 로그인이 있다면 재사용한다. 없다면 사용자가 별도로 `CODEX_HOME="$LOGIN_DIR" "$CODEX_BIN" -c 'cli_auth_credentials_store="file"' login`을 실행해 ChatGPT 구독으로 로그인한다. `auth.json`은 소유자만 읽고 쓰는 일반 파일(0600)이어야 한다. API 키와 공유 로그인 사본을 사용하지 않는다.
 3. **위험 확인.** 구독 한도와 크레딧·추가 사용 설정을 확인한다. 같은 계정의 다른 작업까지 한도에 걸릴 수 있다. 전용 로그인을 동시에 쓰는 세션을 모두 종료하고, 실제 CLI의 내부 파일 차단 정책과 서비스 연결 조건을 확인한 뒤에만 시작한다. 시험 중에는 동시에 하나만 실행한다.
 
 실제 측정이 승인된 뒤에만 다음 명령을 쓴다. `PLAN`은 채운 JSON, `OUT`은 저장소·로그인 밖의 새 비공개 결과 폴더다. 중단 후에는 원래 명령 끝에 `--resume`을 붙인다.
@@ -44,20 +57,20 @@ python3 bench/measure.py "$PLAN" --codex "$CODEX_BIN" --login-home "$LOGIN_DIR" 
 
 **로그인 위험과 갱신.** 전용 폴더를 잠그고 `auth.json`만 임시 메모리 파일 시스템의 `CODEX_HOME`으로 전달한다. 개인 설정·MCP 구성·기록·기억은 전달하지 않는다. Codex의 파일 로그인은 약 8일이 지나거나 401을 받으면 자체 갱신할 수 있다. 변경이 있으면 원본의 동시 변경 여부를 검사한 뒤 전용 파일을 교체한다. 기존 시드로 덮어쓰지 않는다. 동시 갱신, 강제 종료, 토큰 폐기 시 이전 로그인이 무효가 될 수 있다. 이런 경우 사용자가 전용 로그인을 복구한다.
 
-바깥 격리만으로는 같은 권한의 하위 명령이 로그인 파일을 읽을 수 있다. 가짜 파일로 이 한계를 확인했다. Codex 내부 권한 프로필에서도 `/session`과 `/run` 읽기, 명령의 네트워크를 막도록 설정했다. 실제 CLI의 적용 여부와 우회 불가능성은 확인하지 않았다. 신뢰할 수 없는 도구에 로그인 파일을 제공하지 않는다. 자유 형식 출력, 표준 오류, 프로젝트, 계정 파일, 명령 로그를 보관하지 않는다.
+바깥 격리만으로는 같은 권한의 하위 명령이 로그인 파일을 읽을 수 있다. 공식 CLI의 내부 프로필에서 `/session`과 `/run` 읽기 차단을 가짜 파일로 확인한다. 하위 명령은 루프백 중계기 포트에 접근할 수 있으므로 중계기 인증과 환경 변수 제외가 모두 필요하다. 실계정 로그인과 갱신, 실제 서비스 연결은 이 검사에 포함하지 않는다. 신뢰할 수 없는 도구에 로그인 파일을 제공하지 않는다. 자유 형식 출력, 표준 오류, 프로젝트, 계정 파일, 명령 로그를 보관하지 않는다.
 
 ### 도구와 기록 형식
 
 2026-12-24에 확인한 [Codex CLI 0.180.0](https://github.com/openai/codex/releases/tag/rust-v0.180.0) 기준이다. [비대화형 실행](https://developers.openai.com/codex/noninteractive), [옵션](https://developers.openai.com/codex/cli/reference), [설정](https://developers.openai.com/codex/config-reference), [권한](https://developers.openai.com/codex/permissions), [로그인](https://developers.openai.com/codex/auth), [갱신](https://developers.openai.com/codex/auth/ci-cd-auth), [모델](https://developers.openai.com/codex/models), [이벤트 정의](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/exec/src/exec_events.rs)를 참고했다.
 
-- `codex_adapter.py`는 `codex exec --json --ephemeral --skip-git-repo-check --ignore-user-config --ignore-rules`에 모델·추론 수준과 같은 설정을 주고 표준 입력으로 지시한다. ChatGPT 파일 로그인만 쓰고 웹 검색, 앱, 플러그인, 기억, 훅과 하위 에이전트를 끈다. 새 도구는 이 연결 부분에서 분리한다.
+- `codex_adapter.py`는 `codex exec --json --ephemeral --skip-git-repo-check --ignore-user-config --ignore-rules --web-search disabled`에 `--model`과 `--effort`를 주고 표준 입력으로 지시한다. 실측에는 ChatGPT 파일 로그인만 쓰고 웹 검색, 앱, 플러그인, 기억, 훅과 하위 에이전트를 끈다. 새 도구는 이 연결 부분에서 분리한다.
 - JSONL의 `turn.completed.usage`에서 입력·출력·캐시를 읽고 `command_execution` 항목은 같은 ID를 한 번만 센다. 한 셸 안의 하위 명령은 별도로 세지 않는다. 기존 `--metrics`와 같은 JSON으로 전달한다. 출력에 요청 모델과 일치하는 명시적 이름이 있을 때만 `model`에 넣는다. 공식 이벤트에서 모델명이 보장되지 않으며 누락값은 `null`이다. `model_requested`는 사용자 선택이다. `turn.failed`와 오류의 구독 한도 문구 판별은 가짜 출력으로만 확인했다. 알 수 없는 오류·형식 오류는 `service_error`다.
 
 ### 계획과 재개
 
 - `tool`은 `codex`, `tasks`는 과제별 엔진 목록이다. `repeats`번 순회하며 `seed`로 과제 순서를 섞는다. 같은 과제의 두 엔진은 연속으로 배치하고 먼저 나오는 엔진을 과제와 반복 사이에 교대한다. 전용 과제는 `engine`만 허용한다.
 - `timeout`은 시도당 AI 실행 시간(초)이다. 준비와 채점 시간은 별도로 기록한다. `max_attempts`는 중단·한도 도달·재시도까지 포함한다. 시험은 8건, 1회 1,800초, 총 12회 이내다. `grader_error`와 `service_error`만 `retries`회까지 자동으로 다시 시도한다. 소진된 건은 제외 건수로 남긴다. `quota`면 즉시 중지하고 한도가 풀린 후 재개한다.
-- `max_tokens`는 양의 정수 또는 명시적 `"unlimited"`다. 매 시도 후 전체 입력과 출력 합을 확인한다. 입력에 포함된 캐시를 두 번 더하지 않는다. **한 번의 시도 중 한도를 넘을 수 있다.** 한도에 이르면 다음 시도를 시작하지 않는다. 입력·출력 수를 모르면 무제한이어도 중지한다. 유한 계획은 누락 시 재개할 수 없고 무제한 계획은 확인 후 명시적으로 재개할 수 있다.
+- `max_tokens`는 양의 정수 또는 명시적 `"unlimited"`다. 매 시도 후 전체 입력과 출력 합을 확인한다. 입력에 포함된 캐시를 두 번 더하지 않는다. **한 번의 시도 중 한도를 넘을 수 있다.** 한도에 이르면 다음 시도를 시작하지 않는다. 무제한 계획에서 AI 실행 시간 초과로 사용량을 알 수 없으면 `tokens: null`을 남기고 다음 건으로 진행한다. 유한 계획에서 누락이 있거나, 무제한이라도 다른 사유로 사용량을 모르면 중지한다. 유한 계획은 누락 시 재개할 수 없고 무제한 계획은 확인 후 명시적으로 재개할 수 있다.
 - `attempts.json`에 실행 전 `running`을 먼저 쓰고 매번 원자적으로 교체한다. 중단된 시도는 `interrupted`로 남기고 새 시도로 잇는다. 계획 내용, 커밋, 도구 모드 또는 Godot 버전이 바뀌면 재개를 거부한다. 같은 결과 폴더를 동시에 사용하지 않는다. 종료 시 `stop`과 시도·채점 건수를 확인한다. `complete`도 오류 소진으로 채점 수가 부족할 수 있다.
 
 ### 집계 방법

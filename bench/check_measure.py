@@ -162,6 +162,18 @@ class Contracts(unittest.TestCase):
         self.assertTrue(any(s.startswith("shell_environment_policy.exclude=") and "PROXY" in s
                             for s in settings))
 
+    def test_gateway_rotation(self):
+        from gateway import Gateway
+        keys = set()
+        for _ in range(2):
+            with Gateway(self.folder, {}) as address:
+                key = address.with_suffix(".key")
+                self.assertEqual(key.stat().st_mode & 0o077, 0)
+                keys.add(key.read_bytes())
+            self.assertFalse(key.exists())
+            self.assertFalse(address.exists())
+        self.assertEqual(len(keys), 2)
+
     def test_preflight_gates_real_measurement(self):
         import measure
         plan = self.folder / "plan.json"

@@ -1,5 +1,7 @@
 """A CONNECT allowlist outside the trial's network namespace. No request logging."""
+import base64
 import contextlib
+import secrets
 import select
 import socket
 import socketserver
@@ -63,10 +65,21 @@ class Request(socketserver.StreamRequestHandler):
                     or fields[2] not in (b"HTTP/1.0", b"HTTP/1.1")):
                 self.request.sendall(b"HTTP/1.1 403 Forbidden\r\n\r\n")
                 return
+            auth = []
             for _ in range(32):
-                if self.rfile.readline(4096) == b"\r\n":
+                line = self.rfile.readline(4096)
+                if line == b"\r\n":
                     break
+                if not line.endswith(b"\r\n"):
+                    return
+                field, _, value = line.partition(b":")
+                if field.lower() == b"proxy-authorization":
+                    auth.append(value.strip())
             else:
+                return
+            if len(auth) != 1 or not secrets.compare_digest(auth[0], self.server.proof):
+                self.request.sendall(b"HTTP/1.1 407 Proxy Authentication Required\r\n"
+                                     b'Proxy-Authenticate: Basic realm="trial"\r\n\r\n')
                 return
             host, target = routes[fields[1]]
             self.request.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
@@ -85,7 +98,17 @@ def Gateway(folder, routes):
         if host not in SERVICES or target != (host, 443):
             raise ValueError("invalid gateway route")
     address = folder / "relay.sock"
-    with socketserver.ThreadingUnixStreamServer(str(address), Request) as server:
+    # Only the launcher gets the short-lived password. Never pass it as an
+    # argument or persist it in the login file, journal or project.
+    key = address.with_suffix(".key")
+    password = secrets.token_hex(32)
+    with contextlib.ExitStack() as cleanup:
+        with key.open("x") as f:
+            cleanup.callback(key.unlink, missing_ok=True)
+            key.chmod(0o600)
+            f.write(password)
+        server = cleanup.enter_context(socketserver.ThreadingUnixStreamServer(str(address), Request))
+        server.proof = b"Basic " + base64.b64encode(("trial:" + password).encode())
         server.daemon_threads = True
         server.routes = {f"{k}:443".encode(): (k, v) for k, v in routes.items()}
         thread = threading.Thread(target=server.serve_forever, args=(.05,), daemon=True)

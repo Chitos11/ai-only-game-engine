@@ -150,11 +150,21 @@ def isolated(assets, work, engine, command, *, stdin="", timeout=60, gateway=Non
         mount(assets.binary, "/opt/bin/godot")
     if gateway:
         mount(gateway, "/run/relay.sock")
+        mount(gateway.with_suffix(".key"), "/run/relay.key")
     if auth is not None:
         mount(auth, "/session", write=True)
         env["CODEX_HOME"] = "/session"
     if tool:
         mount(tool, "/opt/bin/codex")
+        host = tool.with_name("codex-code-mode-host")
+        if host.is_file():
+            mount(host, "/opt/bin/codex-code-mode-host")
+            # Accept both the extracted trio and the npm vendor layout.
+            rg = tool.with_name("rg")
+            if not rg.is_file() and tool.parent.name == "bin":
+                rg = tool.parent.parent / "codex-path/rg"
+            if rg.is_file():
+                mount(rg, "/opt/bin/rg")
     if not auth:
         args.append("--disable-userns")
     if grading:

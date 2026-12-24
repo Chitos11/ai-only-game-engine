@@ -70,24 +70,32 @@ def parse(output, status, requested):
                             cache=tokens("cached_input_tokens")))
 
 
-def argv(plan):
-    # The inner profile additionally hides account storage from model shell calls.
-    # The outer namespace never relies on the CLI honouring these preferences.
+def settings():
+    # The inner profile needs loopback for VSTest. Only the outer namespace
+    # has a relay, and the CLI's child processes must not inherit its credentials.
     options = [
         'forced_login_method="chatgpt"', 'cli_auth_credentials_store="file"',
-        'approval_policy="never"', 'web_search="disabled"', 'allow_login_shell=false',
+        'approval_policy="never"', 'allow_login_shell=false',
         'check_for_update_on_startup=false', 'analytics.enabled=false', 'features.memories=false',
         'features.plugins=false', 'features.standalone_web_search=false',
         'features.apps=false', 'features.multi_agent=false', 'features.hooks=false',
-        'model_reasoning_effort=' + json.dumps(plan["reasoning"]),
+        'shell_environment_policy.exclude=["*PROXY*"]',
         'default_permissions="trial"',
         'permissions.trial.filesystem={":root"="read","/work"="write","/tmp"="write",'
-        '"/session"="deny","/run"="deny"}',
-        'permissions.trial.network.enabled=false',
+        '"/home/test"="write","/session"="deny","/run"="deny"}',
+        'permissions.trial.network.enabled=true',
     ]
+    return [arg for setting in options for arg in ("-c", setting)]
+
+
+def sandbox(command):
+    return ["/opt/bin/codex", "sandbox", *settings(), "--permission-profile", "trial", "--", *command]
+
+
+def argv(plan):
     return ["/opt/bin/codex", "exec", "--json", "--ephemeral", "--skip-git-repo-check",
             "--ignore-user-config", "--ignore-rules", "--model", plan["model"],
-            *(arg for setting in options for arg in ("-c", setting)), "-"]
+            "--web-search", "disabled", "--effort", plan["reasoning"], *settings(), "-"]
 
 
 def private_file(path):
