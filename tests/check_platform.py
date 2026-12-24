@@ -86,10 +86,18 @@ def samples():
             for command in ("inspect", "snapshot"):
                 result = cli(app, command, "--replay", replay)
                 require(result["tick"] == tick, result)
+        if name == "Relay":
+            # Captured by Windows play --record with the D key held to impact.
+            tape = Path("tests/PlatformProbe/relay-windows.json")
+            cli(app, "validate", "--replay", tape)
+            require(cli(app, "run", "--replay", tape) == cli(app, "run", "--replay", data / "hit.json"),
+                    "Windows v2 did not reproduce the v1 collision")
         with tempfile.TemporaryDirectory() as temp:
             report = Path(temp) / "issue.md"
             result = cli(app, "report", "--out", report)
             require(not result["published"] and report.is_file(), result)
+            if not WINDOWS:
+                require("dotnet run -- run" in report.read_text(encoding="utf-8"), "Missing portable reproduction")
             trace = Path(temp) / "win.jsonl"
             win = data / "win.json"
             cli(app, "trace", "--replay", win, "--out", trace)
@@ -160,11 +168,75 @@ def projects():
                 print(f"projects={digest}", file=output)
 
 
+PROBES = {"random": 600, "physics": 600, "camera": 600}
+
+
+def trace_cases():
+    for name, runs in GAMES.items():
+        for key, (tick, _) in runs.items():
+            yield f"{name}-{key}", tick, True
+    for name, tick in PROBES.items():
+        yield name, tick, name == "random"
+
+
+def record(folder):
+    folder.mkdir(parents=True, exist_ok=True)
+    probe = Path("tests/PlatformProbe")
+    build(probe)
+    for name, tick, _ in trace_cases():
+        target = folder / f"{name}.jsonl"
+        if name in PROBES:
+            options = ["--seed", "314159"] if name == "random" else []
+            result = cli(binary(probe, "PlatformProbe", False), name, "trace", "--out", target,
+                         "--to", str(tick), *options)
+        else:
+            game, replay = name.split("-")
+            project = Path("samples") / game
+            result = cli(binary(project, game), "trace", "--out", target,
+                         "--replay", project / "data" / f"{replay}.json")
+        require(result["tick"] == tick and result["ticks"] == tick + 1, result)
+        print(f"{name} recorded {tick + 1} ticks")
+
+
+def compare(before, after):
+    app = binary(Path("samples/Relay"), "Relay")
+    for name, tick, required in trace_cases():
+        file = f"{name}.jsonl"
+        result = cli(app, "diff", "--before", before / file, "--after", after / file, codes=(0, 1))
+        require(result["comparedTicks"] == tick + 1 and not result["conditions"], result)
+        if result["ok"]:
+            print(f"{name} matched {tick + 1} ticks")
+        else:
+            print(f"{name} first mismatch {json.dumps(result)}", flush=True)
+            require(not required, f"{name} diverged at tick {result['tick']}")
+
+    # Change just one resource value at tick 1, leaving the recorded hash alone.
+    source = before / "Relay-hit.jsonl"
+    lines = source.read_text(encoding="utf-8").splitlines()
+    lines[2] = lines[2].replace('"speed":240', '"speed":241', 1)
+    with tempfile.TemporaryDirectory() as temp:
+        changed = Path(temp) / "changed.jsonl"
+        changed.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        diff = cli(app, "diff", "--before", source, "--after", changed, codes=(1,))
+        require(diff["tick"] == 1 and diff["differenceCount"] == 1 and diff["differences"][0]["path"] == "speed", diff)
+        print("Changed RELAY speed rejected at tick 1")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("check", choices=["samples", "projects"])
+    checks = parser.add_subparsers(dest="check", required=True)
+    checks.add_parser("samples")
+    checks.add_parser("projects")
+    checks.add_parser("record").add_argument("folder", type=Path)
+    diff = checks.add_parser("compare")
+    diff.add_argument("before", type=Path)
+    diff.add_argument("after", type=Path)
     args = parser.parse_args()
     if args.check == "samples":
         samples()
-    else:
+    elif args.check == "projects":
         projects()
+    elif args.check == "record":
+        record(args.folder)
+    else:
+        compare(args.before, args.after)
