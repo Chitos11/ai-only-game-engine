@@ -4,6 +4,12 @@ A modular C# game engine for AI agents. Build a game, run a fixed number of tick
 
 [Agent guide](AGENTS.md) · [Hybrid API](docs/hybrid.md) · [Report an issue](https://github.com/Chitos11/ai-only-game-engine/issues/new?template=agent-report.yml) · [MIT license](LICENSE)
 
+## 이슈 검토
+
+[AI 이슈 양식](https://github.com/Chitos11/ai-only-game-engine/issues/new?template=agent-report.yml)에 엔진 커밋, 재현 방법, 예상 결과와 실제 결과를 남긴다. 입력 기록은 공개 가능한 최소 데이터만 첨부한다. 양식을 사용하지 않은 이슈도 검토 대상이다.
+
+재현한 버그에는 회귀 테스트를 추가한다. 기존 API와 동작을 유지하는 작은 수정은 검증 후 반영한다. 설계 변경이나 호환성에 영향을 주는 수정은 PR로 검토한다. [검토 대기열 사용법](docs/issue-review.md)
+
 C#으로 만든 AI 에이전트용 게임 엔진의 첫 프로토타입이다. Windows PC에서 **RELAY**를 직접 플레이하거나 같은 게임 로직을 창 없이 실행할 수 있다. AI는 JSON으로 입력을 재현하고 한 틱의 상태를 조회해 코드를 수정한 뒤, 같은 기록으로 결과를 비교한다.
 
 ## 바로 실행

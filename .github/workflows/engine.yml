@@ -24,6 +24,11 @@ jobs:
         run: dotnet build GameEngine.slnx -c Release
       - name: Run regression tests
         run: dotnet test GameEngine.slnx -c Release --no-build
+      - name: Check issue pagination and deduplication with mock data
+        shell: pwsh
+        run: |
+          $test = Invoke-Pester ./tests/Review-Issues.Tests.ps1 -PassThru
+          if ($test.FailedCount -ne 0 -or $test.PassedCount -ne 1) { throw 'Queue regression failed' }
       - name: Verify the published CLI
         shell: pwsh
         run: |
