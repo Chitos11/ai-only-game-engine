@@ -57,7 +57,9 @@ public sealed class ExecutionTests : IDisposable
         string path = Path.Combine(_temp, "failed.json");
         var error = Failure("play", "--record", path);
         Assert.True(error.GetProperty("recordingSaved").GetBoolean());
-        Assert.Equal([new Segment<int>(2, 7), new Segment<int>(1, 8)], GameJson.Read<Segment<int>[]>(path));
+        var replay = Replay<int>.Read(path);
+        Assert.Equal(2, replay.Format);
+        Assert.Equal([new Segment<int>(2, 7), new Segment<int>(1, 8)], replay.Inputs);
         Assert.Equal(2, Cli.Run(["play", "--record", path], TextWriter.Null, TextWriter.Null));
         Failure("run", "--replay", path);
     }

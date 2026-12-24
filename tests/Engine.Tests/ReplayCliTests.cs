@@ -201,6 +201,58 @@ public sealed class ReplayCliTests : IDisposable
     }
 
     [Fact]
+    public void SeededPlaybackUsesTheRecordedSeedAndMatchesEveryHashAfterRestart()
+    {
+        var hashes = new List<string>();
+        var cli = new GameCli<Trial, int>
+        {
+            DefaultScene = Scene,
+            RegisterComponents = RandomStreams.Register,
+            Load = _ => throw new InvalidOperationException("Expected the seed-aware loader."),
+            LoadWithSeed = (_, seed) => new Trial(seed),
+            Inspect = (game, _) => new { game.World.GetResource<RandomStreams>().Seed },
+            Play = (game, tape) =>
+            {
+                var seed = game.World.GetResource<RandomStreams>().Seed;
+                game.Step(9);
+                tape!.Append(9);
+                game = new Trial(seed);
+                tape.Clear();
+                hashes.Add(game.StateHash());
+                for (int i = 0; i < 10; i++)
+                {
+                    tape.Append(i);
+                    game.Step(i);
+                    hashes.Add(game.StateHash());
+                }
+            }
+        };
+        Assert.Contains("--seed", Invoke(cli, 0, "--help")["commands"]!["play"]!.ToJsonString());
+        Assert.Equal(0, Invoke(cli, 0, "run")["state"]!["seed"]!.GetValue<long>());
+        foreach (string invalid in new[] { "-1", "9007199254740992", "1.5", "1e2", "abc" })
+            Invoke(cli, 2, "run", "--seed", invalid);
+        foreach (long seed in new[] { 19L, RandomStreams.MaxSeed })
+        {
+            string path = Path.Combine(_dir, $"{seed}.json");
+            hashes.Clear();
+            Invoke(cli, 0, "play", "--seed", seed.ToString(), "--record", path);
+            Assert.Equal(seed, Replay<int>.Read(path).Metadata!.Seed);
+            Assert.Equal(10, Replay<int>.Read(path).Inputs.Length);
+            string[] run = ["run", "--replay", path];
+            Assert.Equal(seed, Invoke(cli, 0, run)["state"]!["seed"]!.GetValue<long>());
+            Invoke(cli, 0, [.. run, "--seed", seed.ToString()]);
+            Invoke(cli, 2, [.. run, "--seed", "0"]);
+            for (int i = 0; i < hashes.Count; i++)
+            {
+                var snapshot = Invoke(cli, 0, "snapshot", "--replay", path, "--ticks", i.ToString());
+                Assert.Equal(hashes[i], snapshot["hash"]!.GetValue<string>());
+            }
+        }
+        Invoke(cli, 0, "play", "--record", Tape);
+        Assert.Equal(0, Replay<int>.Read(Tape).Metadata!.Seed);
+    }
+
+    [Fact]
     public void HelpAndDescribeExposeSupportedFlagsAndBothRecordingForms()
     {
         var help = Invoke(Cli(), 0, "--help");

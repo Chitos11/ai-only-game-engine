@@ -371,7 +371,10 @@ public class RelayTests
         {
             Assert.Equal(0, player.Run(["play", "--record", path], TextWriter.Null, TextWriter.Null));
             Assert.Equal(2, player.Run(["play", "--record", path], TextWriter.Null, TextWriter.Null));
-            var segment = Assert.Single(GameJson.Read<Segment<Move>[]>(path));
+            var replay = Replay<Move>.Read(path);
+            Assert.Equal(2, replay.Format);
+            Assert.Null(replay.Metadata!.Seed);
+            var segment = Assert.Single(replay.Inputs);
             Assert.Equal(56, segment.Ticks);
             Assert.Equal(Execute("run", "--replay", Data("hit.json")), Execute("run", "--replay", path));
         }
