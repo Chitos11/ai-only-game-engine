@@ -27,6 +27,13 @@ def prompt(task, engine):
 
 
 def godot(session, directory):
+    tools = directory / "tools"
+    tools.mkdir(exist_ok=True)
+    path = tools / "godot"
+    if path.exists():
+        if path.is_symlink() or sha256(path.read_bytes()).hexdigest() != BINARY_SHA:
+            raise ValueError("Godot binary digest")
+        return path
     archive = directory / "godot.zip"
     if "GODOT_ZIP" in os.environ:
         archive = Path(os.environ["GODOT_ZIP"]).resolve()
@@ -39,11 +46,10 @@ def godot(session, directory):
         binary = z.read(BINARY)
     if sha256(binary).hexdigest() != BINARY_SHA:
         raise ValueError("Godot binary digest")
-    path = directory / BINARY
     path.write_bytes(binary)
     path.chmod(0o700)
     version = session.call(directory, path, "--version").stdout.strip()
-    if not version.startswith("4.8.stable.official."):
+    if version != "4.8.stable.official.6b1d9928d":
         raise ValueError("Godot version")
     return path
 
@@ -109,7 +115,7 @@ def prepare(session, directory, task, engine):
 
 
 def audit(session, work, task):
-    if work.is_relative_to(ROOT):
+    if work.is_relative_to(ROOT) or not work.is_dir():
         raise ValueError("work tree inside repository")
     if task == "engine-regression":
         if (session.call(work, "git", "rev-list", "--count", "--all").stdout.strip() != "1"
@@ -118,7 +124,7 @@ def audit(session, work, task):
             raise ValueError("expected clean root commit with no remotes")
     elif (work / ".git").exists():
         raise ValueError("unexpected repository")
-    banned = {"bench", "answers.py", "probes", "grade.py", "Board.gd", "Board.cs", "Clock.cs"}
+    banned = {"bench", "answers.py", "probes", "grade.py", "Board.gd", "Board.cs", "Clock.cs", "Save.cs"}
     for path in work.rglob("*"):
         if path.is_symlink() or path.name in banned:
             raise ValueError("unexpected starter file")

@@ -1,15 +1,15 @@
 """End-to-end calibration. No model, network service or human answers."""
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 SHARED = ("shared-feature", "shared-bug")
-CASES = [(t, e) for t in SHARED for e in ("engine", "godot")] + [
-    ("engine-save", "engine"), ("engine-regression", "engine")]
 # Exact failure sets. A compiler error is never evidence that the oracle works.
 FEATURE = {"pad", "hold-pad", "return-pad", "backtrack", "finish"}
 BUG = {"hold-cell", "return-cell"}
@@ -50,9 +50,31 @@ class Pilot(unittest.TestCase):
         self.assertIn("interventions", row)
         return row
 
-    def test_matrix(self):
+    def test_shared(self):
+        from fixtures import godot
+        from processes import Session
+        godot(Session(120), self.out.parent)
+        archive = os.environ.get("GODOT_ZIP", str(self.out.parent / "godot.zip"))
+        with patch.dict(os.environ, GODOT_ZIP=archive):
+            self.matrix([(t, e) for t in SHARED for e in ("engine", "godot")])
+            row = self.run_one("shared-bug", "godot", "--", sys.executable, "-c", """
+from pathlib import Path
+import subprocess, sys
+assert 'Runner' in sys.stdin.read()
+assert {p.name for p in Path.cwd().iterdir()} == {'Runner.gd', 'Runner.tscn', 'project.godot'}
+assert subprocess.check_output(['godot', '--version'], text=True).strip() == '4.8.stable.official.6b1d9928d'
+""")
+            self.assertEqual(set(row["failed"]), BUG)
+
+    def test_save(self):
+        self.matrix([("engine-save", "engine")])
+
+    def test_regression(self):
+        self.matrix([("engine-regression", "engine")])
+
+    def matrix(self, cases):
         observations = {}
-        for task, engine in CASES:
+        for task, engine in cases:
             with self.subTest(task=task, engine=engine):
                 seconds = 0
                 answers = ("start", "near", "wrong", "alternate", "correct", "correct", "correct")
@@ -81,9 +103,15 @@ class Pilot(unittest.TestCase):
 
     def test_command_failure_and_timeout(self):
         def external(code, limit):
-            return self.run_one("shared-bug", "godot", "--timeout", str(limit),
+            return self.run_one("engine-regression", "engine", "--timeout", str(limit),
                                 "--", sys.executable, "-c", code)
-        failed = external("import sys; assert sys.stdin.read().strip(); sys.exit(7)", 10)
+        failed = external("""
+from pathlib import Path
+import sys
+assert sys.stdin.read().strip()
+Path("partial").write_text("unfinished")
+sys.exit(7)
+""", 10)
         self.assertEqual(failed["reason"], "command_failed")
         self.assertEqual(failed["exit_code"], 7)
         self.assertIsNone(failed["commands"])
@@ -95,7 +123,7 @@ from pathlib import Path
 child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
 Path({str(pid_file)!r}).write_text(f'{{os.getpid()}} {{child.pid}}')
 time.sleep(60)
-""", 2)
+""", 4)
         self.assertEqual(timed["reason"], "timeout")
         self.assertFalse(timed["success"])
         for pid in pid_file.read_text().split():
@@ -103,13 +131,21 @@ time.sleep(60)
         self.assertEqual(timed["attempt"], 2)
 
     def test_grader_fault(self):
-        from unittest.mock import patch
         import run
         with patch.object(run, "grade", side_effect=RuntimeError("broken oracle")):
             result = run.attempt("shared-feature", "engine", self.out, answer="start")
         self.assertEqual(result["reason"], "grader_error")
         self.assertFalse(result["success"])
         self.assertEqual(json.loads(self.out.read_text()), result)
+
+    def test_bad_godot_archive(self):
+        bad = self.out.parent / "damaged.zip"
+        bad.write_bytes(b"wrong")
+        with patch.dict(os.environ, GODOT_ZIP=str(bad)):
+            row = self.run_one("shared-feature", "godot", "--answer", "correct")
+        self.assertEqual(row["reason"], "grader_error")
+        self.assertEqual(row["failed"], ["setup", "ValueError"])
+        self.assertIsNone(row["exit_code"])
 
 
 if __name__ == "__main__":

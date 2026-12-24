@@ -10,7 +10,7 @@ import sys
 import tempfile
 import time
 
-from fixtures import API, GODOT, HERE, ROOT, TASKS, prepare, prompt
+from fixtures import API, GODOT, HERE, ROOT, TASKS, godot, prepare, prompt
 from grade import InvalidAnswer, grade
 from processes import Session
 
@@ -68,10 +68,14 @@ def attempt(task, engine, results, *, answer=None, command=None, timeout=480):
             (folder / "home").mkdir()
             env.update(HOME=str(folder / "home"), DOTNET_CLI_TELEMETRY_OPTOUT="1",
                        DOTNET_GENERATE_ASPNET_CERTIFICATE="false")
+            if engine == "godot":
+                tools = godot(session, folder).parent
+                env["PATH"] = os.pathsep.join((str(tools), env["PATH"]))
+            instructions = prompt(task, engine)
             stage = "command"
             row["commands"] = 1 if fake else None
             try:
-                response = session.call(work, *command, stdin=prompt(task, engine), env=env, check=False)
+                response = session.call(work, *command, stdin=instructions, env=env, check=False)
                 row["exit_code"] = response.returncode
             except OSError as exc:
                 if isinstance(exc, TimeoutError):

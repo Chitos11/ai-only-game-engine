@@ -1,3 +1,4 @@
 __pycache__/
 *.jsonl
 *.zip
+Godot_v*-stable_linux.*

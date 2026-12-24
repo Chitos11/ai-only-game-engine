@@ -1,11 +1,10 @@
 """Compare public game behavior. Never invoke a submission's build scripts or checker."""
 import hashlib
 import json
-from pathlib import Path
 import shutil
 from xml.etree import ElementTree
 
-from fixtures import CLOCK, HERE, TESTS, godot, replace
+from fixtures import HERE, TESTS, godot, replace
 
 PROBES = HERE / "probes"
 

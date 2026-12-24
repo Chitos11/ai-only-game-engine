@@ -114,6 +114,30 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  pilot:
+    name: pilot-${{ matrix.group }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: games
+            tests: Pilot.test_shared Pilot.test_save Pilot.test_bad_godot_archive
+          - group: engine
+            tests: Pilot.test_regression Pilot.test_do_not_trust_submitted_checks
+          - group: runner
+            tests: Pilot.test_command_failure_and_timeout Pilot.test_grader_fault
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Calibrate headless tasks with scripted answers
+        run: python3 bench/check.py ${{ matrix.tests }}
+
   compare:
     needs: [windows, linux]
     runs-on: ubuntu-latest
