@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Schema;
+using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using System.Text.RegularExpressions;
 
@@ -19,38 +20,74 @@ public sealed record ComponentDescription(string Name, int Version, JsonNode Sch
 public sealed record InspectedEntity(string Id, IReadOnlyDictionary<string, JsonElement> Components);
 public sealed record UnregisteredComponent(string Entity, string Type);
 public sealed record ComponentInspection(IReadOnlyList<InspectedEntity> Entities,
-    IReadOnlyList<UnregisteredComponent> Unregistered);
-
-/// <summary>Names and versions belong to one game. Only inspection uses the field-aware JSON contract.</summary>
-public sealed class ComponentRegistry
+    IReadOnlyList<UnregisteredComponent> Unregistered)
 {
-    private readonly Dictionary<Type, (string Name, int Version)> _entries = [];
-    private readonly HashSet<string> _names = new(StringComparer.Ordinal);
+    public IReadOnlyDictionary<string, JsonElement> Resources { get; init; } = new Dictionary<string, JsonElement>();
+}
+
+/// <summary>Components and resources share one namespace and one field-aware JSON contract per game.</summary>
+public sealed partial class ComponentRegistry
+{
+    private sealed record Entry(Type Type, string Name, int Version, JsonNode Schema, bool Resource,
+        Action<World, Entity?, object> Install, string? SnapshotError);
+
+    private readonly Dictionary<Type, Entry> _components = [];
+    private readonly Dictionary<Type, Entry> _resources = [];
+    private readonly Dictionary<string, Entry> _names = new(StringComparer.Ordinal);
     private static readonly JsonSerializerOptions Json = CreateOptions();
 
-    public int Count => _entries.Count;
+    public int Count => _names.Count;
 
-    public void Register<T>(string name, int version = 1) where T : notnull
+    public void Register<T>(string name, int version = 1) where T : notnull =>
+        Register(typeof(T), name, version, false, static (_, entity, value) => entity!.Add((T)value));
+
+    public void RegisterResource<T>(string name, int version = 1) where T : notnull =>
+        Register(typeof(T), name, version, true, static (world, _, value) => world.AddResource((T)value));
+
+    private void Register(Type type, string name, int version, bool resource, Action<World, Entity?, object> install)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         if (!Regex.IsMatch(name, @"\A[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\z"))
             throw new ArgumentException("Expected a lowercase namespace.name.", nameof(name));
         ArgumentOutOfRangeException.ThrowIfLessThan(version, 1);
-        if (_entries.ContainsKey(typeof(T)))
-            throw new ArgumentException($"Component type '{typeof(T).Name}' already registered.");
-        if (!_names.Add(name))
-            throw new ArgumentException($"Component name '{name}' already registered.", nameof(name));
-        _entries.Add(typeof(T), (name, version));
+        var entries = resource ? _resources : _components;
+        if (entries.ContainsKey(type))
+            throw new ArgumentException($"Type '{type.Name}' already registered.");
+        if (_names.ContainsKey(name))
+            throw new ArgumentException($"Name '{name}' already registered.", nameof(name));
+        Entry entry;
+        try
+        {
+            var schema = Json.GetJsonSchemaAsNode(type, SchemaOptions);
+            entry = new(type, name, version, schema, resource, install, SnapshotContractError(type, name, []));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            throw new ArgumentException($"Cannot serialize '{name}': {ex.Message}", nameof(name), ex);
+        }
+        entries.Add(type, entry);
+        _names.Add(name, entry);
     }
 
-    public IEnumerable<ComponentDescription> Describe() =>
-        _entries.OrderBy(entry => entry.Value.Name, StringComparer.Ordinal)
-            .Select(entry => new ComponentDescription(entry.Value.Name, entry.Value.Version,
-                Json.GetJsonSchemaAsNode(entry.Key, SchemaOptions)));
+    public IEnumerable<ComponentDescription> Describe() => Describe(_components.Values);
+    public IEnumerable<ComponentDescription> DescribeResources() => Describe(_resources.Values);
+
+    private static IEnumerable<ComponentDescription> Describe(IEnumerable<Entry> entries) =>
+        entries.OrderBy(e => e.Name, StringComparer.Ordinal)
+            .Select(e => new ComponentDescription(e.Name, e.Version, e.Schema.DeepClone()));
+
+    private static JsonElement Serialize(Entry entry, object value, string owner)
+    {
+        try { return JsonSerializer.SerializeToElement(value, entry.Type, Json); }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            throw new InvalidDataException($"Cannot serialize {owner} '{entry.Name}': {ex.Message}", ex);
+        }
+    }
 
     public ComponentInspection Inspect(World world, string? entityId = null, string? component = null)
     {
-        if (component != null && !_names.Contains(component))
+        if (component != null && (!_names.TryGetValue(component, out var match) || match.Resource))
             throw new KeyNotFoundException($"Unknown component '{component}'.");
         IReadOnlyList<Entity> selection = entityId == null ? world.Entities : [world.Find(entityId)];
         var entities = new List<InspectedEntity>();
@@ -60,19 +97,23 @@ public sealed class ComponentRegistry
             var values = new SortedDictionary<string, JsonElement>(StringComparer.Ordinal);
             foreach (var (type, value) in world.Attached(entity))
             {
-                if (!_entries.TryGetValue(type, out var entry))
+                if (!_components.TryGetValue(type, out var entry))
                 {
                     if (component == null) unregistered.Add(new(entity.Id, type.Name));
                     continue;
                 }
                 if (component == null || entry.Name == component)
-                    values.Add(entry.Name, JsonSerializer.SerializeToElement(value, type, Json));
+                    values.Add(entry.Name, Serialize(entry, value, $"entity '{entity.Id}' component"));
             }
             if (component == null || values.Count != 0) entities.Add(new(entity.Id, values));
         }
         if (component != null && entities.Count == 0)
             throw new KeyNotFoundException($"No matching entity has component '{component}'.");
-        return new(entities, unregistered);
+        var resources = new SortedDictionary<string, JsonElement>(StringComparer.Ordinal);
+        foreach (var (type, value) in world.Resources)
+            if (_resources.TryGetValue(type, out var entry))
+                resources.Add(entry.Name, Serialize(entry, value, "resource"));
+        return new(entities, unregistered) { Resources = resources };
     }
 
     private static JsonSerializerOptions CreateOptions()
@@ -82,10 +123,14 @@ public sealed class ComponentRegistry
         var resolver = new DefaultJsonTypeInfoResolver();
         resolver.Modifiers.Add(info =>
         {
+            // Game attributes must not turn non-finite state into named JSON strings.
+            if (info.NumberHandling != null) info.NumberHandling = JsonNumberHandling.Strict;
             // Keep get-only auto-properties (e.g. Radius), omit derived getters (e.g. Bounds).
             for (int i = info.Properties.Count - 1; i >= 0; i--)
             {
-                if (info.Properties[i].AttributeProvider is PropertyInfo { SetMethod: null, GetMethod: { } getter }
+                var property = info.Properties[i];
+                if (property.NumberHandling != null) property.NumberHandling = JsonNumberHandling.Strict;
+                if (property.AttributeProvider is PropertyInfo { SetMethod: null, GetMethod: { } getter }
                     && !getter.IsDefined(typeof(CompilerGeneratedAttribute)))
                     info.Properties.RemoveAt(i);
             }
@@ -99,6 +144,10 @@ public sealed class ComponentRegistry
         TreatNullObliviousAsNonNullable = true,
         TransformSchemaNode = (context, node) =>
         {
+            // Unsupported converters can export an unsatisfiable schema instead of throwing.
+            if (node is JsonObject schema && schema["not"] is JsonValue negated &&
+                negated.TryGetValue<bool>(out bool any) && any)
+                throw new NotSupportedException($"Unsupported JSON type '{context.TypeInfo.Type.Name}'.");
             if (context.PropertyInfo?.AttributeProvider is MemberInfo member &&
                 member.GetCustomAttribute<ComponentRangeAttribute>() is { } range)
             {

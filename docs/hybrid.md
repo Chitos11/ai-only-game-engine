@@ -89,5 +89,83 @@ unregistered components by `entity` ID and CLR `type` name. With
 `--component`, only matching entities and the requested component appear.
 Unknown IDs, unknown component names and filters with no matching instance
 produce a JSON error on stderr and exit code 2. Games without registrations
-omit `inspect`. The existing `Inspect` callback still supplies the game's own
+omit `inspect` and `snapshot`. The existing `Inspect` callback still supplies the game's own
 snapshot for `run` and `verify`.
+
+## World resources
+
+Store mutable state shared by the whole game in a resource. Each world holds
+one value per resource type. Component and resource names share a namespace.
+
+```csharp
+public readonly record struct Score(int Points);
+
+// In RegisterComponents
+registry.RegisterResource<Score>("demo.score", version: 1);
+
+// In the game constructor
+World.AddResource(new Score(0));
+
+// In a system
+var score = World.GetResource<Score>();
+World.SetResource(score with { Points = score.Points + 1 });
+```
+
+`AddResource` rejects duplicates. `GetResource` and `SetResource` require an
+existing value. Reading a struct returns a copy. A class can be mutated through
+its reference. `describe` lists resource schemas and versions in `resources`.
+`inspect` includes the registered resource values even when an entity or
+component filter narrows the entity list. Its `unregistered` list still describes
+components. Saving fails with a list of every unregistered component and resource.
+
+## Saving, restoring and comparing state
+
+Save between ticks, outside `ForEach`. A snapshot contains the number of
+completed ticks. After restoring tick 55, supply the input for tick 56.
+The caller must construct the target game from the **same scene**. The engine
+does not embed the level, input history or system definitions, or check scene
+identity. Put every mutable value that affects replay in a component or resource.
+
+```csharp
+var game = new RelayGame(level);
+for (int i = 0; i < 55; i++) game.Step(new Move(1, 0));
+byte[] saved = game.SaveSnapshot();
+var resumed = new RelayGame(level);
+resumed.RestoreSnapshot(saved);
+Console.WriteLine(game.StateHash() == resumed.StateHash()); // True
+resumed.Step(new Move(1, 0));
+Console.WriteLine(resumed.HitBy); // west on the default level
+resumed.RestoreSnapshot(saved);  // rewind the same instance to tick 55
+```
+
+Format 1 is a UTF-8 JSON document. `types` maps each used name to its exact
+version. `entities` retains spawn order, including each `id`, `order` and
+`components`. The document also stores `resources`, `tick` and `nextOrder` so
+future spawns keep their sequence after removals. Object keys use ordinal
+order. Array order is significant. `StateHash()` computes lowercase SHA-256
+over these exact bytes on demand. `Step` does no hashing.
+
+Restore constructs a separate world, checks the format, names, versions,
+orders, IDs and serialized values, then swaps the world and tick. Invalid
+input leaves the previous state intact. Discard old world, entity and component
+references after success. Override `OnRestored()` only to rebind cached
+references, as RELAY does for its ship. If rebinding throws, the engine
+restores the previous world and tick and calls the hook again for that world.
+
+Use concrete data types with public writable properties, writable public
+fields or matching JSON constructor arguments. For structs with read-only
+state, select the constructor with `[JsonConstructor]`. Every serialized
+member must be recoverable, including members whose current value is zero
+or null. Use finite numbers and store entity IDs in place of `Entity` or
+`World` references. Shared object identity is lost. Two components pointing
+to the same object receive independent copies after restoration. Keep
+constructors and accessors free of side effects.
+
+```powershell
+dotnet run --project samples/Relay -- snapshot --replay samples/Relay/data/hit.json --ticks 55
+dotnet run --project samples/Relay -- snapshot --scene samples/Relay/data/level.json --replay samples/Relay/data/hit.json --ticks 55 --out artifacts/relay-55.json
+```
+
+Both commands print `tick` and `hash`. The optional `--out` creates a new
+`.json` file and refuses to overwrite one. Resume through the C# API with
+`game.RestoreSnapshot(File.ReadAllBytes(path))`.

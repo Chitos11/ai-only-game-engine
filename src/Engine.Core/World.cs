@@ -35,17 +35,38 @@ public sealed class World
     private readonly Dictionary<string, Entity> _byId = new(StringComparer.Ordinal);
     private readonly List<Entity> _ordered = [];
     private readonly Dictionary<Type, IComponentPool> _pools = [];
-    private long _nextOrder;
+    private readonly Dictionary<Type, object> _resources = [];
     private int _queryDepth;
+    internal long NextOrder { get; set; }
+    internal IReadOnlyDictionary<Type, object> Resources => _resources;
     public IReadOnlyList<Entity> Entities { get; }
 
     public World() => Entities = _ordered.AsReadOnly();
+
+    public void AddResource<T>(T value) where T : notnull
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        if (!_resources.TryAdd(typeof(T), value))
+            throw new InvalidOperationException($"Resource '{typeof(T).Name}' already exists.");
+    }
+
+    public T GetResource<T>() where T : notnull =>
+        _resources.TryGetValue(typeof(T), out var value) ? (T)value
+            : throw new KeyNotFoundException($"Missing resource '{typeof(T).Name}'.");
+
+    public void SetResource<T>(T value) where T : notnull
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        if (!_resources.ContainsKey(typeof(T)))
+            throw new KeyNotFoundException($"Missing resource '{typeof(T).Name}'.");
+        _resources[typeof(T)] = value;
+    }
 
     public Entity Spawn(string id)
     {
         EnsureMutable();
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
-        var entity = new Entity(this, id, _nextOrder++);
+        var entity = new Entity(this, id, checked(NextOrder++));
         if (!_byId.TryAdd(id, entity))
             throw new ArgumentException($"Duplicate entity ID '{id}'.", nameof(id));
         _ordered.Add(entity);
@@ -130,9 +151,9 @@ public sealed class World
         finally { _queryDepth--; }
     }
 
-    private void EnsureMutable()
+    internal void EnsureMutable()
     {
         if (_queryDepth != 0)
-            throw new InvalidOperationException("Spawn, attach and remove entities between queries.");
+            throw new InvalidOperationException("Change world structure or restore state between queries.");
     }
 }

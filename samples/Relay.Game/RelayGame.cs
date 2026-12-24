@@ -27,21 +27,33 @@ public sealed record Level(int TimeLimitSeconds, int Speed, Spawn[] Entities);
 
 public struct Actor(Kind kind)
 {
+    [JsonConstructor]
+    public Actor(Kind kind, bool collected) : this(kind) => Collected = collected;
+
     public Kind Kind { get; } = kind;
     public bool Collected { get; internal set; }
+}
+
+public sealed class RelayProgress
+{
+    public int Collected { get; set; }
+    public Outcome Status { get; set; }
+    public string? HitBy { get; set; }
 }
 
 public sealed class RelayGame : SystemSimulation<Move>
 {
     private readonly ComponentAction<Actor, CircleBody2D> _contact;
+    private readonly string _shipId;
+    private RelayProgress Progress => World.GetResource<RelayProgress>();
     public IEnumerable<Entity> Actors => World.Entities.Where(IsActor);
     public Bounds2D Area { get; } = new(1120, 560);
     public Level Level { get; }
-    public CircleBody2D Ship { get; }
+    public CircleBody2D Ship { get; private set; }
     public int Total { get; }
-    public int Collected { get; private set; }
-    public Outcome Status { get; private set; }
-    public string? HitBy { get; private set; }
+    public int Collected => Progress.Collected;
+    public Outcome Status => Progress.Status;
+    public string? HitBy => Progress.HitBy;
     public long TicksLeft => Level.TimeLimitSeconds * TickRate - Tick;
     public override bool Finished => Status != Outcome.Running;
 
@@ -49,11 +61,13 @@ public sealed class RelayGame : SystemSimulation<Move>
     {
         registry.Register<Actor>("relay.actor");
         registry.Register<CircleBody2D>("engine.circle2d");
+        registry.RegisterResource<RelayProgress>("relay.progress");
     }
 
     public RelayGame(Level level) : base(60)
     {
         RegisterComponents(Components);
+        World.AddResource(new RelayProgress());
         if (level.TimeLimitSeconds is < 1 or > 3600 || level.Speed is < 1 or > 600)
             throw new InvalidDataException("timeLimitSeconds must be 1..3600 and speed 1..600.");
         Level = level;
@@ -79,6 +93,7 @@ public sealed class RelayGame : SystemSimulation<Move>
 
         var ships = World.Entities.Where(e => e.Get<Actor>().Kind == Kind.Ship).ToArray();
         if (ships.Length != 1) throw new InvalidDataException("Expected exactly one ship.");
+        _shipId = ships[0].Id;
         Ship = ships[0].Get<CircleBody2D>();
         Total = World.Components<Actor>().Count(a => a.Kind == Kind.Node);
         if (Total == 0) throw new InvalidDataException("At least one node is required.");
@@ -92,6 +107,14 @@ public sealed class RelayGame : SystemSimulation<Move>
 
     private static bool IsActor(Entity entity) => entity.Has<Actor>() && entity.Has<CircleBody2D>();
 
+    protected override void OnRestored()
+    {
+        _ = Progress;
+        var ship = World.Find(_shipId);
+        if (ship.Get<Actor>().Kind != Kind.Ship) throw new InvalidDataException("Expected the RELAY ship.");
+        Ship = ship.Get<CircleBody2D>();
+    }
+
     private void ApplyInput(Move input)
     {
         var direction = new Vector2(input.X, input.Y);
@@ -103,18 +126,18 @@ public sealed class RelayGame : SystemSimulation<Move>
         if (Finished || actor.Kind == Kind.Ship || actor.Collected || !Ship.Touches(body)) return;
         if (actor.Kind == Kind.Drone)
         {
-            Status = Outcome.Hit;
-            HitBy = entity.Id;
+            Progress.Status = Outcome.Hit;
+            Progress.HitBy = entity.Id;
             return;
         }
         actor.Collected = true;
-        Collected++;
+        Progress.Collected++;
     }
 
     private void CheckOutcome()
     {
-        if (Collected == Total) Status = Outcome.Won;
-        else if (TicksLeft == 1) Status = Outcome.Timeout;
+        if (Collected == Total) Progress.Status = Outcome.Won;
+        else if (TicksLeft == 1) Progress.Status = Outcome.Timeout;
     }
 
     public object Snapshot(string? id)

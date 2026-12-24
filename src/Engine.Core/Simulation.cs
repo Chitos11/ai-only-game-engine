@@ -1,9 +1,13 @@
+using System.Security.Cryptography;
+
 namespace Engine.Core;
 
 /// <summary>Tick is the number of completed updates. Input for tick zero advances to tick one.</summary>
 public abstract class Simulation<TInput>
 {
     private static readonly object FailureKey = new();
+    private int _updateDepth;
+    private bool _restoring;
 
     /// <summary>One-based input tick of a failed update, including after a game restart.</summary>
     public static long? FailedTick(Exception error) => error.Data[FailureKey] as long?;
@@ -14,7 +18,7 @@ public abstract class Simulation<TInput>
         TickRate = tickRate;
     }
 
-    public World World { get; } = new();
+    public World World { get; private set; } = new();
     public ComponentRegistry Components { get; } = new();
     public int TickRate { get; }
     public long Tick { get; private set; }
@@ -23,7 +27,9 @@ public abstract class Simulation<TInput>
 
     public void Step(TInput input)
     {
+        if (_restoring) throw new InvalidOperationException("Cannot step while restoring a snapshot.");
         if (Finished) return;
+        _updateDepth++;
         try { Update(input); }
         catch (Exception error) when (error is not OutOfMemoryException && !error.Data.IsReadOnly)
         {
@@ -31,8 +37,51 @@ public abstract class Simulation<TInput>
             error.Data[FailureKey] = Tick + 1;
             throw;
         }
+        finally { _updateDepth--; }
         Tick++;
     }
+
+    /// <summary>Capture a complete tick as deterministic UTF-8 JSON. The caller owns the bytes.</summary>
+    public byte[] SaveSnapshot()
+    {
+        EnsureBetweenTicks();
+        return Components.Save(World, Tick);
+    }
+
+    public static string HashSnapshot(ReadOnlySpan<byte> snapshot) =>
+        Convert.ToHexStringLower(SHA256.HashData(snapshot));
+
+    public string StateHash() => HashSnapshot(SaveSnapshot());
+
+    /// <summary>Replace the world and clock of a game constructed from the same scene.</summary>
+    public void RestoreSnapshot(ReadOnlySpan<byte> snapshot)
+    {
+        EnsureBetweenTicks();
+        _restoring = true;
+        try
+        {
+            var previous = (World, Tick);
+            (World, Tick) = Components.Restore(snapshot);
+            try { OnRestored(); }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                (World, Tick) = previous;
+                OnRestored();
+                throw new InvalidDataException($"Cannot reconnect restored world: {ex.Message}", ex);
+            }
+        }
+        finally { _restoring = false; }
+    }
+
+    private void EnsureBetweenTicks()
+    {
+        if (_updateDepth != 0 || _restoring)
+            throw new InvalidOperationException("Save or restore snapshots between ticks.");
+        World.EnsureMutable();
+    }
+
+    /// <summary>Rebind cached references only. Also called after rollback if rebinding failed.</summary>
+    protected virtual void OnRestored() { }
 
     protected abstract void Update(TInput input);
 }

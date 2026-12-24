@@ -106,12 +106,16 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             ["run"] = ["--scene", "--replay", "--ticks", "--entity"]
         };
         ComponentRegistry? registry = null;
-        if (RegisterComponents != null && args.FirstOrDefault() is null or "help" or "--help" or "describe" or "inspect")
+        if (RegisterComponents != null &&
+            args.FirstOrDefault() is null or "help" or "--help" or "describe" or "inspect" or "snapshot")
         {
             registry = new();
             RegisterComponents(registry);
             if (registry.Count > 0)
+            {
                 commands["inspect"] = ["--scene", "--replay", "--ticks", "--entity", "--component"];
+                commands["snapshot"] = ["--scene", "--replay", "--ticks", "--out"];
+            }
         }
         if (Play != null) commands["play"] = ["--scene", "--record"];
         if (Capture != null) commands["capture"] = ["--scene", "--replay", "--ticks", "--out"];
@@ -141,7 +145,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         if (command == "report") return IssueReport.Write(options, Execute);
         if (command == "describe")
             return new { ok = true, commands, Renderers, support = IssueReport.Support, input = GameJson.Schema(typeof(TInput)),
-                components = registry?.Describe() ?? [],
+                components = registry?.Describe() ?? [], resources = registry?.DescribeResources() ?? [],
                 scene = SceneType == null ? null : GameJson.Schema(SceneType),
                 replay = GameJson.Schema(typeof(Segment<TInput>[])), checks = GameJson.Schema(typeof(Checkpoint[])) };
 
@@ -158,8 +162,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
 
     private object RunGame(TGame game, string command, Dictionary<string, string> options)
     {
-        if (command == "inspect" && game.Components.Count == 0)
-            throw new ArgumentException("This game has no registered components.");
+        if (command is "inspect" or "snapshot" && game.Components.Count == 0)
+            throw new ArgumentException("This game has no registered components or resources.");
         Segment<TInput>[] replay = options.TryGetValue("--replay", out string? file)
             ? GameJson.Read<Segment<TInput>[]>(file) : [];
         if (replay.Any(segment => segment.Ticks <= 0))
@@ -201,6 +205,9 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         string? path = options.GetValueOrDefault("--out");
         if (command == "capture" && !string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("capture requires --out FILE.png.");
+        if (command == "snapshot" && path != null &&
+            !string.Equals(Path.GetExtension(path), ".json", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("snapshot --out requires a new .json file.");
 
         int index = 0;
         long end = replay.Length == 0 ? 0 : replay[0].Ticks;
@@ -234,7 +241,19 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         {
             var result = game.Components.Inspect(game.World, options.GetValueOrDefault("--entity"),
                 options.GetValueOrDefault("--component"));
-            return new { ok = true, game.TickRate, game.Tick, game.Finished, result.Entities, result.Unregistered };
+            return new { ok = true, game.TickRate, game.Tick, game.Finished, result.Entities, result.Resources,
+                result.Unregistered };
+        }
+        if (command == "snapshot")
+        {
+            var bytes = game.SaveSnapshot();
+            if (path != null)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+                using var fileStream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+                fileStream.Write(bytes);
+            }
+            return new { ok = true, game.Tick, hash = Simulation<TInput>.HashSnapshot(bytes) };
         }
         if (command == "capture")
         {
