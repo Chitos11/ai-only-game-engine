@@ -154,6 +154,19 @@ public sealed class AgentTests : IDisposable
     }
 
     [Fact]
+    public void InvalidUnicodeInAnIdIsAnInputErrorWithALocation()
+    {
+        string file = Path.Combine(_folder, "level.json");
+        File.WriteAllText(file, """
+            {"format":1,"resources":{},"entities":[{"id":"\uD800","components":{}}]}
+            """);
+        var (code, result) = Invoke("validate", "--scene", file);
+        Assert.Equal(2, code);
+        var error = Assert.Single(result.GetProperty("errors").EnumerateArray());
+        Assert.Contains("byte", error.GetProperty("message").GetString(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void AgentCanDiscoverAndDraftAnIssueWithoutPublishingOrCopyingPrivateData()
     {
         var (helpCode, help) = Invoke("--help");

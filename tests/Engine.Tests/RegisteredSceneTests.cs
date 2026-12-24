@@ -184,6 +184,22 @@ public sealed class RegisteredSceneTests
     }
 
     [Fact]
+    public void RangeChecksApplyBeforeRoundingToFloat()
+    {
+        var ex = Reject(Scene("""{"game.meter":{"amount":10.00000000000000001}}""", """{"game.meter":2}"""));
+        Assert.EndsWith(".amount", Assert.Single(ex.Errors).Path);
+    }
+
+    [Fact]
+    public void AReadOnlyMemberIsReportedAtItsSuppliedLocation()
+    {
+        var game = new TestGame();
+        game.Components.Register<ReadOnly>("test.value");
+        var ex = Assert.Throws<SceneLoadException>(() => game.Read(Scene("""{"test.value":{"value":7}}""")));
+        Assert.Equal("$.entities[0].components['test.value'].value", Assert.Single(ex.Errors).Path);
+    }
+
+    [Fact]
     public void EvenWhenTheListIsFullTheEntireFileIsCounted()
     {
         var members = Enumerable.Range(0, 45).Select(i => $"\"bad.name{i}\":{{}}");

@@ -288,6 +288,22 @@ public class RelayTests
     }
 
     [Fact]
+    public void GameErrorsTakeTheirOriginalPlaceEvenWhenLaterInputFillsTheDiagnosticLimit()
+    {
+        var scene = Scene();
+        var components = scene["entities"]![1]!["components"]!;
+        components["relay.actor"]!["collected"] = true;
+        components["engine.circle2d"]!["position"]!["x"] = 2;
+        for (int i = 0; i < 25; i++) scene["unknown" + i] = 0;
+        var ex = Assert.Throws<SceneLoadException>(() => new RelayGame(scene.ToJsonString()));
+        Assert.Equal(27, ex.ErrorCount);
+        Assert.Equal(20, ex.Errors.Count);
+        Assert.Equal("$.entities[1].components['relay.actor'].collected", ex.Errors[0].Path);
+        Assert.Equal("$.entities[1].components['engine.circle2d'].position", ex.Errors[1].Path);
+        Assert.Equal("$.unknown17", ex.Errors[^1].Path);
+    }
+
+    [Fact]
     public void RestartUsesFreshObjectsFromTheOriginalSceneEvenAfterTheFileIsRemoved()
     {
         var scene = Scene();
