@@ -3,7 +3,7 @@ using System.Numerics;
 namespace Engine.ThreeD;
 
 /// <summary>Opaque triangles with a depth buffer. Colors are 0xRRGGBB.</summary>
-public sealed class Renderer3D
+public sealed class Renderer3D : IRenderer3D
 {
     private const int Opaque = unchecked((int)0xff000000);
     private static readonly Vector3 Sun = Vector3.Normalize(new(-0.6f, 1, 0.32f));

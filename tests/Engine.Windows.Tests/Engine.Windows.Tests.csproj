@@ -12,6 +12,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" PrivateAssets="all" />
     <Using Include="Xunit" />
     <ProjectReference Include="../../src/Engine.Windows/Engine.Windows.csproj" />
+    <ProjectReference Include="../../src/Engine.Direct3D11/Engine.Direct3D11.csproj" />
     <None Include="../../samples/Relay/data/pickup.wav" Link="pickup.wav" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -6,6 +6,8 @@ public sealed class Mesh3D
 {
     internal Vector3[] Vertices { get; }
     internal int[] Indices { get; }
+    public ReadOnlySpan<Vector3> Positions => Vertices;
+    public ReadOnlySpan<int> TriangleIndices => Indices;
     public int TriangleCount => Indices.Length / 3;
 
     /// <summary>Indexed triangles, counter-clockwise from the outside.</summary>
