@@ -33,7 +33,20 @@ public sealed class AgentTests : IDisposable
     {
         var (code, body) = Invoke("describe");
         Assert.Equal(0, code);
-        Assert.True(body.GetProperty("scene").GetProperty("properties").TryGetProperty("speed", out _));
+        var scene = body.GetProperty("scene");
+        var fields = scene.GetProperty("properties");
+        Assert.Equal(1, fields.GetProperty("format").GetProperty("const").GetInt32());
+        var rules = fields.GetProperty("resources").GetProperty("properties").GetProperty("relay.rules");
+        Assert.Equal(600, rules.GetProperty("properties").GetProperty("speed").GetProperty("maximum").GetInt32());
+        Assert.DoesNotContain("relay.progress", scene.GetRawText());
+        var components = fields.GetProperty("entities").GetProperty("items").GetProperty("properties")
+            .GetProperty("components").GetProperty("properties");
+        Assert.Equal(["kind"], components.GetProperty("relay.actor").GetProperty("required")
+            .EnumerateArray().Select(x => x.GetString()));
+        using var level = JsonDocument.Parse(File.ReadAllText(Data("level.json")));
+        foreach (var entity in level.RootElement.GetProperty("entities").EnumerateArray())
+            foreach (var property in entity.GetProperty("components").EnumerateObject())
+                Assert.True(components.TryGetProperty(property.Name, out _));
         Assert.True(body.GetProperty("input").GetProperty("properties").TryGetProperty("x", out _));
         Assert.True(body.GetProperty("commands").TryGetProperty("verify", out _));
         Assert.True(body.GetProperty("commands").TryGetProperty("inspect", out _));
@@ -69,6 +82,76 @@ public sealed class AgentTests : IDisposable
             Assert.NotEmpty(body.GetProperty("path").GetString()!);
             Assert.True(body.TryGetProperty("actual", out _));
         }
+    }
+
+    [Fact]
+    public void ValidateAndReportExposeAllSceneErrorsInFileOrderWithoutLeakingPrivateInputIntoDraft()
+    {
+        string file = Path.Combine(_folder, "private-scene.json");
+        string draft = Path.Combine(_folder, "report.md");
+        File.WriteAllText(file, """
+            {"format":1,"resources":{"relay.rules":{"timeLimitSeconds":0,"speed":601},"relay.progress":{}},
+             "entities":[
+               {"id":"private-name","components":{"relay.actor":{"kind":"frog"},"oops.missing":{}}},
+               {"components":{"engine.circle2d":{"radius":"bad","position":{"x":1,"z":4}}},"id":"other"},
+               {"id":"other","components":{},"prefab":"bad"}]}
+            """);
+        var (code, result) = Invoke("validate", "--scene", file);
+        Assert.Equal(2, code);
+        Assert.NotEmpty(result.GetProperty("error").GetString()!);
+        var errors = result.GetProperty("errors").EnumerateArray().ToArray();
+        Assert.Equal(9, result.GetProperty("errorCount").GetInt32());
+        Assert.Equal(9, errors.Length);
+        void Check(int i, string path, string? id = null, string? component = null)
+        {
+            var problem = errors[i];
+            Assert.Equal(path, problem.GetProperty("path").GetString());
+            Assert.Equal(id != null, problem.TryGetProperty("entity", out var entity));
+            if (id != null) Assert.Equal(id, entity.GetString());
+            Assert.Equal(component, problem.TryGetProperty("component", out var name) ? name.GetString() : null);
+            Assert.NotEmpty(problem.GetProperty("message").GetString()!);
+        }
+        Check(0, "$.resources['relay.rules'].timeLimitSeconds", component: "relay.rules");
+        Check(1, "$.resources['relay.rules'].speed", component: "relay.rules");
+        Check(2, "$.resources['relay.progress']", component: "relay.progress");
+        Assert.Contains("runtime", errors[2].GetProperty("message").GetString());
+        Check(3, "$.entities[0].components['relay.actor'].kind", "private-name", "relay.actor");
+        Assert.Equal(["ship", "node", "drone"], errors[3].GetProperty("allowed").EnumerateArray().Select(e => e.GetString()));
+        Check(4, "$.entities[0].components['oops.missing']", "private-name", "oops.missing");
+        Assert.Contains("engine.circle2d", errors[4].GetProperty("allowed").EnumerateArray().Select(e => e.GetString()));
+        Check(5, "$.entities[1].components['engine.circle2d'].radius", "other", "engine.circle2d");
+        Check(6, "$.entities[1].components['engine.circle2d'].position.z", "other", "engine.circle2d");
+        Check(7, "$.entities[2].id", "other");
+        Check(8, "$.entities[2].prefab", "other");
+
+        var (reportCode, report) = Invoke("report", "--scene", file, "--out", draft);
+        Assert.Equal(0, reportCode);
+        Assert.False(report.GetProperty("published").GetBoolean());
+        Assert.Equal(9, report.GetProperty("errorCount").GetInt32());
+        Assert.True(JsonElement.DeepEquals(result.GetProperty("errors"), report.GetProperty("errors")));
+        string text = File.ReadAllText(draft);
+        Assert.Contains("$.resources['relay.rules'].speed", text);
+        Assert.Contains("$.entities[1].components['engine.circle2d'].radius", text);
+        Assert.DoesNotContain(_folder, text);
+        Assert.DoesNotContain("private-name", text);
+        Assert.DoesNotContain("private-scene", text);
+    }
+
+    [Fact]
+    public void LegacySceneNeedsFormatAndSyntaxErrorHasOneLocation()
+    {
+        string file = Path.Combine(_folder, "level.json");
+        File.WriteAllText(file, """{"timeLimitSeconds":1,"speed":30,"entities":[]}""");
+        var (code, result) = Invoke("validate", "--scene", file);
+        Assert.Equal(2, code);
+        Assert.Contains("format", result.GetProperty("error").GetString());
+        File.WriteAllText(file, "{\n  \"format\":1,]");
+        var malformed = Invoke("validate", "--scene", file);
+        Assert.Equal(2, malformed.Code);
+        Assert.Equal(1, malformed.Body.GetProperty("errorCount").GetInt32());
+        var error = Assert.Single(malformed.Body.GetProperty("errors").EnumerateArray());
+        Assert.Contains("line", error.GetProperty("message").GetString(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("byte", error.GetProperty("message").GetString(), StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
