@@ -1,0 +1,8 @@
+config_version=5
+
+[application]
+config/name="Delivery"
+run/main_scene="res://Runner.tscn"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"

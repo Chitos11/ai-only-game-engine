@@ -1,0 +1,130 @@
+"""Run one Linux pilot in an external directory and append one result."""
+import argparse
+import fcntl
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import sys
+import tempfile
+import time
+
+from fixtures import API, GODOT, HERE, ROOT, TASKS, prepare, prompt
+from grade import InvalidAnswer, grade
+from processes import Session
+
+
+def fingerprint(directory):
+    state = hashlib.sha256()
+    for item in sorted(directory.rglob("*")):
+        if item.is_symlink():
+            raise InvalidAnswer("link")
+        if item.is_file():
+            state.update(os.fsencode(item.relative_to(directory)) + b"\0")
+            state.update(hashlib.sha256(item.read_bytes()).digest())
+    return state.digest()
+
+
+def append(path, row):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+", encoding="utf-8") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.seek(0)
+        latest = 0
+        for line in f:
+            if not line.endswith("\n"):
+                raise ValueError("incomplete JSONL record; choose another file")
+            old = json.loads(line)
+            if (old["task"], old["engine"]) == (row["task"], row["engine"]):
+                latest = max(latest, old["attempt"])
+        row["attempt"] = latest + 1
+        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def attempt(task, engine, results, *, answer=None, command=None, timeout=480):
+    start = time.monotonic()
+    fake = answer is not None
+    if fake:
+        command = [sys.executable, "-I", HERE / "answers.py", task, engine, answer]
+    row = dict(task=task, engine=engine, revision=None,
+               command=f"fake:{answer}" if fake else Path(command[0]).name,
+               commands=None, tokens=None, interventions=0 if fake else None,
+               exit_code=None, success=False, failed=[], observation=None, reason="grader_error")
+    stage = "setup"
+    try:
+        session = Session(timeout)
+        row["revision"] = (GODOT if engine == "godot"
+                           else session.call(ROOT, "git", "rev-parse", "HEAD").stdout.strip())
+        with tempfile.TemporaryDirectory(prefix="delivery-") as tmp:
+            folder = Path(tmp).resolve()
+            if folder.is_relative_to(ROOT):
+                raise RuntimeError("use a temporary directory outside the checkout")
+            work = prepare(session, folder, task, engine)
+            trusted = fingerprint(folder / "seed")
+            env = {k: os.environ[k] for k in ("PATH", "LANG", "DOTNET_ROOT") if k in os.environ}
+            (folder / "home").mkdir()
+            env.update(HOME=str(folder / "home"), DOTNET_CLI_TELEMETRY_OPTOUT="1",
+                       DOTNET_GENERATE_ASPNET_CERTIFICATE="false")
+            stage = "command"
+            row["commands"] = 1 if fake else None
+            try:
+                response = session.call(work, *command, stdin=prompt(task, engine), env=env, check=False)
+                row["exit_code"] = response.returncode
+            except OSError as exc:
+                if isinstance(exc, TimeoutError):
+                    raise
+                row.update(reason="command_failed", failed=["launch"])
+            else:
+                if response.returncode:
+                    row.update(reason="command_failed", failed=["command"])
+                else:
+                    stage = "grading"
+                    if fingerprint(folder / "seed") != trusted:
+                        raise InvalidAnswer("modified-seed")
+                    before = fingerprint(work)
+                    failures, observations = grade(session, work, task, engine)
+                    if fingerprint(work) != before:
+                        raise RuntimeError("grader wrote into submission")
+                    if time.monotonic() > session.deadline:
+                        raise TimeoutError
+                    row.update(reason="incorrect" if failures else "passed", failed=failures,
+                               observation=observations, success=not failures)
+    except TimeoutError:
+        row.update(reason="timeout", failed=[stage], success=False)
+    except InvalidAnswer as exc:
+        row.update(reason="incorrect", failed=[str(exc)], success=False)
+    except Exception as exc:
+        # Preserve the attempt, but never dump untrusted output, environment or paths.
+        row.update(reason="grader_error", failed=[stage, type(exc).__name__], success=False)
+    row["seconds"] = round(time.monotonic() - start, 4)
+    append(Path(results), row)
+    return row
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("task", choices=TASKS)
+    parser.add_argument("engine", choices=API)
+    parser.add_argument("--results", type=Path, required=True)
+    parser.add_argument("--timeout", type=float, default=480)
+    parser.add_argument("--answer", choices=["start", "correct", "alternate", "near", "wrong", "tamper"])
+    args = sys.argv[1:]
+    separator = args.index("--") if "--" in args else len(args)
+    options = parser.parse_args(args[:separator])
+    cmd = args[separator + 1:]
+    if bool(cmd) == bool(options.answer):
+        parser.error("choose --answer or -- COMMAND [ARGS...]")
+    if options.engine == "godot" and not options.task.startswith("shared-"):
+        parser.error("only shared tasks support Godot")
+    if not math.isfinite(options.timeout) or options.timeout <= 0:
+        parser.error("timeout must be finite and positive")
+    row = attempt(**vars(options), command=cmd)
+    print(json.dumps(row, ensure_ascii=False))
+    return 0 if row["success"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
