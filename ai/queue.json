@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "current": {
+    "id": "M1-1",
+    "status": "ready",
+    "round": 1,
+    "task": "ai/tasks/M1-1.md",
+    "review": null,
+    "branch": "engine/M1-1",
+    "base_commit": "d53ee27e0600e4e256c7026c78915b31d14185d0",
+    "question": null
+  },
+  "next": ["M1-2", "M1-3", "M1-4", "M1-5", "M1-6", "M1-7"],
+  "accepted": []
+}
