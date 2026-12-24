@@ -271,8 +271,8 @@ public class RelayTests
             case "outside": Body(1)["position"]!["x"] = -1; break;
             case "radius": Body(1)["radius"] = 0; break;
             case "collected": Components(1)["relay.actor"]!["collected"] = true; break;
-            case "movingShip": Body(0)["velocity"] = new JsonObject { ["x"] = 1 }; break;
-            case "movingNode": Body(1)["velocity"] = new JsonObject { ["y"] = -1 }; break;
+            case "movingShip": Body(0)["velocity"] = new JsonObject { ["x"] = 1, ["y"] = 0 }; break;
+            case "movingNode": Body(1)["velocity"] = new JsonObject { ["x"] = 0, ["y"] = -1 }; break;
             case "fastX": Body(7)["velocity"]!["x"] = -601; break;
             case "fastY": Body(7)["velocity"]!["y"] = 601; break;
             case "speed": scene["resources"]!["relay.rules"]!["speed"] = 0; break;

@@ -99,8 +99,8 @@ public sealed class AgentTests : IDisposable
         Assert.Equal(2, code);
         Assert.NotEmpty(result.GetProperty("error").GetString()!);
         var errors = result.GetProperty("errors").EnumerateArray().ToArray();
-        Assert.Equal(9, result.GetProperty("errorCount").GetInt32());
-        Assert.Equal(9, errors.Length);
+        Assert.Equal(10, result.GetProperty("errorCount").GetInt32());
+        Assert.Equal(10, errors.Length);
         void Check(int i, string path, string? id = null, string? component = null)
         {
             var problem = errors[i];
@@ -120,13 +120,14 @@ public sealed class AgentTests : IDisposable
         Assert.Contains("engine.circle2d", errors[4].GetProperty("allowed").EnumerateArray().Select(e => e.GetString()));
         Check(5, "$.entities[1].components['engine.circle2d'].radius", "other", "engine.circle2d");
         Check(6, "$.entities[1].components['engine.circle2d'].position.z", "other", "engine.circle2d");
-        Check(7, "$.entities[2].id", "other");
-        Check(8, "$.entities[2].prefab", "other");
+        Check(7, "$.entities[1].components['engine.circle2d'].position.y", "other", "engine.circle2d");
+        Check(8, "$.entities[2].id", "other");
+        Check(9, "$.entities[2].prefab", "other");
 
         var (reportCode, report) = Invoke("report", "--scene", file, "--out", draft);
         Assert.Equal(0, reportCode);
         Assert.False(report.GetProperty("published").GetBoolean());
-        Assert.Equal(9, report.GetProperty("errorCount").GetInt32());
+        Assert.Equal(10, report.GetProperty("errorCount").GetInt32());
         Assert.True(JsonElement.DeepEquals(result.GetProperty("errors"), report.GetProperty("errors")));
         string text = File.ReadAllText(draft);
         Assert.Contains("$.resources['relay.rules'].speed", text);

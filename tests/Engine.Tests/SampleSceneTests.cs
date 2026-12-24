@@ -121,6 +121,11 @@ public class SampleSceneTests
     [InlineData(4, "skyway.powercore", "position.z", -29)]
     [InlineData(4, "skyway.powercore", "position.z", 0)]
     [InlineData(0, "engine.boxbody3d", "center.y", 0)]
+    [InlineData(0, "engine.boxbody3d", "center.x", -5)]
+    [InlineData(0, "engine.boxbody3d", "center.z", 4)]
+    [InlineData(1, "skyway.gate", "position.x", 5)]
+    [InlineData(1, "skyway.gate", "position.z", -32)]
+    [InlineData(1, "skyway.gate", "position.y", 0.4)]
     [InlineData(1, "skyway.gate", "position.y", 1.6)]
     public void SkywayReportsTheOffendingAxis(int index, string name, string field, double value)
     {
@@ -166,6 +171,53 @@ public class SampleSceneTests
             entities.Add(item);
         }
         Reject("skyway", scene, $"$.entities[{entities.Count - 1}].components['{name}']", "item-33");
+    }
+
+    [Fact]
+    public void SunpostRequiresItsMapAndChecksTheEntireBody()
+    {
+        var scene = Scene("sunpost");
+        scene["entities"]![0]!["components"]!["engine.boxbody2d"]!["center"]!["y"] = 138;
+        Reject("sunpost", scene, "$.entities[0].components['engine.boxbody2d'].center", "courier");
+        scene["resources"]!.AsObject().Clear();
+        Reject("sunpost", scene, "$.resources['sunpost.map']");
+    }
+
+    [Theory]
+    [InlineData("sunpost")]
+    [InlineData("skyway")]
+    public void EmptyOrMixedRolesIdentifyTheComponentMap(string game)
+    {
+        var scene = Scene(game);
+        var entities = scene["entities"]!;
+        var first = entities[0]!;
+        var id = first["id"]!.ToString();
+        var components = first["components"]!.AsObject();
+        var second = entities[1]!["components"]!.AsObject().Single();
+        components.Add(second.Key, second.Value!.DeepClone());
+        Reject(game, scene, "$.entities[0].components", id);
+        components.Clear();
+        Reject(game, scene, "$.entities[0].components", id);
+    }
+
+    [Fact]
+    public void GateAndPostboxFollowTheRestoredWorldEvenWithDifferentIds()
+    {
+        var sky = Scene("skyway");
+        var pilot = new SkyGame(sky.ToJsonString());
+        sky["entities"]![1]!["components"]!["skyway.gate"]!["position"]!["x"] = 2;
+        sky["entities"]![1]!["id"] = "finish";
+        pilot.RestoreSnapshot(new SkyGame(sky.ToJsonString()).SaveSnapshot());
+        Assert.Equal(2, pilot.Gate.X);
+        Assert.Equal(0, pilot.Restart().Gate.X);
+
+        var city = Scene("sunpost");
+        var courier = new CourierGame(city.ToJsonString());
+        city["entities"]![1]!["components"]!["sunpost.postbox"]!["position"]!["x"] = 800;
+        city["entities"]![1]!["id"] = "finish";
+        courier.RestoreSnapshot(new CourierGame(city.ToJsonString()).SaveSnapshot());
+        Assert.Equal(800, courier.Destination.X);
+        Assert.Equal(872, courier.Restart().Destination.X);
     }
 
     [Fact]
