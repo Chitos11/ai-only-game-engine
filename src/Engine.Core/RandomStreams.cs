@@ -15,7 +15,7 @@ public sealed class RandomStreams
     private Dictionary<string, uint[]> Streams { get; }
 
     public static void Register(ComponentRegistry registry) =>
-        registry.RegisterResource<RandomStreams>("engine.random");
+        registry.RegisterResource<RandomStreams>("engine.random", runtimeOnly: true);
 
     public RandomStreams(long seed) : this(seed, []) { }
 

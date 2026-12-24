@@ -12,9 +12,8 @@ internal static class Program
         return new GameCli<RelayGame, Move>
         {
             DefaultScene = Path.Combine(AppContext.BaseDirectory, "data", "level.json"),
-            SceneType = typeof(Level),
             RegisterComponents = RelayGame.RegisterComponents,
-            Load = path => new RelayGame(GameJson.Read<Level>(path)),
+            Load = RelayGame.Load,
             Inspect = (game, id) => game.Snapshot(id),
             Play = Play,
             Capture = (game, path) => GameWindow.SavePng(RelayView.Canvas, path, g => RelayView.Draw(g, game))
@@ -46,7 +45,7 @@ internal static class Program
             if (game.Collected > before) sounds.Play("pickup");
         }, g => RelayView.Draw(g, game), () =>
         {
-            game = new RelayGame(game.Level);
+            game = game.Restart();
             recording?.Clear();
             started = false;
         });

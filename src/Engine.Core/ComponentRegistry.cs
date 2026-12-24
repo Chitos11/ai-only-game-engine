@@ -28,7 +28,7 @@ public sealed record ComponentInspection(IReadOnlyList<InspectedEntity> Entities
 /// <summary>Components and resources share one namespace and one field-aware JSON contract per game.</summary>
 public sealed partial class ComponentRegistry
 {
-    private sealed record Entry(Type Type, string Name, int Version, JsonNode Schema, bool Resource,
+    private sealed record Entry(Type Type, string Name, int Version, JsonNode Schema, bool Resource, bool RuntimeOnly,
         Action<World, Entity?, object> Install, SnapshotChecks Checks);
 
     private readonly Dictionary<Type, Entry> _components = [];
@@ -38,13 +38,14 @@ public sealed partial class ComponentRegistry
 
     public int Count => _names.Count;
 
-    public void Register<T>(string name, int version = 1) where T : notnull =>
-        Register(typeof(T), name, version, false, static (_, entity, value) => entity!.Add((T)value));
+    public void Register<T>(string name, int version = 1, bool runtimeOnly = false) where T : notnull =>
+        Register(typeof(T), name, version, false, runtimeOnly, static (_, entity, value) => entity!.Add((T)value));
 
-    public void RegisterResource<T>(string name, int version = 1) where T : notnull =>
-        Register(typeof(T), name, version, true, static (world, _, value) => world.AddResource((T)value));
+    public void RegisterResource<T>(string name, int version = 1, bool runtimeOnly = false) where T : notnull =>
+        Register(typeof(T), name, version, true, runtimeOnly, static (world, _, value) => world.AddResource((T)value));
 
-    private void Register(Type type, string name, int version, bool resource, Action<World, Entity?, object> install)
+    private void Register(Type type, string name, int version, bool resource, bool runtimeOnly,
+        Action<World, Entity?, object> install)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         if (!Regex.IsMatch(name, @"\A[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\z"))
@@ -59,7 +60,7 @@ public sealed partial class ComponentRegistry
         try
         {
             var schema = Json.GetJsonSchemaAsNode(type, SchemaOptions);
-            entry = new(type, name, version, schema, resource, install, GetSnapshotChecks(type, name));
+            entry = new(type, name, version, schema, resource, runtimeOnly, install, GetSnapshotChecks(type, name));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

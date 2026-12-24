@@ -22,15 +22,16 @@ public readonly record struct Move
     }
 }
 
-public sealed record Spawn(string Id, Kind Kind, int X, int Y, int Vx = 0, int Vy = 0);
-public sealed record Level(int TimeLimitSeconds, int Speed, Spawn[] Entities);
+public sealed record RelayRules(
+    [property: ComponentRange(1, 3600)] int TimeLimitSeconds,
+    [property: ComponentRange(1, 600)] int Speed);
 
-public struct Actor(Kind kind)
+public struct Actor
 {
     [JsonConstructor]
-    public Actor(Kind kind, bool collected) : this(kind) => Collected = collected;
+    public Actor(Kind kind, bool collected = false) => (Kind, Collected) = (kind, collected);
 
-    public Kind Kind { get; } = kind;
+    public Kind Kind { get; }
     public bool Collected { get; internal set; }
 }
 
@@ -44,59 +45,42 @@ public sealed class RelayProgress
 public sealed class RelayGame : SystemSimulation<Move>
 {
     private readonly ComponentAction<Actor, CircleBody2D> _contact;
+    private readonly string _sceneJson;
     private readonly string _shipId;
     private RelayProgress Progress => World.GetResource<RelayProgress>();
     public IEnumerable<Entity> Actors => World.Entities.Where(IsActor);
     public Bounds2D Area { get; } = new(1120, 560);
-    public Level Level { get; }
+    public RelayRules Rules => World.GetResource<RelayRules>();
     public CircleBody2D Ship { get; private set; }
     public int Total { get; }
     public int Collected => Progress.Collected;
     public Outcome Status => Progress.Status;
     public string? HitBy => Progress.HitBy;
-    public long TicksLeft => Level.TimeLimitSeconds * TickRate - Tick;
+    public long TicksLeft => Rules.TimeLimitSeconds * TickRate - Tick;
     public override bool Finished => Status != Outcome.Running;
 
     public static void RegisterComponents(ComponentRegistry registry)
     {
         registry.Register<Actor>("relay.actor");
         registry.Register<CircleBody2D>("engine.circle2d");
-        registry.RegisterResource<RelayProgress>("relay.progress");
+        registry.RegisterResource<RelayRules>("relay.rules");
+        registry.RegisterResource<RelayProgress>("relay.progress", runtimeOnly: true);
+        RandomStreams.Register(registry);
     }
 
-    public RelayGame(Level level) : base(60)
+    public static RelayGame Load(string path) => new(File.ReadAllText(path));
+    public RelayGame Restart() => new(_sceneJson);
+
+    public RelayGame(string sceneJson) : base(60)
     {
         RegisterComponents(Components);
+        LoadScene(sceneJson, Validate);
+        _sceneJson = sceneJson;
         World.AddResource(new RelayProgress());
-        if (level.TimeLimitSeconds is < 1 or > 3600 || level.Speed is < 1 or > 600)
-            throw new InvalidDataException("timeLimitSeconds must be 1..3600 and speed 1..600.");
-        Level = level;
-        foreach (var item in level.Entities)
-        {
-            if (item is null || string.IsNullOrWhiteSpace(item.Id))
-                throw new InvalidDataException("Each entity needs a non-empty id.");
-            if (item.Vx is < -600 or > 600 || item.Vy is < -600 or > 600 ||
-                (item.Kind != Kind.Drone && (item.Vx != 0 || item.Vy != 0)))
-                throw new InvalidDataException($"'{item.Id}' has invalid velocity. Only drones move at spawn, up to 600 per axis.");
-
-            float radius = item.Kind switch { Kind.Ship => 14, Kind.Node => 14, Kind.Drone => 17,
-                _ => throw new InvalidDataException($"Unknown kind for '{item.Id}'.") };
-            var body = new CircleBody2D(new(item.X, item.Y), radius,
-                item.Kind == Kind.Drone ? EdgeMode.Bounce : EdgeMode.Clamp)
-            {
-                Velocity = new(item.Vx, item.Vy)
-            };
-            if (!Area.Contains(body))
-                throw new InvalidDataException($"'{item.Id}' is outside the play area.");
-            World.Spawn(item.Id).Add(body).Add(new Actor(item.Kind));
-        }
-
-        var ships = World.Entities.Where(e => e.Get<Actor>().Kind == Kind.Ship).ToArray();
-        if (ships.Length != 1) throw new InvalidDataException("Expected exactly one ship.");
-        _shipId = ships[0].Id;
-        Ship = ships[0].Get<CircleBody2D>();
+        var ship = Actors.Single(e => e.Get<Actor>().Kind == Kind.Ship);
+        _shipId = ship.Id;
+        Ship = ship.Get<CircleBody2D>();
         Total = World.Components<Actor>().Count(a => a.Kind == Kind.Node);
-        if (Total == 0) throw new InvalidDataException("At least one node is required.");
 
         _contact = ResolveContact;
         AddSystem(ApplyInput);
@@ -105,11 +89,57 @@ public sealed class RelayGame : SystemSimulation<Move>
         AddSystem(_ => CheckOutcome());
     }
 
+    private void Validate(World world, SceneValidation errors)
+    {
+        const string actor = "relay.actor", circle = "engine.circle2d";
+        if (!errors.HasInputErrors && !world.HasResource<RelayRules>())
+            errors.ResourceError("relay.rules", "RELAY requires timeLimitSeconds and speed.");
+
+        int ships = 0, nodes = 0;
+        bool allActors = !errors.HasInputErrors;
+        foreach (var entity in world.Entities)
+        {
+            string id = entity.Id;
+            if (!entity.Has<Actor>())
+            {
+                allActors = false;
+                if (!errors.HasInputErrors) errors.EntityError(id, actor, "Expected a RELAY actor.");
+            }
+            else
+            {
+                var item = entity.Get<Actor>();
+                if (item.Kind == Kind.Ship && ++ships > 1)
+                    errors.EntityError(id, actor, "Expected exactly one ship.", "kind");
+                if (item.Kind == Kind.Node) nodes++;
+                if (item.Collected)
+                    errors.EntityError(id, actor, "Actors must start uncollected.", "collected");
+            }
+
+            if (!entity.Has<CircleBody2D>())
+            {
+                if (!errors.HasInputErrors) errors.EntityError(id, circle, "Expected a circle body.");
+                continue;
+            }
+            var body = entity.Get<CircleBody2D>();
+            if (!Area.Contains(body))
+                errors.EntityError(id, circle, "Place the whole circle inside the play area.", "position");
+            if (entity.Has<Actor>() && entity.Get<Actor>().Kind != Kind.Drone && body.Velocity != Vector2.Zero)
+                errors.EntityError(id, circle, "Only drones can move at spawn.", "velocity");
+            if (Math.Abs(body.Velocity.X) > 600)
+                errors.EntityError(id, circle, "Expected velocity from -600 to 600.", "velocity.x");
+            if (Math.Abs(body.Velocity.Y) > 600)
+                errors.EntityError(id, circle, "Expected velocity from -600 to 600.", "velocity.y");
+        }
+        if (allActors && ships == 0) errors.EntitiesError("Expected exactly one ship.");
+        if (allActors && nodes == 0) errors.EntitiesError("At least one node is required.");
+    }
+
     private static bool IsActor(Entity entity) => entity.Has<Actor>() && entity.Has<CircleBody2D>();
 
     protected override void OnRestored()
     {
         _ = Progress;
+        _ = Rules;
         var ship = World.Find(_shipId);
         if (ship.Get<Actor>().Kind != Kind.Ship) throw new InvalidDataException("Expected the RELAY ship.");
         Ship = ship.Get<CircleBody2D>();
@@ -118,7 +148,7 @@ public sealed class RelayGame : SystemSimulation<Move>
     private void ApplyInput(Move input)
     {
         var direction = new Vector2(input.X, input.Y);
-        Ship.Velocity = direction == Vector2.Zero ? direction : Vector2.Normalize(direction) * Level.Speed;
+        Ship.Velocity = direction == Vector2.Zero ? direction : Vector2.Normalize(direction) * Rules.Speed;
     }
 
     private void ResolveContact(Entity entity, ref Actor actor, ref CircleBody2D body)

@@ -50,6 +50,8 @@ public sealed class World
             throw new InvalidOperationException($"Resource '{typeof(T).Name}' already exists.");
     }
 
+    public bool HasResource<T>() where T : notnull => _resources.ContainsKey(typeof(T));
+
     public T GetResource<T>() where T : notnull =>
         _resources.TryGetValue(typeof(T), out var value) ? (T)value
             : throw new KeyNotFoundException($"Missing resource '{typeof(T).Name}'.");

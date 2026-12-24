@@ -41,6 +41,15 @@ public abstract class Simulation<TInput>
         Tick++;
     }
 
+    /// <summary>Initialize an empty simulation from a registered scene. Only publish a validated world.</summary>
+    protected void LoadScene(string json, Action<World, SceneValidation>? validate = null)
+    {
+        EnsureBetweenTicks();
+        if (Tick != 0 || World.NextOrder != 0 || World.Resources.Count != 0)
+            throw new InvalidOperationException("Load a scene into a new, empty world.");
+        World = Components.CreateWorldFromScene(json, validate);
+    }
+
     /// <summary>Capture a complete tick as deterministic UTF-8 JSON. The caller owns the bytes.</summary>
     public byte[] SaveSnapshot()
     {

@@ -29,6 +29,7 @@ public static class IssueReport
         var parameters = options.SelectMany(pair => new[] { pair.Key, pair.Value }).ToArray();
         string expected = "[Describe the expected behavior.]";
         string actual;
+        SceneLoadException? scene = null;
         try
         {
             var result = execute([command, .. parameters]);
@@ -45,6 +46,17 @@ public static class IssueReport
                 long tick = json.RootElement.GetProperty("tick").GetInt64();
                 actual = $"Exit 0, tick {tick}. [Describe the observed problem.]";
             }
+        }
+        catch (SceneLoadException ex)
+        {
+            scene = ex;
+            // The CLI can return complete diagnostics locally. Keep raw values, IDs, exception
+            // text and arbitrary input (including Markdown) out of the shareable draft.
+            var locations = ex.Errors.Select(e => Regex.IsMatch(e.Path,
+                @"\A\$(?:\.[A-Za-z_][A-Za-z_0-9]*|\[[0-9]+\]|\['[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*'\])*\z")
+                ? "- " + e.Path : "- [redacted field]");
+            actual = $"Exit 2, {ex.ErrorCount} scene error(s). First {ex.Errors.Count} locations:\n" +
+                string.Join('\n', locations);
         }
         catch (GameFailure failure)
         {
@@ -87,6 +99,9 @@ public static class IssueReport
         using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
         using var writer = new StreamWriter(stream);
         writer.WriteLine(draft);
+        if (scene != null)
+            return new { ok = true, published = false, file = Path.GetFullPath(path), support = Support,
+                error = scene.Message, scene.Errors, scene.ErrorCount };
         return new { ok = true, published = false, file = Path.GetFullPath(path), support = Support };
     }
 

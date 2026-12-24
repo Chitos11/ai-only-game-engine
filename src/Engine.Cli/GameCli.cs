@@ -57,6 +57,14 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             }));
             return 3;
         }
+        catch (SceneLoadException ex)
+        {
+            error.WriteLine(GameJson.Write(new
+            {
+                ok = false, error = ex.Message, ex.Errors, ex.ErrorCount, issueGuide = IssueReport.Support
+            }));
+            return 2;
+        }
         catch (Exception ex) when (IsInputError(ex))
         {
             error.WriteLine(GameJson.Write(new { ok = false, error = ex.Message, issueGuide = IssueReport.Support }));
@@ -65,7 +73,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     }
 
     private static bool IsInputError(Exception ex) => ex is ArgumentException or IOException or InvalidDataException
-        or JsonException or UnauthorizedAccessException or KeyNotFoundException;
+        or JsonException or UnauthorizedAccessException or KeyNotFoundException or SceneLoadException;
 
     private static bool IsGameError(Exception ex) => ex is not (OutOfMemoryException or GameFailure) &&
         (!IsInputError(ex) || Simulation<TInput>.FailedTick(ex) != null);
@@ -146,7 +154,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         if (command == "describe")
             return new { ok = true, commands, Renderers, support = IssueReport.Support, input = GameJson.Schema(typeof(TInput)),
                 components = registry?.Describe() ?? [], resources = registry?.DescribeResources() ?? [],
-                scene = SceneType == null ? null : GameJson.Schema(SceneType),
+                scene = SceneType == null ? registry?.DescribeScene() : GameJson.Schema(SceneType),
                 replay = GameJson.Schema(typeof(Segment<TInput>[])), checks = GameJson.Schema(typeof(Checkpoint[])) };
 
         TGame game;

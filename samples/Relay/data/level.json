@@ -1,16 +1,81 @@
 {
-  "timeLimitSeconds": 30,
-  "speed": 240,
+  "format": 1,
+  "resources": {
+    "relay.rules": { "timeLimitSeconds": 30, "speed": 240 }
+  },
   "entities": [
-    { "id": "player", "kind": "ship", "x": 112, "y": 280 },
-    { "id": "n1", "kind": "node", "x": 224, "y": 96 },
-    { "id": "n2", "kind": "node", "x": 560, "y": 96 },
-    { "id": "n3", "kind": "node", "x": 928, "y": 192 },
-    { "id": "n4", "kind": "node", "x": 896, "y": 448 },
-    { "id": "n5", "kind": "node", "x": 560, "y": 392 },
-    { "id": "n6", "kind": "node", "x": 224, "y": 448 },
-    { "id": "west", "kind": "drone", "x": 360, "y": 184, "vy": 120 },
-    { "id": "east", "kind": "drone", "x": 752, "y": 288, "vy": -120 },
-    { "id": "lane", "kind": "drone", "x": 520, "y": 280, "vx": 120 }
+    {
+      "id": "player",
+      "components": {
+        "relay.actor": { "kind": "ship" },
+        "engine.circle2d": { "position": { "x": 112, "y": 280 }, "radius": 14, "edges": "clamp" }
+      }
+    },
+    {
+      "id": "n1",
+      "components": {
+        "relay.actor": { "kind": "node" },
+        "engine.circle2d": { "position": { "x": 224, "y": 96 }, "radius": 14, "edges": "clamp" }
+      }
+    },
+    {
+      "id": "n2",
+      "components": {
+        "relay.actor": { "kind": "node" },
+        "engine.circle2d": { "position": { "x": 560, "y": 96 }, "radius": 14, "edges": "clamp" }
+      }
+    },
+    {
+      "id": "n3",
+      "components": {
+        "relay.actor": { "kind": "node" },
+        "engine.circle2d": { "position": { "x": 928, "y": 192 }, "radius": 14, "edges": "clamp" }
+      }
+    },
+    {
+      "id": "n4",
+      "components": {
+        "relay.actor": { "kind": "node" },
+        "engine.circle2d": { "position": { "x": 896, "y": 448 }, "radius": 14, "edges": "clamp" }
+      }
+    },
+    {
+      "id": "n5",
+      "components": {
+        "relay.actor": { "kind": "node" },
+        "engine.circle2d": { "position": { "x": 560, "y": 392 }, "radius": 14, "edges": "clamp" }
+      }
+    },
+    {
+      "id": "n6",
+      "components": {
+        "relay.actor": { "kind": "node" },
+        "engine.circle2d": { "position": { "x": 224, "y": 448 }, "radius": 14, "edges": "clamp" }
+      }
+    },
+    {
+      "id": "west",
+      "components": {
+        "relay.actor": { "kind": "drone" },
+        "engine.circle2d": { "position": { "x": 360, "y": 184 }, "radius": 17,
+          "velocity": { "x": 0, "y": 120 }, "edges": "bounce" }
+      }
+    },
+    {
+      "id": "east",
+      "components": {
+        "relay.actor": { "kind": "drone" },
+        "engine.circle2d": { "position": { "x": 752, "y": 288 }, "radius": 17,
+          "velocity": { "x": 0, "y": -120 }, "edges": "bounce" }
+      }
+    },
+    {
+      "id": "lane",
+      "components": {
+        "relay.actor": { "kind": "drone" },
+        "engine.circle2d": { "position": { "x": 520, "y": 280 }, "radius": 17,
+          "velocity": { "x": 120, "y": 0 }, "edges": "bounce" }
+      }
+    }
   ]
 }

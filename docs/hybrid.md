@@ -66,7 +66,8 @@ the new component automatically.
 
 `describe` lists each name, version and JSON Schema in `components`.
 `ComponentRange` adds inclusive `minimum` and `maximum` metadata to a numeric
-field or property. It does not enforce the range. Inspection includes public
+field or property. The scene loader checks these bounds, including nested values.
+Inspection includes public
 fields (including vector coordinates) and readable properties. It skips
 computed getter-only properties such as `Bounds` and retains getter-only
 auto-properties such as `Radius`. Use `[JsonIgnore]` for private game data
@@ -91,6 +92,82 @@ Unknown IDs, unknown component names and filters with no matching instance
 produce a JSON error on stderr and exit code 2. Games without registrations
 omit `inspect` and `snapshot`. The existing `Inspect` callback still supplies the game's own
 snapshot for `run` and `verify`.
+
+## Loading a registered scene
+
+Use the same `Health` and `CircleBody2D` registrations shown above. The following
+is a complete input for a game with those registrations. RELAY also needs
+`relay.rules`, one ship and at least one node. See its [scene](../samples/Relay/data/level.json).
+
+```json
+{
+  "format": 1,
+  "types": { "demo.health": 2 },
+  "resources": {},
+  "entities": [
+    { "id": "player", "components": {
+      "demo.health": { "points": 80 },
+      "engine.circle2d": { "position": { "x": 112, "y": 280 }, "radius": 14 }
+    } }
+  ]
+}
+```
+
+The engine spawns entities in array order. Supply `format`, `resources` and
+`entities` even when a collection is empty. Use the registered JSON names and
+case. Every name omitted from `types` defaults to version 1, so the version 2
+registration above needs an explicit entry. Optional members keep their
+constructor or initializer defaults. The circle starts with zero velocity
+and clamped edges. A scene has no tick, spawn sequence numbers or runtime
+progress. Use a snapshot to resume a running game.
+
+```csharp
+// In the constructor of a Simulation<TInput>, before adding runtime state
+RegisterComponents(Components);
+LoadScene(sceneJson, (candidate, errors) =>
+{
+    foreach (var entity in candidate.Entities)
+        if (entity.Has<Health>() && entity.Get<Health>().Points == 0)
+            errors.EntityError(entity.Id, "demo.health", "Start with positive health.", "points");
+});
+```
+
+Use `registry.CreateWorldFromScene(sceneJson)` for a new standalone world.
+`LoadScene` requires a fresh simulation with an empty world. Validation runs
+on a candidate world and a failed load leaves the original untouched. Keep
+the callback read-only. When `errors.HasInputErrors` is true, some values
+could not be loaded. Check independent rules on the available data and
+avoid inferring that a failed value is missing. Use `ResourceError` for a
+resource and `EntitiesError` for a constraint on the whole array. Add
+runtime state after the scene succeeds. Register it with
+`registry.RegisterResource<Progress>("demo.progress", runtimeOnly: true)`
+to keep it available for inspection and snapshots while excluding it from scenes.
+
+Set `GameCli.RegisterComponents` and leave `SceneType` unset for `describe` to
+return `registry.DescribeScene()` in `scene`. A supplied `SceneType` selects the
+existing game-specific schema. The generated schema describes the JSON
+structure. Run `validate` to check unique IDs, constructor restrictions and
+game rules as well.
+
+Catch `SceneLoadException` to read `ErrorCount` and `Errors`. CLI input failures
+exit with code 2 and include `error`, `errorCount` and up to 20 `errors` in file
+order on stderr. An invalid JSON document produces one syntax location.
+For example, setting `points` to 101 produces a diagnostic like this.
+
+```json
+{
+  "path": "$.entities[0].components['demo.health'].points",
+  "entity": "player",
+  "component": "demo.health",
+  "message": "Expected 0 through 100 inclusive."
+}
+```
+
+Follow `path` to fix the field. Check `allowed` for valid names or enum values.
+Resource errors omit `entity`. A successful `report --scene bad.json --out issue.md`
+still exits with code 0 for draft creation. Its local JSON includes the scene
+errors and its draft lists locations without copying IDs or raw messages.
+Review and redact the draft before sharing it.
 
 ## World resources
 
@@ -172,10 +249,10 @@ does not embed the level, input history or system definitions, or check scene
 identity. Put every mutable value that affects replay in a component or resource.
 
 ```csharp
-var game = new RelayGame(level);
+var game = RelayGame.Load("samples/Relay/data/level.json");
 for (int i = 0; i < 55; i++) game.Step(new Move(1, 0));
 byte[] saved = game.SaveSnapshot();
-var resumed = new RelayGame(level);
+var resumed = game.Restart();
 resumed.RestoreSnapshot(saved);
 Console.WriteLine(game.StateHash() == resumed.StateHash()); // True
 resumed.Step(new Move(1, 0));
