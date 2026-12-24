@@ -58,14 +58,22 @@ def failure_stage(output):
     # The CLI and children may print private data. Only fixed labels leave this probe.
     if "access-checked" in output.splitlines():
         return "workload"
+    message = output.lower()
     for fragment, stage in (("uid map", "uid map"), ("gid map", "gid map"),
+                            ("no permissions to create", "namespace creation denied"),
+                            ("nesting depth", "namespace nesting limit"),
+                            ("creating new namespace", "namespace creation"),
+                            ("failed to make / slave", "mount propagation"),
                             ("unknown option", "unsupported option"), ("mount proc", "proc denied"),
-                            ("bind mount: no such file", "bind missing"), ("bwrap:", "namespace"),
+                            ("bind mount: no such file", "bind missing"), ("bind mount", "bind mount"),
+                            ("setting up", "sandbox setup"), ("newroot", "sandbox root"),
+                            ("loopback:", "local interface"), ("read-only", "read-only mount"),
+                            ("bwrap: operation not permitted", "namespace denied"),
                             ("not permitted", "permission"), ("permission denied", "permission"),
                             ("no such file", "dependency"), ("private ", "access"),
                             ("unexpected interface", "network"), ("outbound connection", "network"),
-                            ("missing ", "dependency"), ("traceback", "probe")):
-        if fragment in output.lower():
+                            ("missing ", "dependency"), ("traceback", "probe"), ("bwrap:", "namespace")):
+        if fragment in message:
             return stage
     return "sandbox"
 
