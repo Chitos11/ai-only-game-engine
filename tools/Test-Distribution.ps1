@@ -7,11 +7,11 @@ $manifest = Get-Content -LiteralPath (Join-Path $folder 'manifest.json') -Raw | 
 foreach ($name in 'LICENSE', 'REPORTING.md', 'START.md', 'SDK/engine.exe') {
     if (!(Test-Path -LiteralPath (Join-Path $folder $name) -PathType Leaf)) { throw "Missing $name" }
 }
-foreach ($required in 'Relay', 'Sunpost') {
+foreach ($required in 'Relay', 'Sunpost', 'Skyway') {
     if ($required -notin $manifest.games) { throw "Missing $required" }
 }
 foreach ($name in $manifest.games) {
-    if ($name -notin 'Relay', 'Sunpost') { throw "Unexpected game name" }
+    if ($name -notin 'Relay', 'Sunpost', 'Skyway') { throw "Unexpected game name" }
     $game = Join-Path $folder "Games/$name/$name.exe"
     $data = Join-Path $folder "Games/$name/data"
     $report = & $game --help | ConvertFrom-Json

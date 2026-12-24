@@ -12,7 +12,7 @@ $archive = "$package.zip"
 if ((Test-Path -LiteralPath $package) -or (Test-Path -LiteralPath $archive)) {
     throw "Output already exists. Select another -Output directory for $base."
 }
-$games = @('Relay','Sunpost')
+$games = @('Relay','Sunpost','Skyway')
 $stage = [IO.Directory]::CreateTempSubdirectory('EnginePackage-').FullName
 try {
     foreach ($item in @('SDK') + $games) {

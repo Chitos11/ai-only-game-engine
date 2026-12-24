@@ -4,6 +4,7 @@ Extract the entire ZIP. Playing requires .NET 10 Desktop Runtime x64. Creating a
 
 - Open `Games/Relay/Relay.exe`. Move with WASD or the arrow keys, collect the yellow cores and avoid drones.
 - Open `Games/Sunpost/Sunpost.exe`. Use A and D to run and Space to jump. Collect every envelope and reach the red mailbox. F5 saves the game, F9 loads it, and P resumes.
+- Open `Games/Skyway/Skyway.exe`. Use WASD or the arrow keys to guide the robot around barriers. Collect three gold cores, then enter the gate. P pauses and resumes.
 - Use R to restart, M to mute effects, and Esc to close the game.
 
 Create a game from this directory in PowerShell.
@@ -18,8 +19,10 @@ dotnet run -- play
 dotnet publish -c Release -o ..\FirstGame-build
 ```
 
-Read the generated AGENTS.md before editing. Use [REPORTING.md](REPORTING.md) to file a public engine issue with permission.
+Use `--template skyway` to start a 3D game. Read the generated AGENTS.md before editing. Use [REPORTING.md](REPORTING.md) to file a public engine issue with permission.
 
 ## 한국어
 
 압축을 모두 해제한 뒤 Games에서 각 폴더의 실행 파일을 연다. 플레이에는 .NET 10 데스크톱 런타임 x64가 필요하다. 새 게임 제작에는 .NET 10 이상의 SDK를 사용한다. SDK의 `engine.exe new`로 새 프로젝트를 만들고 생성된 AGENTS.md를 AI에게 전달한다. 이슈 등록 절차는 REPORTING.md에 있다.
+
+2D 프로젝트에는 `starter`, `relay`, `sunpost`를, 3D 프로젝트에는 `skyway`를 선택한다. SKYWAY는 WASD로 장애물을 피하며 황금 코어 3개를 모아 관문까지 가는 게임이다. P로 일시 정지하고 R로 다시 시작한다.

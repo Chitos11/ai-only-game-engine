@@ -9,6 +9,7 @@ internal sealed record Checkpoint(long Tick, JsonObject Expect);
 internal sealed record Mismatch(long Tick, string Path, JsonNode? Expected, JsonNode? Actual, bool Missing = false)
 {
     public bool Ok => false;
+    public object IssueGuide => IssueReport.Support;
 }
 
 internal static class Checks

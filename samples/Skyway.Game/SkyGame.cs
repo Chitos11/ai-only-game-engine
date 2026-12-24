@@ -6,7 +6,9 @@ using Engine.ThreeD;
 namespace Skyway;
 
 public sealed record Course(Spot[] Cores, Barrier[] Walls);
+[method: JsonConstructor]
 public readonly record struct Spot(float X, float Z);
+[method: JsonConstructor]
 public readonly record struct Barrier(float X, float Z, float Width);
 public enum Flight { Running, Won, Fell }
 

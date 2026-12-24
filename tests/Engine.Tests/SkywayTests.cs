@@ -60,4 +60,18 @@ public sealed class SkywayTests
         Assert.Throws<InvalidDataException>(() => new SkyGame(Level with { Cores = [new(0, -8)] }));
         Assert.Throws<InvalidDataException>(() => new SkyGame(Level with { Walls = [new(0, 0, 1)] }));
     }
+
+    [Theory]
+    [InlineData("""{"cores":[{"z":-5}],"walls":[]}""")]
+    [InlineData("""{"cores":[{"x":0,"z":-5}],"walls":[{"width":1,"z":-12}]}""")]
+    public void SceneCoordinatesMustBeExplicit(string json)
+    {
+        var file = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(file, json);
+            Assert.Throws<System.Text.Json.JsonException>(() => GameJson.Read<Course>(file));
+        }
+        finally { File.Delete(file); }
+    }
 }

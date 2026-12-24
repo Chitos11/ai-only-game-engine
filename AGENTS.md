@@ -1,11 +1,13 @@
 # Using the engine from an AI agent
 
-Work from the repository root. The Windows sample uses the .NET 10 desktop runtime. The core and game tests can run without a desktop.
+Work from the repository root. The Windows samples use the .NET 10 desktop runtime. The core and game tests can run without a desktop.
 
 1. Read [README](README.md) and the sample [game rules](samples/Relay.Game/RelayGame.cs). For an engine change, first run `dotnet test tests/Engine.Tests -c Release`.
 2. On Windows, run `dotnet run --project samples/Relay -- --help` for the machine-readable command list. Pass `--scene` to validate a file directly. Use `run --replay FILE --ticks N --entity ID` to inspect one entity at a specific tick.
 3. Reproduce a problem with the smallest scene and input sequence. Compare the first divergent tick with the preceding tick. A successful CLI invocation can still report a loss in `state.status`.
 4. If a change is in scope, add a failing test first. Keep sample-specific logic in the sample. Keep geometry, rendering and Windows dependencies out of Engine.Core.
+
+For platformers see [SUNPOST](samples/Sunpost.Game/CourierGame.cs). For the perspective camera, collision and mesh API see [SKYWAY](docs/3d.md). Run `./tools/Package-Windows.ps1 -CheckOnly` to verify generated projects without distributing a build.
 
 ## Reporting a problem upstream
 

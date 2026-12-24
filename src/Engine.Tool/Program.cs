@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Engine.Cli;
 using Engine.Core;
 
 namespace Engine.Tool;
@@ -6,7 +7,7 @@ namespace Engine.Tool;
 internal static class Program
 {
     private static readonly string Root = AppContext.BaseDirectory;
-    private static readonly string[] Templates = ["starter", "relay", "sunpost"];
+    private static readonly string[] Templates = ["starter", "relay", "sunpost", "skyway"];
 
     private static int Main(string[] args)
     {
@@ -18,7 +19,7 @@ internal static class Program
                 {
                     ok = true, templates = Templates,
                     usage = "engine new --name Sample --template starter --out ./Sample",
-                    support = "https://github.com/Chitos11/ai-only-game-engine/issues/new?template=agent-report.yml"
+                    support = IssueReport.Form, issueGuide = IssueReport.Support
                 }));
                 return 0;
             }
@@ -42,13 +43,14 @@ internal static class Program
             Console.WriteLine(GameJson.Write(new
             {
                 ok = true, template, project = Path.Combine(destination, name + ".csproj"),
-                scene = Path.Combine(destination, "data", "level.json")
+                scene = Path.Combine(destination, "data", "level.json"),
+                support = IssueReport.Support
             }));
             return 0;
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
         {
-            Console.Error.WriteLine(GameJson.Write(new { ok = false, error = ex.Message }));
+            Console.Error.WriteLine(GameJson.Write(new { ok = false, error = ex.Message, issueGuide = IssueReport.Support }));
             return 2;
         }
     }
@@ -65,7 +67,8 @@ internal static class Program
         try
         {
             Directory.CreateDirectory(Path.Combine(staging, "lib"));
-            foreach (string module in new[] { "Core", "Cli", "TwoD", "Windows" })
+            string geometry = template == "skyway" ? "ThreeD" : "TwoD";
+            foreach (string module in new[] { "Core", "Cli", geometry, "Windows" })
             {
                 string file = $"Engine.{module}.dll";
                 File.Copy(Path.Combine(Root, file), Path.Combine(staging, "lib", file));
@@ -78,11 +81,12 @@ internal static class Program
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 File.Copy(path, target);
             }
-            if (template == "sunpost")
+            if (template is "sunpost" or "skyway")
                 File.Copy(Path.Combine(Root, "templates", "relay", "data", "pickup.wav"),
                     Path.Combine(staging, "data", "pickup.wav"));
             File.WriteAllText(Path.Combine(staging, name + ".csproj"), Project);
-            File.WriteAllText(Path.Combine(staging, "AGENTS.md"), Instructions);
+            string verify = template == "relay" ? "--replay data/hit.json --entity player" : "--replay data/win.json";
+            File.WriteAllText(Path.Combine(staging, "AGENTS.md"), Instructions(verify));
             Directory.Move(staging, destination);
         }
         finally
@@ -108,7 +112,7 @@ internal static class Program
         </Project>
         """;
 
-    private const string Instructions = """
+    private static string Instructions(string replay) => $"""
         # Developing this game
 
         Use the Windows .NET 10 SDK or later. Run the following commands from this directory.
@@ -116,19 +120,20 @@ internal static class Program
             dotnet run -- describe
             dotnet run -- validate
             dotnet run -- run --replay data/win.json
+            dotnet run -- verify {replay} --checks data/checks.json
             dotnet run -- capture --replay data/win.json --ticks 15 --out preview.png
             dotnet run -- play
             dotnet publish -c Release -o ../game-build
 
         Edit the C# source and data/level.json. Keep the lib directory for builds and ship ENGINE-LICENSE.txt.
-        Use verify with data/checks.json to check expected states after changes.
+        Use verify after changes. Preserve the first differing tick and entity ID if a check fails.
 
         ## Engine issues
 
         If the engine blocks development, read [REPORTING.md](REPORTING.md).
         Run `dotnet run -- report --out issue.md` to prepare a local draft.
         Review the contents, remove private details and check for duplicates.
-        With permission, submit through https://github.com/Chitos11/ai-only-game-engine/issues/new?template=agent-report.yml
+        With permission, submit through {IssueReport.Form}
         Otherwise keep the draft local and give its path to the operator.
         """;
 }

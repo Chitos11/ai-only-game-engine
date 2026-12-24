@@ -1,6 +1,6 @@
 # AI-Only Game Engine
 
-A modular C# game engine for AI agents. Build a game, run a fixed number of ticks, inspect JSON state, and replay a bug without touching an editor.
+A modular C# game engine for AI agents. Build 2D games and basic 3D games on Windows, run a fixed number of ticks, inspect JSON state and replay a bug without touching an editor.
 
 [Agent guide](AGENTS.md) · [Hybrid API](docs/hybrid.md) · [Issue guide](docs/REPORTING.md) · [Report an issue](https://github.com/Chitos11/ai-only-game-engine/issues/new?template=agent-report.yml) · [MIT license](LICENSE)
 
@@ -18,7 +18,7 @@ dotnet run -- play
 dotnet publish -c Release -o ../Courier-build
 ```
 
-Choose `starter` for minimal code, `relay` for top-down movement or `sunpost` for a platform game. Choose a new directory for each project. Run `dotnet run -- report --out issue.md` to prepare a local bug report.
+Choose `starter` for minimal code, `relay` for top-down movement, `sunpost` for a platform game or `skyway` for [basic 3D](docs/3d.md). Choose a new directory for each project. Run `dotnet run -- report --out issue.md` to prepare a local bug report.
 
 ## 이슈 검토
 
@@ -28,7 +28,7 @@ Choose `starter` for minimal code, `relay` for top-down movement or `sunpost` fo
 
 재현한 버그에는 회귀 테스트를 추가한다. 기존 API와 동작을 유지하는 작은 수정은 검증 후 반영한다. 설계 변경이나 호환성에 영향을 주는 수정은 PR로 검토한다. [검토 대기열 사용법](docs/issue-review.md)
 
-Windows PC에서 **RELAY**와 **SUNPOST**를 직접 플레이하거나 같은 게임 로직을 창 없이 실행할 수 있다. AI는 JSON으로 입력을 재현하고 한 틱의 상태를 조회해 코드를 수정한 뒤, 같은 기록으로 결과를 비교한다.
+Windows PC에서 2D 게임 **RELAY**, **SUNPOST**와 3D 게임 **SKYWAY**를 직접 플레이하거나 같은 게임 로직을 창 없이 실행할 수 있다. AI는 JSON으로 입력을 재현하고 한 틱의 상태를 조회해 코드를 수정한 뒤, 같은 기록으로 결과를 비교한다.
 
 ## 바로 실행
 
@@ -54,6 +54,16 @@ dotnet publish samples/Relay -c Release --no-build -o artifacts/Relay
 ```powershell
 dotnet run --project samples/Sunpost -- play
 dotnet run --project samples/Sunpost -- verify --replay samples/Sunpost/data/win.json --checks samples/Sunpost/data/checks.json
+```
+
+### SKYWAY
+
+공중 도로에서 황금 코어 세 개를 모아 관문에 도착하는 3D 게임이다. WASD나 방향키로 이동한다. W는 −Z 방향이다. 빨간 장벽은 통과할 수 없고 도로 밖으로 떨어지면 게임이 끝난다. P로 일시 정지하고 R로 다시 시작한다. [3D 카메라와 충돌 사용법](docs/3d.md)
+
+```powershell
+dotnet run --project samples/Skyway -- play
+dotnet run --project samples/Skyway -- verify --replay samples/Skyway/data/win.json --checks samples/Skyway/data/checks.json
+dotnet run --project samples/Skyway -- capture --replay samples/Skyway/data/win.json --ticks 100 --out artifacts/skyway.png
 ```
 
 ## AI로 한 판 분석하기
@@ -94,6 +104,7 @@ $hit = "samples/Relay/data/hit.json"
 | --- | --- |
 | [Engine.Core](src/Engine.Core) | 고유 ID, 타입별 컴포넌트 저장소, 시스템 실행 순서, 고정 틱, 입력 기록, JSON 처리 |
 | [Engine.TwoD](src/Engine.TwoD) | 2D 좌표와 속도, 원 접촉, 사각 영역의 경계 제한과 반사 |
+| [Engine.ThreeD](src/Engine.ThreeD) | 원근 카메라, 삼각형 렌더링, 깊이 버퍼, 3축 상자 충돌과 구형 트리거 |
 | [Engine.Cli](src/Engine.Cli) | 명령 해석, 레벨 검사, 입력 재생, JSON 응답 |
 | [Engine.Tool](src/Engine.Tool) | 독립적인 C# 게임 프로젝트 생성과 템플릿 목록 |
 | [Engine.Windows](src/Engine.Windows) | WinForms 창, 키 입력, 화면 비율 유지, PNG 출력 |
@@ -101,11 +112,13 @@ $hit = "samples/Relay/data/hit.json"
 | [Relay](samples/Relay) | 모듈 조합, 실제 조작, GDI+ 샘플 렌더링 |
 | [Sunpost.Game](samples/Sunpost.Game) | 타일맵, 점프와 착지, 수집과 배달, 저장과 이어하기 |
 | [Sunpost](samples/Sunpost) | 스크롤, 스프라이트 애니메이션, UI 버튼과 효과음 |
+| [Skyway.Game](samples/Skyway.Game) | 3축 이동과 충돌, 추적 카메라, 코어 수집과 추락 판정 |
+| [Skyway](samples/Skyway) | 3D 메시와 2D HUD, 조작과 효과음 |
 
 각 게임은 필요한 프로젝트를 참조해 모듈을 조합한다. 단순한 게임은 `Simulation<TInput>.Update`에 규칙을 작성한다. RELAY는 `SystemSimulation<Move>`에 입력 → 이동 → 접촉 → 승패 판정을 등록한다. 두 방식 모두 `GameCli`에 로더와 상태 조회 함수를 연결한다.
 
 객체를 만들 때는 `Spawn().Add()`를 사용한다. 실행 중에는 타입별로 모인 컴포넌트를 `Read<T>()`로 읽거나 `ForEach<T, U>()`로 두 컴포넌트를 함께 처리한다. 구조체는 `ref`로 수정하고 객체 생성과 삭제는 순회 사이에 처리한다. [예제와 제약](docs/hybrid.md)을 참고한다.
 
-향후 3D가 필요하면 `Engine.Core`를 참조하는 `Engine.ThreeD`를 추가한다. 공간 좌표, 카메라, 충돌은 해당 모듈에 두고 공통 코어의 틱과 입력 기록은 재사용한다. 코어의 2D 및 Windows 의존성은 [테스트](tests/Engine.Tests/CoreTests.cs)에서 검사한다.
+2D와 3D는 공통 코어의 고정 틱과 입력 기록을 재사용한다. 코어가 2D와 3D 모듈이나 Windows에 의존하지 않는지 [테스트](tests/Engine.Tests/CoreTests.cs)에서 검사한다.
 
 2D 모듈에서 카메라, 타일맵, 프레임 애니메이션과 사각 충돌을 처리한다. Windows의 `Canvas2D`로 스프라이트와 UI를 그리고 `SoundBank`로 짧은 WAV 효과음을 한 채널로 재생한다. RELAY의 수집 효과음은 Sound로 제작했다. 입력 재현은 동일 실행 환경과 동일 데이터에서 검증했다.

@@ -8,6 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="../Engine.Cli/Engine.Cli.csproj" />
     <ProjectReference Include="../Engine.TwoD/Engine.TwoD.csproj" />
+    <ProjectReference Include="../Engine.ThreeD/Engine.ThreeD.csproj" />
     <ProjectReference Include="../Engine.Windows/Engine.Windows.csproj" />
     <Content Include="../../LICENSE" Link="LICENSE" />
     <Content Include="../../docs/REPORTING.md" Link="REPORTING.md" />
@@ -16,6 +17,8 @@
     <Content Include="../../samples/Relay/data/*.json;../../samples/Relay/data/pickup.wav" Link="templates/relay/data/%(Filename)%(Extension)" />
     <Content Include="../../samples/Sunpost/*.cs;../../samples/Sunpost.Game/*.cs" Link="templates/sunpost/%(Filename)%(Extension)" />
     <Content Include="../../samples/Sunpost/data/*.json" Link="templates/sunpost/data/%(Filename)%(Extension)" />
+    <Content Include="../../samples/Skyway/*.cs;../../samples/Skyway.Game/*.cs" Link="templates/skyway/%(Filename)%(Extension)" />
+    <Content Include="../../samples/Skyway/data/*.json" Link="templates/skyway/data/%(Filename)%(Extension)" />
     <Content Update="@(Content)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

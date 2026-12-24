@@ -51,6 +51,12 @@ public sealed class AgentTests : IDisposable
         var (code, body) = Invoke("verify", "--replay", Data("hit.json"), "--checks", file);
         Assert.Equal(expected, code);
         Assert.Equal(code == 0, body.GetProperty("ok").GetBoolean());
+        if (code != 0)
+        {
+            var guide = body.GetProperty("issueGuide");
+            Assert.EndsWith("agent-report.yml", guide.GetProperty("form").GetString());
+            Assert.Contains("report --out", guide.GetProperty("draft").GetString());
+        }
         if (code == 1)
         {
             Assert.NotEmpty(body.GetProperty("path").GetString()!);

@@ -7,13 +7,18 @@ $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $folder = [IO.Directory]::CreateTempSubdirectory('EngineSdk-').FullName
 try {
     $templates = (& $engine templates | ConvertFrom-Json).templates
-    foreach ($required in 'starter', 'relay', 'sunpost') {
+    foreach ($required in 'starter', 'relay', 'sunpost', 'skyway') {
         if ($required -notin $templates) { throw "Missing template $required" }
     }
     foreach ($template in $templates) {
         $project = Join-Path $folder "New $template"
         $result = & $engine new --name TestGame --template $template --out $project | ConvertFrom-Json
         if (!$result.ok -or !(Test-Path -LiteralPath $result.project)) { throw 'Scaffold failed.' }
+        $instructions = Get-Content -LiteralPath (Join-Path $project 'AGENTS.md') -Raw
+        if (!$result.support.form.EndsWith('agent-report.yml') -or
+            !$instructions.Contains($result.support.form) -or !$instructions.Contains('report --out issue.md')) {
+            throw "Agent reporting instructions missing from $template"
+        }
         $hash = (Get-FileHash -LiteralPath $result.project).Hash
         $PSNativeCommandUseErrorActionPreference = $false
         $null = & $engine new --name Other --template $template --out $project 2>$null

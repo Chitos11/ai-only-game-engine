@@ -7,10 +7,10 @@ using Engine.Core;
 
 namespace Engine.Cli;
 
-internal static class IssueReport
+public static class IssueReport
 {
     private const string Issues = "https://github.com/Chitos11/ai-only-game-engine/issues";
-    private const string Form = Issues + "/new?template=agent-report.yml";
+    public const string Form = Issues + "/new?template=agent-report.yml";
     public static object Support => new
     {
         search = Issues, form = Form,
