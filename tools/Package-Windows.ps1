@@ -5,12 +5,14 @@ $PSNativeCommandUseErrorActionPreference = $true
 $root = Split-Path $PSScriptRoot -Parent
 $version = ([xml](Get-Content -LiteralPath (Join-Path $root 'Directory.Build.props') -Raw)).Project.PropertyGroup.Version
 $revision = git -C $root rev-parse HEAD
-$destination = [IO.Directory]::CreateDirectory($Output).FullName
-$base = "AI-Only-Game-Engine-$version-win-x64"
-$package = Join-Path $destination $base
-$archive = "$package.zip"
-if ((Test-Path -LiteralPath $package) -or (Test-Path -LiteralPath $archive)) {
-    throw "Output already exists. Select another -Output directory for $base."
+if (!$CheckOnly) {
+    $destination = [IO.Directory]::CreateDirectory($Output).FullName
+    $base = "AI-Only-Game-Engine-$version-win-x64"
+    $package = Join-Path $destination $base
+    $archive = "$package.zip"
+    if ((Test-Path -LiteralPath $package) -or (Test-Path -LiteralPath $archive)) {
+        throw "Output already exists. Select another -Output directory for $base."
+    }
 }
 $games = @('Relay','Sunpost','Skyway')
 $stage = [IO.Directory]::CreateTempSubdirectory('EnginePackage-').FullName

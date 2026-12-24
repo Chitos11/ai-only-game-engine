@@ -60,4 +60,13 @@ jobs:
           & $sky capture --renderer cpu --replay samples/Skyway/data/win.json --ticks 100 --out artifacts/skyway-cpu.png
       - name: Verify the distribution layout and standalone projects without uploading binaries
         shell: pwsh
-        run: ./tools/Package-Windows.ps1 -CheckOnly
+        run: |
+          try {
+            ./tools/Package-Windows.ps1 -CheckOnly
+            if ($LASTEXITCODE -ne 0) { throw "Distribution check exited with code $LASTEXITCODE." }
+          } catch {
+            $script = Split-Path -Leaf $_.InvocationInfo.ScriptName
+            $reason = $_.Exception.Message -replace '[\r\n]+', ' '
+            Write-Output "::error::Distribution test failed in $script at line $($_.InvocationInfo.ScriptLineNumber). $reason"
+            throw
+          }

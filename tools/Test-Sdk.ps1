@@ -47,8 +47,11 @@ try {
         }
         $test = & $game verify --replay $replay --checks $checks @options | ConvertFrom-Json
         $image = Join-Path $folder "$template.png"
-        $null = & $game capture --replay $replay --ticks 15 --out $image
+        $captureOptions = @()
+        if ($template -eq 'skyway') { $captureOptions = @('--renderer', 'warp') }
+        $baseline = & $game capture @captureOptions --replay $replay --ticks 15 --out $image | ConvertFrom-Json
         if ($template -eq 'skyway') {
+            if ($baseline.renderer.backend -ne 'warp') { throw 'Expected WARP for shader comparison.' }
             if (!(Test-Path -LiteralPath (Join-Path $publish 'THIRD-PARTY-NOTICES.txt'))) { throw 'Missing shader library notices.' }
             $shader = Join-Path $data 'Prism.hlsl'
             $alt = Join-Path $folder 'Prism.png'
@@ -59,11 +62,18 @@ try {
             $failure = Join-Path $folder 'compiler.json'
             'invalid shader' | Set-Content -LiteralPath $broken
             $PSNativeCommandUseErrorActionPreference = $false
-            $null = & $game capture --renderer warp --shader $broken --out $alt 2>$failure
+            $invalidImage = Join-Path $folder 'invalid.png'
+            $null = & $game capture --renderer warp --shader $broken --out $invalidImage 2>$failure
+            $compilerExit = $LASTEXITCODE
             $PSNativeCommandUseErrorActionPreference = $true
-            if ($LASTEXITCODE -ne 2 -or (Get-Content $failure -Raw | ConvertFrom-Json).error -notmatch 'VSMain') {
+            if ($compilerExit -ne 2 -or (Test-Path -LiteralPath $invalidImage) -or
+                (Get-Content $failure -Raw | ConvertFrom-Json).error -notmatch 'VSMain') {
                 throw 'Expected structured shader compiler failure.'
             }
+            # Check recovery and leave the host with a successful native exit after the expected failure.
+            $recovered = & $game capture --renderer auto --out $invalidImage | ConvertFrom-Json
+            if (!$recovered.ok -or $recovered.renderer.backend -notin 'gpu','cpu' -or
+                (Get-Item -LiteralPath $invalidImage).Length -eq 0) { throw 'Automatic renderer selection failed.' }
         }
         if (!$test.ok -or (Get-Item -LiteralPath $image).Length -eq 0) { throw "Failed $template smoke test" }
         Write-Output "Verified $template from a standalone project at tick $($test.tick)"
