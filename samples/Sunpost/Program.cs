@@ -97,6 +97,6 @@ internal static class Program
         using var host = new GameWindow("SUNPOST", CityView.Size, game.TickRate, Step,
             g => city.Draw(g, game, paused, window.Pointer, remaining > 0 ? note : ""), Restart);
         window = host;
-        Application.Run(window);
+        window.Run();
     }
 }

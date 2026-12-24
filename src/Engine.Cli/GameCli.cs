@@ -5,6 +5,16 @@ using Engine.Core;
 
 namespace Engine.Cli;
 
+internal sealed class GameFailure(Exception error, long tick, string phase,
+    bool? recordingSaved = null, string? recordingError = null) : Exception(error.Message, error)
+{
+    public Exception Error => InnerException!;
+    public long Tick { get; } = tick;
+    public string Phase { get; } = phase;
+    public bool? RecordingSaved { get; } = recordingSaved;
+    public string? RecordingError { get; } = recordingError;
+}
+
 /// <summary>Games supply the scene format, the public state and optional presentation hooks.</summary>
 public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> where TInput : struct
 {
@@ -25,12 +35,49 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             output.WriteLine(GameJson.Write(result));
             return result is Mismatch ? 1 : 0;
         }
-        catch (Exception ex) when (ex is ArgumentException or IOException or InvalidDataException
-            or JsonException or UnauthorizedAccessException or KeyNotFoundException)
+        catch (GameFailure failure)
+        {
+            var ex = failure.Error;
+            error.WriteLine(GameJson.Write(new
+            {
+                ok = false, error = ex.Message, exception = ex.GetType().Name, failure.Tick, failure.Phase,
+                ex.StackTrace, failure.RecordingSaved, failure.RecordingError, issueGuide = IssueReport.Support
+            }));
+            return 3;
+        }
+        catch (Exception ex) when (IsInputError(ex))
         {
             error.WriteLine(GameJson.Write(new { ok = false, error = ex.Message, issueGuide = IssueReport.Support }));
             return 2;
         }
+    }
+
+    private static bool IsInputError(Exception ex) => ex is ArgumentException or IOException or InvalidDataException
+        or JsonException or UnauthorizedAccessException or KeyNotFoundException;
+
+    private static bool IsGameError(Exception ex) => ex is not (OutOfMemoryException or GameFailure) &&
+        (!IsInputError(ex) || Simulation<TInput>.FailedTick(ex) != null);
+
+    private object PlayRecorded(TGame game, string target)
+    {
+        var recording = new Recording<TInput>();
+        Exception? failure = null;
+        try
+        {
+            using var stream = new FileStream(target, FileMode.CreateNew, FileAccess.Write);
+            try { Play!(game, recording); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { failure = ex; }
+            using var writer = new StreamWriter(stream);
+            writer.WriteLine(GameJson.Write(recording.Segments));
+        }
+        catch (Exception writeError) when (failure != null && writeError is not OutOfMemoryException)
+        {
+            throw new GameFailure(failure, Simulation<TInput>.FailedTick(failure) ?? recording.Ticks,
+                "play", false, writeError.Message);
+        }
+        if (failure != null)
+            throw new GameFailure(failure, Simulation<TInput>.FailedTick(failure) ?? recording.Ticks, "play", true);
+        return new { ok = true, recording = Path.GetFullPath(target), ticks = recording.Ticks };
     }
 
     private object Execute(string[] args)
@@ -69,7 +116,19 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 scene = SceneType == null ? null : GameJson.Schema(SceneType),
                 replay = GameJson.Schema(typeof(Segment<TInput>[])), checks = GameJson.Schema(typeof(Checkpoint[])) };
 
-        var game = Load(options.GetValueOrDefault("--scene", DefaultScene));
+        TGame game;
+        try { game = Load(options.GetValueOrDefault("--scene", DefaultScene)); }
+        catch (Exception ex) when (IsGameError(ex)) { throw new GameFailure(ex, 0, "load"); }
+
+        try { return RunGame(game, command, options); }
+        catch (Exception ex) when (IsGameError(ex))
+        {
+            throw new GameFailure(ex, Simulation<TInput>.FailedTick(ex) ?? game.Tick, command);
+        }
+    }
+
+    private object RunGame(TGame game, string command, Dictionary<string, string> options)
+    {
         Segment<TInput>[] replay = options.TryGetValue("--replay", out string? file)
             ? GameJson.Read<Segment<TInput>[]>(file) : [];
         if (replay.Any(segment => segment.Ticks <= 0))
@@ -85,18 +144,17 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         {
             if (!options.TryGetValue("--record", out var target))
             {
-                Play!(game, null);
+                try { Play!(game, null); }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    throw new GameFailure(ex, Simulation<TInput>.FailedTick(ex) ?? game.Tick, "play");
+                }
                 return new { ok = true };
             }
             if (!string.Equals(Path.GetExtension(target), ".json", StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("--record requires a new .json file.");
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(target))!);
-            using var stream = new FileStream(target, FileMode.CreateNew, FileAccess.Write);
-            var recording = new Recording<TInput>();
-            Play!(game, recording);
-            using var writer = new StreamWriter(stream);
-            writer.WriteLine(GameJson.Write(recording.Segments));
-            return new { ok = true, recording = Path.GetFullPath(target), ticks = recording.Ticks };
+            return PlayRecorded(game, target);
         }
         string? path = options.GetValueOrDefault("--out");
         if (command == "capture" && !string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase))

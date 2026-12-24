@@ -5,6 +5,29 @@ namespace Engine.Windows.Tests;
 public class PresentationTests
 {
     [Fact]
+    public void WinFormsCallbackFaultReturnsToTheCallerWithoutADialog()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                using var window = new GameWindow("test", new(640, 400), 60, _ => { }, _ => { }, () => { })
+                {
+                    Opacity = 0, ShowInTaskbar = false, WindowState = FormWindowState.Minimized
+                };
+                window.Shown += (_, _) => window.BeginInvoke(() => throw new InvalidOperationException("callback"));
+                window.Run();
+            }
+            catch (Exception error) { failure = error; }
+        }) { IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(10)));
+        Assert.Equal("callback", Assert.IsType<InvalidOperationException>(failure).Message);
+    }
+
+    [Fact]
     public void FramebufferDrawsArgbRowsWithoutFlipping()
     {
         using var surface = new PixelSurface(2, 2);

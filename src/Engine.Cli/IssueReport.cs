@@ -46,6 +46,10 @@ public static class IssueReport
                 actual = $"Exit 0, tick {tick}. [Describe the observed problem.]";
             }
         }
+        catch (GameFailure failure)
+        {
+            actual = $"Exit 3, tick {failure.Tick}, {failure.Error.GetType().Name}. [Add redacted details if needed.]";
+        }
         catch (Exception ex) when (ex is ArgumentException or IOException or InvalidDataException
             or JsonException or UnauthorizedAccessException or KeyNotFoundException)
         {

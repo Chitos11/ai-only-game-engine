@@ -98,6 +98,12 @@ $hit = "samples/Relay/data/hit.json"
 - `describe`로 레벨과 입력의 구조를 JSON Schema로 조회한다. 수치 범위 등 게임 규칙은 `validate`로 확인한다. `verify`는 틱 순서대로 `expect`에 지정한 상태 필드만 비교한다. 배열의 길이와 순서도 검사한다. 첫 불일치가 발생하면 표준 출력에 틱, 경로, 기대값, 실제값을 기록하고 코드 1로 종료한다.
 - [입력 파일](samples/Relay/data/win.json)은 양의 틱 수와 이동 방향을 담은 구간의 배열이다. 각 축은 -1, 0, 1 중 하나이며 오른쪽과 아래쪽이 양수다. 대각선 이동 속도는 정규화한다.
 
+### 실행 오류와 입력 기록
+
+게임 실행 중 처리 가능한 예외가 발생하면 CLI는 종료 코드 3과 함께 표준 오류에 JSON 한 줄을 쓴다. `phase`, `exception`, `error`, `tick`, `stackTrace`를 확인한다. 업데이트 실패 시 `tick`은 실패한 입력의 순번이며 첫 입력이 1이다. 입력 파일과 명령 오류는 기존과 같이 코드 2, 검증 불일치는 코드 1이다.
+
+`play --record`는 예외로 끝난 판도 저장을 시도한다. 게임에서 `Step`을 호출하기 전에 `recording?.Append(input)`으로 기록하고 Windows에서는 `window.Run()`으로 메시지 루프를 실행한다. `recordingSaved`가 false라면 `recordingError`를 확인한다. 강제 종료나 전원 손실은 복구할 수 없다. 스택과 메시지에 개인 경로가 포함될 수 있으므로 공개 이슈에는 검토한 초안만 사용한다.
+
 ## 모듈과 확장 방향
 
 | 프로젝트 | 책임 |

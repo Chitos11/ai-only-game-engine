@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
+using System.Runtime.ExceptionServices;
 using Engine.Core;
 
 namespace Engine.Windows;
@@ -51,6 +52,21 @@ public sealed class GameWindow : Form
             _pointer = e.Location;
             if (e.Button == MouseButtons.Left) _click = Map(e.Location);
         };
+    }
+
+    /// <summary>Forward WinForms callback failures to the game CLI after exiting the message loop.</summary>
+    public void Run()
+    {
+        ExceptionDispatchInfo? fault = null;
+        void OnFailure(object sender, ThreadExceptionEventArgs e)
+        {
+            fault ??= ExceptionDispatchInfo.Capture(e.Exception);
+            Application.ExitThread();
+        }
+        Application.ThreadException += OnFailure;
+        try { Application.Run(this); }
+        finally { Application.ThreadException -= OnFailure; }
+        fault?.Throw();
     }
 
     private PointF? Map(Point point) => ClientSize.Width > 0 && ClientSize.Height > 0

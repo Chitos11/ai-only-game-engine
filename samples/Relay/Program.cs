@@ -24,7 +24,7 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
         using var window = CreateWindow(game, recording);
-        Application.Run(window);
+        window.Run();
     }
 
     private static GameWindow CreateWindow(RelayGame game, Recording<Move>? recording)

@@ -56,6 +56,6 @@ internal static class Program
         using var host = new GameWindow("SKYWAY", SkyView.Size, game.TickRate, Step,
             g => view.Draw(g, game, paused, window.Pointer, audio.Muted), Restart);
         window = host;
-        Application.Run(window);
+        window.Run();
     }
 }

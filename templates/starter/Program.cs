@@ -55,7 +55,7 @@ internal static class Program
             tape?.Append(input);
             game.Step(input);
         }, g => Draw(g, game), () => { game = new Demo(new(game.Goal)); tape?.Clear(); });
-        Application.Run(window);
+        window.Run();
     }
 
     private static void Draw(Graphics g, Demo game)

@@ -3,6 +3,11 @@ namespace Engine.Core;
 /// <summary>Tick is the number of completed updates. Input for tick zero advances to tick one.</summary>
 public abstract class Simulation<TInput>
 {
+    private static readonly object FailureKey = new();
+
+    /// <summary>One-based input tick of a failed update, including after a game restart.</summary>
+    public static long? FailedTick(Exception error) => error.Data[FailureKey] as long?;
+
     protected Simulation(int tickRate)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(tickRate);
@@ -18,7 +23,13 @@ public abstract class Simulation<TInput>
     public void Step(TInput input)
     {
         if (Finished) return;
-        Update(input);
+        try { Update(input); }
+        catch (Exception error) when (error is not OutOfMemoryException && !error.Data.IsReadOnly)
+        {
+            // Preserve the exception type and stack for callers outside the CLI, too.
+            error.Data[FailureKey] = Tick + 1;
+            throw;
+        }
         Tick++;
     }
 
