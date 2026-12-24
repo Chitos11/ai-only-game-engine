@@ -1,5 +1,7 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Engine.Core;
 using Engine.TwoD;
 
@@ -12,6 +14,9 @@ public class SnapshotTests
     private sealed class Lossy { public bool Collected { get; internal set; } }
     private sealed record Target(Entity Owner);
     private sealed record Context(World World);
+    private sealed record Callback(Action Run);
+    private sealed class Counter { public int Value { get; set; } }
+    private sealed record Reading([property: JsonNumberHandling(JsonNumberHandling.AllowNamedFloatingPointLiterals)] double Value);
     private sealed class Demo : Simulation<int>
     {
         public Action? DuringUpdate;
@@ -137,6 +142,17 @@ public class SnapshotTests
     }
 
     [Fact]
+    public void ResourceCannotOptIntoNonFiniteNumbers()
+    {
+        var game = new Demo();
+        game.Components.RegisterResource<Reading>("test.reading");
+        game.World.AddResource(new Reading(double.NaN));
+        Assert.Contains("test.reading", Assert.Throws<InvalidDataException>(() => game.SaveSnapshot()).Message);
+        Assert.Contains("test.reading", Assert.Throws<InvalidDataException>(() =>
+            game.Components.Inspect(game.World)).Message);
+    }
+
+    [Fact]
     public void UnsupportedSchemaFailsBeforeRegistrationAndDoesNotReserveName()
     {
         var registry = new ComponentRegistry();
@@ -145,6 +161,40 @@ public class SnapshotTests
         Assert.Throws<ArgumentException>(() => registry.RegisterResource<TileMap2D>("test.map"));
         registry.Register<int>("test.map");
         Assert.Single(registry.Describe());
+    }
+
+    [Fact]
+    public void ImpossibleSchemasAreRejectedEvenWhenTheExporterDoesNotThrow()
+    {
+        var registry = new ComponentRegistry();
+        Assert.Contains("test.action", Assert.Throws<ArgumentException>(
+            () => registry.Register<Action>("test.action")).Message);
+        Assert.Contains("test.callback", Assert.Throws<ArgumentException>(
+            () => registry.RegisterResource<Callback>("test.callback")).Message);
+        Assert.Equal(0, registry.Count);
+    }
+
+    [Fact]
+    public void MissingDefaultMembersAndDuplicateKeysCannotSilentlyChangeState()
+    {
+        var game = new Demo();
+        game.Components.RegisterResource<Counter>("test.counter");
+        game.World.AddResource(new Counter());
+        string hash = game.StateHash();
+        string source = Encoding.UTF8.GetString(game.SaveSnapshot());
+        foreach (var malformed in new[]
+        {
+            source.Replace("\"value\":0", ""),
+            source.Replace("\"value\":0", "\"value\":0,\"value\":0"),
+            source.Replace("\"tick\":0", "\"tick\":42,\"tick\":0"),
+            source.Replace("\"test.flag\":1", "\"test.flag\":1,\"test.flag\":1"),
+            source.Replace("\"order\":2", "\"order\":1,\"order\":2")
+        })
+        {
+            Assert.NotEqual(source, malformed);
+            Assert.Throws<InvalidDataException>(() => game.RestoreSnapshot(Encoding.UTF8.GetBytes(malformed)));
+            Assert.Equal(hash, game.StateHash());
+        }
     }
 
     [Fact]

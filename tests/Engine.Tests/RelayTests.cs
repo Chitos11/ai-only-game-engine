@@ -75,6 +75,22 @@ public class RelayTests
     }
 
     [Fact]
+    public void FailedShipReconnectionRollsBackTheWorldClockAndCache()
+    {
+        var game = new RelayGame(GameJson.Read<Level>(Data("level.json")));
+        var snapshot = System.Text.Json.Nodes.JsonNode.Parse(game.SaveSnapshot())!;
+        snapshot["entities"]![0]!["components"]!.AsObject().Remove("engine.circle2d");
+        game.Step(new Move(1, 0));
+        var ship = game.Ship;
+        var world = game.World;
+        string hash = game.StateHash();
+        Assert.Throws<InvalidDataException>(() => game.RestoreSnapshot(JsonSerializer.SerializeToUtf8Bytes(snapshot)));
+        Assert.Same(world, game.World);
+        Assert.Same(ship, game.Ship);
+        Assert.Equal(hash, game.StateHash());
+    }
+
+    [Fact]
     public void RewindRebindsTheShipAndRestoresCollectedNodesAndProgress()
     {
         var game = new RelayGame(GameJson.Read<Level>(Data("level.json")));
