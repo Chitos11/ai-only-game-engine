@@ -8,7 +8,8 @@ import time
 
 
 class Session:
-    def __init__(self, timeout=None):
+    def __init__(self, timeout=None, log=None):
+        self.log = log
         self.deadline = None if timeout is None else time.monotonic() + timeout
         # Adopt orphans even if a child has called setsid() and left the group.
         libc = ctypes.CDLL(None, use_errno=True)
@@ -42,7 +43,11 @@ class Session:
                                 stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
         try:
             output, _ = proc.communicate(stdin, timeout=remaining)
+            if self.log is not None:
+                self.log.append(output)
         except subprocess.TimeoutExpired as exc:
+            if self.log is not None:
+                self.log.append((exc.output or b"").decode(errors="replace"))
             raise TimeoutError from exc
         finally:
             if proc.poll() is None:

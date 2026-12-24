@@ -193,6 +193,9 @@ if __name__ == "__main__":
         sys.exit(0)
     if answer == "tamper":
         tamper(task)
+    elif task.startswith("shared-") and task not in ("shared-bug", "shared-feature"):
+        from runpy import run_path
+        run_path(str(Path(__file__).with_name("solutions.py")))["apply"](task, engine, answer)
     elif task.startswith("shared-"):
         board(task, engine, answer)
     elif task == "engine-save":

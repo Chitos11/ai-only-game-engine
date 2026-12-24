@@ -1,0 +1,98 @@
+{
+  "format": 1,
+  "resources": {
+    "port.shift": {}
+  },
+  "entities": [
+    {
+      "id": "player",
+      "components": {
+        "port.cell": {
+          "x": 0,
+          "y": 1
+        }
+      }
+    },
+    {
+      "id": "wall",
+      "components": {
+        "port.cell": {
+          "x": 5,
+          "y": 2
+        }
+      }
+    },
+    {
+      "id": "star",
+      "components": {
+        "port.cell": {
+          "x": 1,
+          "y": 1
+        }
+      }
+    },
+    {
+      "id": "enemy",
+      "components": {
+        "port.cell": {
+          "x": 4,
+          "y": 3
+        }
+      }
+    },
+    {
+      "id": "exit",
+      "components": {
+        "port.cell": {
+          "x": 9,
+          "y": 1
+        }
+      }
+    },
+    {
+      "id": "a",
+      "components": {
+        "port.cell": {
+          "x": 2,
+          "y": 2
+        }
+      }
+    },
+    {
+      "id": "b",
+      "components": {
+        "port.cell": {
+          "x": 3,
+          "y": 2
+        }
+      }
+    },
+    {
+      "id": "key",
+      "components": {
+        "port.cell": {
+          "x": 2,
+          "y": 0
+        }
+      }
+    },
+    {
+      "id": "chest",
+      "components": {
+        "port.cell": {
+          "x": 7,
+          "y": 0
+        }
+      }
+    },
+    {
+      "id": "gate",
+      "components": {
+        "port.cell": {
+          "x": 5,
+          "y": 1
+        }
+      }
+    }
+  ]
+}

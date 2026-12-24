@@ -11,8 +11,8 @@ internal static class PilotObserve
         {
             var game = new Demo(scene);
             foreach (char move in moves)
-                game.Step(new Input(Right: move == 'R', Left: move == 'L',
-                                    Up: move == 'U', Down: move == 'D'));
+                game.Step(new Input(Right: move is 'R' or 'E' or 'B', Left: move is 'L' or 'Q' or 'B',
+                                    Up: move is 'U' or 'Q' or 'E', Down: move == 'D'));
             frames.Add(new object[] { game.Player.X, game.Player.Y, game.Enemy.X,
                                       game.Enemy.Y, game.Score, game.Lives, game.Won });
         }

@@ -117,13 +117,15 @@ jobs:
   pilot:
     name: pilot-${{ matrix.group }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         include:
           - group: games
-            tests: Pilot.test_shared Pilot.test_save Pilot.test_bad_godot_archive
+            tests: Pilot.test_shared Pilot.test_bad_godot_archive
+          - group: save-engine
+            tests: Pilot.test_save
           - group: engine
             tests: Pilot.test_regression Pilot.test_do_not_trust_submitted_checks
           - group: runner
@@ -132,6 +134,30 @@ jobs:
             tests: Pilot.test_generated_games Pilot.test_project_files Pilot.test_bad_submissions
           - group: testhost
             tests: Pilot.test_testhost
+          - group: records
+            suite: check_extra.py
+            tests: Extra.test_records Extra.test_missing_and_malformed Extra.test_invalid_flags Extra.test_tool Extra.test_partial
+          - group: delivery
+            suite: check_extra.py
+            tests: Extra.test_board
+          - group: gate
+            suite: check_extra.py
+            tests: Extra.test_gate
+          - group: sight
+            suite: check_extra.py
+            tests: Extra.test_sight
+          - group: crate
+            suite: check_extra.py
+            tests: Extra.test_crate
+          - group: shield
+            suite: check_extra.py
+            tests: Extra.test_shield
+          - group: save
+            suite: check_extra.py
+            tests: Extra.test_save
+          - group: stage
+            suite: check_extra.py
+            tests: Extra.test_stage
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -140,7 +166,7 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: Calibrate headless tasks with scripted answers
-        run: python3 bench/check.py ${{ matrix.tests }}
+        run: python3 -u bench/${{ matrix.suite || 'check.py' }} ${{ matrix.tests }}
 
   compare:
     needs: [windows, linux]

@@ -1,6 +1,7 @@
 extends SceneTree
 
-const ACTIONS := {"L": "left", "R": "right", "D": "down", "U": "up"}
+const ACTIONS := {"L": ["left"], "R": ["right"], "D": ["down"], "U": ["up"],
+                  "Q": ["left", "up"], "E": ["right", "up"], "B": ["left", "right"]}
 
 
 func _initialize() -> void:
@@ -16,11 +17,11 @@ func sample() -> void:
         var game = scene.instantiate()
         root.add_child(game)
         for move in moves:
-            if move in ACTIONS:
-                Input.action_press(ACTIONS[move])
+            for key in ACTIONS.get(move, []):
+                Input.action_press(key)
             await physics_frame
-            if move in ACTIONS:
-                Input.action_release(ACTIONS[move])
+            for key in ACTIONS.get(move, []):
+                Input.action_release(key)
         var player: Vector2 = game.get_node("Player").position
         var enemy: Vector2 = game.get_node("Enemy").position
         frames.append([player.x, player.y, enemy.x, enemy.y, game.score, game.lives, game.won])

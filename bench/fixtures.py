@@ -15,7 +15,9 @@ ARCHIVE_SHA = "df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893"
 BINARY_SHA = "282e94c68452b889e85f8ce42bc08ddc3bab8fce0633c567ddd4856c02e1942a"
 CLOCK = Path("src/Engine.Core/GameTime.cs")
 TESTS = Path("tests/Engine.Tests")
-TASKS = ("shared-feature", "shared-bug", "engine-save", "engine-regression")
+HARBOR = ("shared-gate", "shared-sight", "shared-crate", "shared-save")
+RIDGE = ("shared-shield", "shared-stage")
+TASKS = ("shared-feature", "shared-bug", "engine-save", "engine-regression", *HARBOR, *RIDGE)
 API = {
     "engine": "Demo의 Input은 Left, Right, Up, Down이고, Player와 Enemy의 X, Y 및 Score, Lives, Won을 유지해.",
     "godot": "Runner의 입력 액션은 left, right, up, down이고, Player와 Enemy의 position 및 루트의 score, lives, won을 유지해.",
@@ -23,7 +25,12 @@ API = {
 
 
 def prompt(task, engine):
-    return (HERE / "prompts" / f"{task}.md").read_text(encoding="utf-8").format(api=API[engine])
+    prompts = HERE / "prompts"
+    text = (prompts / f"{task}.md").read_text(encoding="utf-8")
+    if task in HARBOR + RIDGE:
+        base = "harbor" if task in HARBOR else "ridge"
+        return text + "\n" + (prompts / f"{base}.md").read_text(encoding="utf-8")
+    return text.format(api=API[engine])
 
 
 def godot(session, directory):
@@ -83,10 +90,47 @@ def build_tool(session, directory):
 def create_game(session, directory, seed, task):
     tool = os.environ.get("PILOT_ENGINE_TOOL") or build_tool(session, directory)
     session.call(directory, "dotnet", tool, "new", "--template", "starter", "--name", "Game", "--out", seed)
+    if task in HARBOR + RIDGE:
+        add_game(seed, task, "engine")
+        return
     rules = START / ("save" if task == "engine-save" else "board")
     shutil.copytree(rules, seed, dirs_exist_ok=True)
     if task == "shared-bug":
         replace(seed / "Demo.cs", "Collect();\n        Remember();", "Remember();\n        Collect();")
+
+
+def add_game(seed, task, engine):
+    source = START / ("harbor" if task in HARBOR else "ridge")
+    shutil.copytree(source / engine, seed, dirs_exist_ok=True)
+    cs = engine == "engine"
+    if not cs:
+        shutil.copyfile(START / "project.godot", seed / "project.godot")
+        replace(seed / "project.godot", '"Delivery"', f'"{source.name.title()}"')
+        if task in RIDGE:
+            replace(seed / "project.godot", "[input]", '[display]\nwindow/size/viewport_width=76\n'
+                    'window/size/viewport_height=52\nwindow/size/window_width_override=760\n'
+                    'window/size/window_height_override=520\nwindow/stretch/mode="canvas_items"\n\n'
+                    '[input]\npause={"deadzone":0.5,"events":[Object(InputEventKey,"physical_keycode":80)]}')
+    if task == "shared-crate":
+        if cs:
+            replace(seed / "Dock.cs", "chain[^1].X + dx;", "first.X + dx;")
+        else:
+            replace(seed / "Dock.gd", "chain[-1].position + direction", "first.position + direction")
+    if task == "shared-shield":
+        if cs:
+            replace(seed / "Demo.cs", "if (input.Pause) return;\n        Clock.Advance();",
+                    "Clock.Advance();\n        if (input.Pause) return;")
+        else:
+            replace(seed / "Runner.gd", 'if Input.is_action_pressed("pause"):\n        return\n    advance()',
+                    'advance()\n    if Input.is_action_pressed("pause"):\n        return')
+    if task == "shared-save":
+        if cs:
+            shutil.copyfile(source / "Slot.cs", seed / "Slot.cs")
+            shutil.copyfile(source / "legacy.json", seed / "data/legacy.json")
+        else:
+            shutil.copyfile(source / "legacy.cfg", seed / "legacy.cfg")
+            with (seed / "Runner.gd").open("a") as f:
+                f.write("\n\n" + (source / "slot.gd").read_text())
 
 
 def prepare(session, directory, task, engine):
@@ -94,6 +138,8 @@ def prepare(session, directory, task, engine):
     if task == "engine-regression":
         export_engine(session, seed)
         replace(seed / CLOCK, "_fraction %= 100;", "if (steps > 0) _fraction = 0;")
+    elif engine == "godot" and task in HARBOR + RIDGE:
+        add_game(seed, task, engine)
     elif engine == "godot":
         seed.mkdir()
         for name in ("project.godot", "Runner.tscn", "Runner.gd"):

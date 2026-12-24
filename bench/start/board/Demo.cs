@@ -77,7 +77,7 @@ internal sealed class Demo : Simulation<Input>
     private void Walk(Input input)
     {
         int dx = input.Left ? -1 : input.Right ? 1 : 0;
-        int dy = input.Up ? -1 : input.Down ? 1 : 0;
+        int dy = dx != 0 ? 0 : input.Up ? -1 : input.Down ? 1 : 0;
         int x = Math.Clamp(Player.X + dx, 0, 8);
         int y = Math.Clamp(Player.Y + dy, 0, 2);
         if (x != Wall.X || y != Wall.Y)

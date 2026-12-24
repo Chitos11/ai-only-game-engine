@@ -1,11 +1,8 @@
 """M0-2 acceptance tests. Each group runs in a separate Linux CI job."""
 import json
 import os
-from pathlib import Path
-import shlex
 import subprocess
 import sys
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -15,11 +12,11 @@ NEW = ("gate", "sight", "crate", "shield", "save", "stage")
 ENGINES = ("engine", "godot")
 # A wrong solution must fail a named behavior, never compilation or the harness.
 FAILURES = {
-    "gate":   ({"closed"}, {"closed"}, {"open"}),
-    "sight":  ({"detect", "memory", "return"}, {"memory"}, {"wall"}),
-    "crate":  ({"wall", "edge"}, {"edge"}, {"chain"}),
+    "gate":   ({"closed"}, {"closed"}, {"open", "closed"}),
+    "sight":  ({"detect", "memory", "return"}, {"memory", "return"}, {"wall", "return"}),
+    "crate":  ({"wall", "edge"}, {"edge"}, {"chain", "wall", "edge"}),
     "shield": ({"pause", "resume"}, {"resume"}, {"active"}),
-    "save":   ({"key", "spend"}, {"spend"}, {"legacy"}),
+    "save":   ({"key", "spend", "legacy"}, {"spend"}, {"legacy"}),
     "stage":  ({"transition", "second"}, {"second"}, {"transition", "second"}),
 }
 GUIDE = """
@@ -33,11 +30,7 @@ for op in ('validate', 'run', 'inspect', 'trace', 'diff', 'verify'):
 """
 
 
-class Extra(unittest.TestCase):
-    setUp = check.Pilot.setUp
-    setUpClass = classmethod(check.Pilot.setUpClass.__func__)
-    run_one = check.Pilot.run_one
-
+class Extra(check.Calibration):
     def calibrate(self, name):
         task = "shared-" + name
         for engine in ENGINES:
@@ -45,7 +38,12 @@ class Extra(unittest.TestCase):
             stable = []
             for i, answer in enumerate(("start", "near", "wrong", "alternate", "correct", "correct", "correct")):
                 with self.subTest(task=task, engine=engine, answer=answer, index=i):
-                    row = self.run_one(task, engine, "--answer", answer)
+                    folder = self.out.parent / (task + "-" + engine)
+                    evidence = ("--keep", str(folder)) if answer == "alternate" else ()
+                    row = self.run_one(task, engine, "--answer", answer, *evidence)
+                    if answer == "alternate":
+                        helper = "Policy.cs" if engine == "engine" else "policy.gd"
+                        self.assertTrue(next(folder.iterdir()).joinpath("project", helper).is_file())
                     for j, phase in enumerate(("setup", "command", "grading")):
                         timing[j] += row[phase + "_seconds"]
                     print(task, engine, answer, row["reason"], row["failed"], flush=True)
@@ -144,6 +142,26 @@ Path(sys.argv[1]).write_text(sys.argv[2])
                 self.assertEqual(bool(row.get("metrics_error")), raw not in (None, "{}"))
                 for field in ("tokens", "model", "interventions", "commands"):
                     self.assertIsNone(row[field])
+
+    def test_partial(self):
+        keep = self.out.parent / "attempts"
+        metrics = self.out.parent / "partial.json"
+        row = self.run_one("shared-gate", "engine", "--keep", str(keep), "--metrics", str(metrics),
+                           "--", sys.executable, "-c", """
+from pathlib import Path
+import sys
+Path("partial.txt").write_text("unfinished")
+Path(sys.argv[1]).write_text('{"tokens":{"output":7}}')
+print("before error")
+sys.exit(7)
+""", str(metrics))
+        self.assertEqual(row["reason"], "command_failed")
+        self.assertEqual(row["tokens"], {"input": None, "output": 7, "cache": None})
+        self.assertIsNone(row["grading_seconds"])
+        folder = next(keep.iterdir())
+        self.assertEqual((folder / "project/partial.txt").read_text(), "unfinished")
+        self.assertIn("before error", (folder / "command.log").read_text())
+        self.assertEqual((folder / "grading.log").read_text(), "")
 
     def test_invalid_flags(self):
         for argv in (["--pass-env", "bad=name"], ["--keep", str(self.out.parent / "file")]):

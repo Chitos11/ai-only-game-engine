@@ -5,6 +5,7 @@ import shutil
 from xml.etree import ElementTree
 
 from fixtures import HERE, TESTS, godot, replace
+from scenarios import CASES, challenge
 
 PROBES = HERE / "probes"
 
@@ -30,8 +31,8 @@ class UncertainResult(Exception):
 
 def observe(session, copy, engine, probe, routes, play_limit):
     if engine == "godot":
-        binary = godot(session, copy.parent)
-        shutil.copyfile(PROBES / "Board.gd", copy / "Board.gd")
+        binary = godot(session, copy.parent / "judge")
+        shutil.copyfile(PROBES / f"{probe}.gd", copy / "Board.gd")
         base = [binary, "--headless", "--path", "."]
         imported = session.call(copy, *base, "--import", check=False, limit=60)
         if imported.returncode or "ERROR:" in imported.stdout:
@@ -215,6 +216,8 @@ def grade(session, work, task, engine, play_limit):
             return regression(session, seed, work, copy)
         if task == "engine-save":
             return delivery(session, copy, play_limit)
+        if task in CASES:
+            return challenge(session, copy, engine, task, play_limit)
         return board(session, copy, engine, task, play_limit)
 
     try:

@@ -24,7 +24,7 @@ EXPECTED = {
 }
 
 
-class Pilot(unittest.TestCase):
+class Calibration(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cache = tempfile.TemporaryDirectory()
@@ -66,12 +66,15 @@ class Pilot(unittest.TestCase):
         if row["exit_code"] == 0:
             self.assertGreater(measured[1], 0)
             self.assertGreater(measured[2], 0)
-        self.assertIsNone(row["tokens"])
+        if "--metrics" not in args:
+            self.assertIsNone(row["tokens"])
         self.assertTrue(row["command"])
         self.assertIn("commands", row)
         self.assertIn("interventions", row)
         return row
 
+
+class Pilot(Calibration):
     def test_shared(self):
         self.matrix([(t, e) for t in SHARED for e in ("engine", "godot")])
         row = self.run_one("shared-bug", "godot", "--", sys.executable, "-c", """

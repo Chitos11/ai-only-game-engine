@@ -1,0 +1,63 @@
+{
+  "format": 1,
+  "resources": {
+    "cliff.hike": {}
+  },
+  "entities": [
+    {
+      "id": "player",
+      "components": {
+        "cliff.cell": {
+          "x": 0,
+          "y": 40
+        },
+        "cliff.body": {
+          "center": {
+            "x": 0,
+            "y": 40
+          },
+          "size": {
+            "x": 2,
+            "y": 2
+          }
+        }
+      }
+    },
+    {
+      "id": "wall",
+      "components": {
+        "cliff.cell": {
+          "x": 15,
+          "y": 42
+        }
+      }
+    },
+    {
+      "id": "star",
+      "components": {
+        "cliff.cell": {
+          "x": 5,
+          "y": 40
+        }
+      }
+    },
+    {
+      "id": "enemy",
+      "components": {
+        "cliff.cell": {
+          "x": 20,
+          "y": 40
+        }
+      }
+    },
+    {
+      "id": "exit",
+      "components": {
+        "cliff.cell": {
+          "x": 30,
+          "y": 40
+        }
+      }
+    }
+  ]
+}

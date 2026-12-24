@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import os
+import shutil
 from pathlib import Path
 import sys
 import tempfile
@@ -14,6 +15,7 @@ import time
 from fixtures import API, GODOT, HERE, ROOT, TASKS, godot, prepare, prompt
 from grade import InvalidAnswer, grade
 from processes import Session
+from records import counters, directory, retain, stamp, variable
 
 
 def fingerprint(directory):
@@ -54,17 +56,21 @@ def measure(row, name):
         row[name + "_seconds"] = round(time.monotonic() - start, 4)
 
 
-def attempt(task, engine, results, *, answer=None, command=None, timeout=480, play_limit=10):
+def attempt(task, engine, results, *, answer=None, command=None, timeout=480, play_limit=10,
+            keep=None, metrics=None, pass_env=()):
     start = time.monotonic()
     fake = answer is not None
     if fake:
         command = [sys.executable, "-I", HERE / "answers.py", task, engine, answer]
     row = dict(task=task, engine=engine, revision=None,
                command=f"fake:{answer}" if fake else Path(command[0]).name,
-               commands=None, tokens=None, interventions=0 if fake else None,
+               commands=None, tokens=None, interventions=0 if fake else None, model=None,
                setup_seconds=None, command_seconds=None, grading_seconds=None,
                exit_code=None, success=False, failed=[], observation=None, reason="grader_error")
     stage = "setup"
+    forwarded = {k: os.environ[k] for k in pass_env if k in os.environ}
+    secrets = [v for v in forwarded.values() if v]
+    logs = {"command.log": [], "grading.log": []}
     try:
         session = Session(300)
         with tempfile.TemporaryDirectory(prefix="delivery-") as tmp:
@@ -81,14 +87,22 @@ def attempt(task, engine, results, *, answer=None, command=None, timeout=480, pl
                 env.update(HOME=str(folder / "home"), DOTNET_CLI_TELEMETRY_OPTOUT="1",
                            DOTNET_GENERATE_ASPNET_CERTIFICATE="false")
                 if engine == "godot":
-                    tools = godot(session, folder).parent
+                    judge = folder / "judge"
+                    judge.mkdir()
+                    trusted_binary = godot(session, judge)
+                    tools = folder / "tools"
+                    tools.mkdir()
+                    shutil.copy2(trusted_binary, tools / "godot")
                     env["PATH"] = os.pathsep.join((str(tools), env["PATH"]))
+                env.update(forwarded)
                 instructions = prompt(task, engine)
+                previous = stamp(metrics)
             stage = "command"
             row["commands"] = 1 if fake else None
             try:
                 with measure(row, stage):
-                    response = Session(timeout).call(work, *command, stdin=instructions, env=env, check=False)
+                    response = Session(timeout, logs["command.log"] if keep else None).call(
+                        work, *command, stdin=instructions, env=env, check=False)
                 row["exit_code"] = response.returncode
             except OSError as exc:
                 if isinstance(exc, TimeoutError):
@@ -103,11 +117,16 @@ def attempt(task, engine, results, *, answer=None, command=None, timeout=480, pl
                         if fingerprint(folder / "seed") != trusted:
                             raise InvalidAnswer("modified-seed")
                         before = fingerprint(work)
-                        failures, observations = grade(Session(), work, task, engine, play_limit)
+                        grading = Session(log=logs["grading.log"] if keep else None)
+                        failures, observations = grade(grading, work, task, engine, play_limit)
                         if fingerprint(work) != before:
                             raise RuntimeError("grader wrote into submission")
                     row.update(reason="incorrect" if failures else "passed", failed=failures,
                                observation=observations, success=not failures)
+            finally:
+                counters(row, metrics, previous, secrets)
+                if keep:
+                    retain(keep, task, engine, work, logs, secrets)
     except TimeoutError:
         reason = {"setup": "grader_error", "command": "timeout", "grading": "incorrect"}[stage]
         row.update(reason=reason, failed=[stage + "-limit"], success=False)
@@ -126,6 +145,9 @@ def main():
     parser.add_argument("task", choices=TASKS)
     parser.add_argument("engine", choices=API)
     parser.add_argument("--results", type=Path, required=True)
+    parser.add_argument("--keep", type=directory)
+    parser.add_argument("--metrics", type=Path)
+    parser.add_argument("--pass-env", type=variable, action="append", default=[])
     parser.add_argument("--timeout", type=float, default=480)
     parser.add_argument("--play-limit", type=float, default=10)
     parser.add_argument("--answer", choices=["start", "correct", "alternate", "near", "wrong", "tamper",
