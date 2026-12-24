@@ -55,7 +55,9 @@ jobs:
           & $sky verify --replay samples/Skyway/data/win.json --checks samples/Skyway/data/checks.json
           $fall = & $sky run --replay samples/Skyway/data/fall.json --entity pilot | ConvertFrom-Json
           if ($fall.state.status -ne 'fell' -or $fall.tick -ne 87) { throw 'Unexpected skyway replay' }
-          & $sky capture --replay samples/Skyway/data/win.json --ticks 100 --out artifacts/skyway.png
+          $frame = & $sky capture --renderer warp --replay samples/Skyway/data/win.json --ticks 100 --out artifacts/skyway.png | ConvertFrom-Json
+          if ($frame.renderer.backend -ne 'warp' -or $frame.tick -ne 100) { throw 'D3D11 WARP capture failed' }
+          & $sky capture --renderer cpu --replay samples/Skyway/data/win.json --ticks 100 --out artifacts/skyway-cpu.png
       - name: Verify the distribution layout and standalone projects without uploading binaries
         shell: pwsh
         run: ./tools/Package-Windows.ps1 -CheckOnly

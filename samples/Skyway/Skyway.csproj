@@ -9,8 +9,10 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Engine.Cli/Engine.Cli.csproj" />
     <ProjectReference Include="../../src/Engine.Windows/Engine.Windows.csproj" />
+    <ProjectReference Include="../../src/Engine.Direct3D11/Engine.Direct3D11.csproj" />
+    <None Include="../../src/Engine.Direct3D11/Shaders/Surface.hlsl" Link="data/Surface.hlsl" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../Skyway.Game/Skyway.Game.csproj" />
-    <None Update="data/*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="data/*.json;data/*.hlsl" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../docs/REPORTING.md" Link="REPORTING.md" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../Relay/data/pickup.wav" Link="data/pickup.wav" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

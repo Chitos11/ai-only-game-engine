@@ -30,6 +30,9 @@ public sealed class ShaderTests
         Assert.True(renderer.Pixels.SequenceEqual(first));
         renderer.Begin(Camera, 0x000000, 0xffffff);
         Assert.True((renderer.Pixels[0] & 255) < 5 && (renderer.Pixels[^1] & 255) > 250);
+        Assert.Equal(renderer.Pixels[0], renderer.Pixels[90]);
+        Assert.Equal(renderer.Pixels[^1], renderer.Pixels[^91]);
+        Assert.InRange(renderer.Pixels[36 * 91] & 255, 127, 128);
     }
 
     [Fact]

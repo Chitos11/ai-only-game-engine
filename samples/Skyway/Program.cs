@@ -13,18 +13,13 @@ internal static class Program
         DefaultScene = Path.Combine(AppContext.BaseDirectory, "data", "level.json"),
         Load = path => new SkyGame(GameJson.Read<Course>(path)),
         Inspect = (game, id) => game.Snapshot(id),
-        Capture = (game, path) =>
-        {
-            using var view = new SkyView();
-            GameWindow.SavePng(SkyView.Size, path, g => view.Draw(g, game));
-        },
-        Play = Play
+        Renderers = ["auto", "gpu", "warp", "cpu"],
+        OpenView = SkyView.Open
     }.Run(args.Length == 0 ? ["play"] : args);
 
-    private static void Play(SkyGame game, Recording<Drive>? tape)
+    internal static void Play(SkyView view, SkyGame game, Recording<Drive>? tape)
     {
         ApplicationConfiguration.Initialize();
-        using var view = new SkyView();
         using var audio = new SoundBank();
         audio.Load("core", Path.Combine(AppContext.BaseDirectory, "data", "pickup.wav"));
         bool paused = false;

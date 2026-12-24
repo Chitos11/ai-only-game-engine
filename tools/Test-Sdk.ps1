@@ -48,6 +48,23 @@ try {
         $test = & $game verify --replay $replay --checks $checks @options | ConvertFrom-Json
         $image = Join-Path $folder "$template.png"
         $null = & $game capture --replay $replay --ticks 15 --out $image
+        if ($template -eq 'skyway') {
+            if (!(Test-Path -LiteralPath (Join-Path $publish 'THIRD-PARTY-NOTICES.txt'))) { throw 'Missing shader library notices.' }
+            $shader = Join-Path $data 'Prism.hlsl'
+            $alt = Join-Path $folder 'Prism.png'
+            $preview = & $game capture --renderer warp --shader $shader --replay $replay --ticks 15 --out $alt | ConvertFrom-Json
+            if ($preview.renderer.backend -ne 'warp' -or $preview.renderer.shader -ne 'Prism.hlsl' -or
+                (Get-FileHash $alt).Hash -eq (Get-FileHash $image).Hash) { throw 'Custom HLSL was not used.' }
+            $broken = Join-Path $folder 'invalid.hlsl'
+            $failure = Join-Path $folder 'compiler.json'
+            'invalid shader' | Set-Content -LiteralPath $broken
+            $PSNativeCommandUseErrorActionPreference = $false
+            $null = & $game capture --renderer warp --shader $broken --out $alt 2>$failure
+            $PSNativeCommandUseErrorActionPreference = $true
+            if ($LASTEXITCODE -ne 2 -or (Get-Content $failure -Raw | ConvertFrom-Json).error -notmatch 'VSMain') {
+                throw 'Expected structured shader compiler failure.'
+            }
+        }
         if (!$test.ok -or (Get-Item -LiteralPath $image).Length -eq 0) { throw "Failed $template smoke test" }
         Write-Output "Verified $template from a standalone project at tick $($test.tick)"
     }

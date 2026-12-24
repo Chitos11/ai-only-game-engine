@@ -5,6 +5,14 @@ using Engine.Core;
 
 namespace Engine.Cli;
 
+/// <summary>Optional presentation session. Headless commands never create one.</summary>
+public interface IGameView<TGame, TInput> : IDisposable where TInput : struct
+{
+    object Info { get; }
+    void Play(TGame game, Recording<TInput>? tape);
+    void Capture(TGame game, string path);
+}
+
 internal sealed class GameFailure(Exception error, long tick, string phase,
     bool? recordingSaved = null, string? recordingError = null) : Exception(error.Message, error)
 {
@@ -24,6 +32,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     public required Func<TGame, string?, object> Inspect { get; init; }
     public Action<TGame, Recording<TInput>?>? Play { get; init; }
     public Action<TGame, string>? Capture { get; init; }
+    public string[] Renderers { get; init; } = [];
+    public Func<string, string?, IGameView<TGame, TInput>>? OpenView { get; init; }
 
     public int Run(string[] args, TextWriter? output = null, TextWriter? error = null)
     {
@@ -58,14 +68,15 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     private static bool IsGameError(Exception ex) => ex is not (OutOfMemoryException or GameFailure) &&
         (!IsInputError(ex) || Simulation<TInput>.FailedTick(ex) != null);
 
-    private object PlayRecorded(TGame game, string target)
+    private static object PlayRecorded(TGame game, string target, Action<TGame, Recording<TInput>?> play,
+        IGameView<TGame, TInput>? view)
     {
         var recording = new Recording<TInput>();
         Exception? failure = null;
         try
         {
             using var stream = new FileStream(target, FileMode.CreateNew, FileAccess.Write);
-            try { Play!(game, recording); }
+            try { play(game, recording); }
             catch (Exception ex) when (ex is not OutOfMemoryException) { failure = ex; }
             using var writer = new StreamWriter(stream);
             writer.WriteLine(GameJson.Write(recording.Segments));
@@ -77,7 +88,9 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         }
         if (failure != null)
             throw new GameFailure(failure, Simulation<TInput>.FailedTick(failure) ?? recording.Ticks, "play", true);
-        return new { ok = true, recording = Path.GetFullPath(target), ticks = recording.Ticks };
+        string path = Path.GetFullPath(target);
+        return view == null ? new { ok = true, recording = path, ticks = recording.Ticks } :
+            new { ok = true, recording = path, ticks = recording.Ticks, renderer = view.Info };
     }
 
     private object Execute(string[] args)
@@ -92,9 +105,14 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         };
         if (Play != null) commands["play"] = ["--scene", "--record"];
         if (Capture != null) commands["capture"] = ["--scene", "--replay", "--ticks", "--out"];
+        if (OpenView != null)
+        {
+            commands["play"] = ["--scene", "--record", "--renderer", "--shader"];
+            commands["capture"] = ["--scene", "--replay", "--ticks", "--out", "--renderer", "--shader"];
+        }
         if (args.Length == 0 || args[0] is "help" or "--help")
             return new { ok = true, commands, support = IssueReport.Support, defaultScene = DefaultScene,
-                captureRequires = Capture == null ? null : "--out FILE.png" };
+                Renderers, captureRequires = commands.ContainsKey("capture") ? "--out FILE.png" : null };
 
         string command = args[0];
         if (!commands.TryGetValue(command, out var allowed))
@@ -112,7 +130,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
 
         if (command == "report") return IssueReport.Write(options, Execute);
         if (command == "describe")
-            return new { ok = true, commands, support = IssueReport.Support, input = GameJson.Schema(typeof(TInput)),
+            return new { ok = true, commands, Renderers, support = IssueReport.Support, input = GameJson.Schema(typeof(TInput)),
                 scene = SceneType == null ? null : GameJson.Schema(SceneType),
                 replay = GameJson.Schema(typeof(Segment<TInput>[])), checks = GameJson.Schema(typeof(Checkpoint[])) };
 
@@ -140,21 +158,32 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
 
         if (command == "validate")
             return new { ok = true, game.TickRate, entities = game.World.Entities.Count, replayTicks = ticks };
+        IGameView<TGame, TInput>? CreateView()
+        {
+            if (OpenView == null) return null;
+            var mode = options.GetValueOrDefault("--renderer", "auto");
+            if (!Renderers.Contains(mode))
+                throw new ArgumentException($"Expected --renderer {string.Join('|', Renderers)}.");
+            return OpenView(mode, options.GetValueOrDefault("--shader"));
+        }
+
         if (command == "play")
         {
+            using var view = CreateView();
+            Action<TGame, Recording<TInput>?> play = view == null ? Play! : view.Play;
             if (!options.TryGetValue("--record", out var target))
             {
-                try { Play!(game, null); }
+                try { play(game, null); }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
                     throw new GameFailure(ex, Simulation<TInput>.FailedTick(ex) ?? game.Tick, "play");
                 }
-                return new { ok = true };
+                return view == null ? new { ok = true } : new { ok = true, renderer = view.Info };
             }
             if (!string.Equals(Path.GetExtension(target), ".json", StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("--record requires a new .json file.");
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(target))!);
-            return PlayRecorded(game, target);
+            return PlayRecorded(game, target, play, view);
         }
         string? path = options.GetValueOrDefault("--out");
         if (command == "capture" && !string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase))
@@ -190,10 +219,17 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         Advance(ticks);
         if (command == "capture")
         {
+            using var view = CreateView();
+            if (view != null)
+            {
+                view.Capture(game, path!);
+                return new { ok = true, game.Tick, image = Path.GetFullPath(path!), renderer = view.Info };
+            }
             Capture!(game, path!);
             return new { ok = true, game.Tick, image = Path.GetFullPath(path!) };
         }
-        var state = Inspect(game, options.GetValueOrDefault("--entity"));
+        // Force lazy state enumeration while the current tick is available for diagnostics.
+        var state = GameJson.ToElement(Inspect(game, options.GetValueOrDefault("--entity")));
         return new { ok = true, game.TickRate, game.Tick, game.Finished, state };
     }
 }

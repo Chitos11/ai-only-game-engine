@@ -43,6 +43,6 @@ float4 PSMain(Surface input, bool front : SV_IsFrontFace) : SV_TARGET
     float3 color = BaseColor.rgb * (lerp(1, light, BaseColor.a) + Material.y);
     float rim = 1 - saturate(dot(n, normalize(delta)));
     color += Material.x * rim * rim * float3(0.65, 0.90, 1.0);
-    float fog = 1 - exp(-SkyBottom.a * max(0, length(delta) - 12));
+    float fog = BaseColor.a * (1 - exp(-SkyBottom.a * max(0, length(delta) - 12)));
     return float4(lerp(color, lerp(SkyTop.rgb, SkyBottom.rgb, 0.45), fog), 1);
 }

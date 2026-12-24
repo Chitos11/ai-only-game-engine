@@ -71,6 +71,25 @@ public sealed class ExecutionTests : IDisposable
     }
 
     [Fact]
+    public void FailureWhileEnumeratingSnapshotStillUsesStructuredDiagnostics()
+    {
+        static IEnumerable<int> ReadState()
+        {
+            yield return 5;
+            throw new InvalidOperationException("invalid game state");
+        }
+        var cli = new GameCli<FaultyGame, int>
+        {
+            DefaultScene = "demo", Load = _ => new(), Inspect = (_, _) => ReadState()
+        };
+        using var error = new StringWriter();
+        Assert.Equal(3, cli.Run(["run", "--ticks", "2"], TextWriter.Null, error));
+        using var doc = JsonDocument.Parse(error.ToString());
+        Assert.Equal(2, doc.RootElement.GetProperty("tick").GetInt64());
+        Assert.Equal("InvalidOperationException", doc.RootElement.GetProperty("exception").GetString());
+    }
+
+    [Fact]
     public void IssueDraftRetainsTickAndExceptionClassWithoutRuntimeDetails()
     {
         var path = Path.Combine(_temp, "issue.md");

@@ -73,6 +73,15 @@ internal static class Program
                 string file = $"Engine.{module}.dll";
                 File.Copy(Path.Combine(Root, file), Path.Combine(staging, "lib", file));
             }
+            if (template == "skyway")
+            {
+                string[] libraries = ["Engine.Direct3D11", "Vortice.Direct3D11", "Vortice.D3DCompiler",
+                    "Vortice.DirectX", "Vortice.DXGI", "Vortice.Mathematics", "SharpGen.Runtime", "SharpGen.Runtime.COM"];
+                foreach (string library in libraries)
+                    File.Copy(Path.Combine(Root, library + ".dll"), Path.Combine(staging, "lib", library + ".dll"));
+                const string notices = "THIRD-PARTY-NOTICES.txt";
+                File.Copy(Path.Combine(Root, notices), Path.Combine(staging, notices));
+            }
             File.Copy(Path.Combine(Root, "LICENSE"), Path.Combine(staging, "ENGINE-LICENSE.txt"));
             File.Copy(Path.Combine(Root, "REPORTING.md"), Path.Combine(staging, "REPORTING.md"));
             foreach (string path in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
@@ -86,7 +95,8 @@ internal static class Program
                     Path.Combine(staging, "data", "pickup.wav"));
             File.WriteAllText(Path.Combine(staging, name + ".csproj"), Project);
             string verify = template == "relay" ? "--replay data/hit.json --entity player" : "--replay data/win.json";
-            File.WriteAllText(Path.Combine(staging, "AGENTS.md"), Instructions(verify));
+            File.WriteAllText(Path.Combine(staging, "AGENTS.md"), Instructions(verify) +
+                (template == "skyway" ? Environment.NewLine + ShaderInstructions : ""));
             Directory.Move(staging, destination);
         }
         finally
@@ -107,9 +117,22 @@ internal static class Program
           </PropertyGroup>
           <ItemGroup>
             <Reference Include="lib/*.dll" />
-            <None Update="data/**/*;ENGINE-LICENSE.txt;REPORTING.md" CopyToOutputDirectory="PreserveNewest" />
+            <None Update="data/**/*;ENGINE-LICENSE.txt;THIRD-PARTY-NOTICES.txt;REPORTING.md" CopyToOutputDirectory="PreserveNewest" />
           </ItemGroup>
         </Project>
+        """;
+
+    private const string ShaderInstructions = """
+
+        ## Editing shaders
+
+        Edit data/Surface.hlsl or supply another trusted file with VSMain and PSMain.
+        Use the same replay tick for both captures. Check renderer.backend in the JSON response.
+
+            dotnet run -- capture --renderer gpu --ticks 100 --replay data/win.json --out day.png
+            dotnet run -- capture --renderer warp --shader data/Prism.hlsl --ticks 100 --replay data/win.json --out prism.png
+
+        Use warp for D3D11 software rendering, or cpu to bypass HLSL. Keep THIRD-PARTY-NOTICES.txt with the game.
         """;
 
     private static string Instructions(string replay) => $"""

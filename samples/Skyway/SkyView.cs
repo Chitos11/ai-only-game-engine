@@ -1,10 +1,13 @@
 using System.Numerics;
+using Engine.Cli;
+using Engine.Core;
+using Engine.Direct3D11;
 using Engine.ThreeD;
 using Engine.Windows;
 
 namespace Skyway;
 
-internal sealed class SkyView : IDisposable
+internal sealed class SkyView : IGameView<SkyGame, Drive>
 {
     private const int Width = 1024, Height = 576;
     public static readonly Size Size = new(Width, Height + 60);
@@ -17,15 +20,57 @@ internal sealed class SkyView : IDisposable
     private static readonly Mesh3D Pine = Mesh3D.Column(7, 0);
     private static readonly Mesh3D Hill = Mesh3D.Column(9, .18f);
     private static readonly Mesh3D Disc = Mesh3D.Column(56);
-    private readonly Renderer3D _renderer = new(Width, Height) { CullBackFaces = true };
+    private readonly IRenderer3D _renderer;
+    public object Info { get; }
     private readonly PixelSurface _surface = new(Width, Height);
     private readonly Font _title = new("Segoe UI", 26, FontStyle.Bold | FontStyle.Italic, GraphicsUnit.Pixel);
     private readonly Font _label = new("Malgun Gothic", 16, FontStyle.Bold, GraphicsUnit.Pixel);
     private readonly Font _digits = new("Consolas", 21, FontStyle.Bold, GraphicsUnit.Pixel);
 
+    private SkyView(IRenderer3D renderer, object info)
+    {
+        _renderer = renderer;
+        _renderer.CullBackFaces = true;
+        Info = info;
+    }
+
+    public static SkyView Open(string mode, string? shader)
+    {
+        if (mode == "cpu" && shader != null) throw new ArgumentException("Custom HLSL requires gpu or warp.");
+        string? fallback = null;
+        if (mode != "cpu")
+        {
+            var driver = mode == "warp" ? ShaderDriver.Warp : ShaderDriver.Hardware;
+            string file = shader ?? Path.Combine(AppContext.BaseDirectory, "data", "Surface.hlsl");
+            try
+            {
+                var gpu = new ShaderRenderer3D(Width, Height, driver, File.ReadAllText(file), Path.GetFileName(file))
+                {
+                    FogDensity = .017f, Ambient = .63f
+                };
+                return new SkyView(gpu, new
+                {
+                    backend = driver == ShaderDriver.Warp ? "warp" : "gpu",
+                    gpu.Adapter, shader = Path.GetFileName(file), api = "D3D11", profile = "5_0"
+                });
+            }
+            catch (Exception ex) when (mode == "auto" && shader == null &&
+                ex is GraphicsUnavailableException or DllNotFoundException)
+            {
+                fallback = ex.Message;
+            }
+        }
+        return new SkyView(new Renderer3D(Width, Height), new { backend = "cpu", fallback });
+    }
+
+    public void Play(SkyGame game, Recording<Drive>? tape) => Program.Play(this, game, tape);
+
+    public void Capture(SkyGame game, string path) => GameWindow.SavePng(Size, path, g => Draw(g, game));
+
     public void Draw(Graphics g, SkyGame game, bool paused = false, PointF? pointer = null, bool muted = false)
     {
         var camera = game.Camera;
+        if (_renderer is ShaderRenderer3D gpu) gpu.TimeSeconds = (float)game.Tick / game.TickRate;
         _renderer.Begin(camera, 0x79bbfa, 0xffd3c4);
         DrawSky(camera.Position);
         DrawDeck();
@@ -134,8 +179,11 @@ internal sealed class SkyView : IDisposable
         Shape(Cylinder, new(p.X, .02f, p.Z), new(1.25f, .025f, 1.25f), 0xffc748, 0, false);
         Shape(Cylinder, new(p.X, .04f, p.Z), new(1.09f, .03f, 1.09f), 0x34335d);
         var center = p + Vector3.UnitY * (.18f + .12f * MathF.Sin(angle * 1.5f));
+        var shader = _renderer as ShaderRenderer3D;
+        if (shader != null) shader.Material = new(.5f, .22f, .065f, 4);
         Shape(Mesh3D.Diamond, center, new(1, 1.42f, 1), 0xffd62a, angle);
         Shape(Mesh3D.Diamond, center + Vector3.UnitY * .28f, new(.66f, .94f, .66f), 0xfff285, angle);
+        if (shader != null) shader.Material = default;
         for (int i = 0; i < 5; i++)
         {
             float a = angle + i * MathF.Tau / 5;
@@ -215,6 +263,7 @@ internal sealed class SkyView : IDisposable
 
     public void Dispose()
     {
+        (_renderer as IDisposable)?.Dispose();
         _surface.Dispose();
         _title.Dispose();
         _label.Dispose();

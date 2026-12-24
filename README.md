@@ -58,13 +58,16 @@ dotnet run --project samples/Sunpost -- verify --replay samples/Sunpost/data/win
 
 ### SKYWAY
 
-공중 도로에서 황금 코어 세 개를 모아 관문에 도착하는 3D 게임이다. WASD나 방향키로 이동한다. W는 −Z 방향이다. 빨간 장벽은 통과할 수 없고 도로 밖으로 떨어지면 게임이 끝난다. P로 일시 정지하고 R로 다시 시작한다. [3D 카메라와 충돌 사용법](docs/3d.md)
+공중 도로에서 황금 코어 세 개를 모아 관문에 도착하는 3D 게임이다. WASD나 방향키로 이동한다. W는 −Z 방향이다. 빨간 장벽은 통과할 수 없고 도로 밖으로 떨어지면 게임이 끝난다. P로 일시 정지하고 R로 다시 시작한다. [3D 카메라, 충돌과 셰이더 사용법](docs/3d.md)
 
 ```powershell
 dotnet run --project samples/Skyway -- play
 dotnet run --project samples/Skyway -- verify --replay samples/Skyway/data/win.json --checks samples/Skyway/data/checks.json
 dotnet run --project samples/Skyway -- capture --replay samples/Skyway/data/win.json --ticks 100 --out artifacts/skyway.png
+dotnet run --project samples/Skyway -- capture --renderer warp --shader samples/Skyway/data/Prism.hlsl --replay samples/Skyway/data/win.json --ticks 100 --out artifacts/prism.png
 ```
+
+`play`와 `capture`는 기본적으로 Direct3D 11 하드웨어를 선택한다. `--renderer gpu`는 하드웨어를 강제하고 `warp`는 GPU가 없는 Windows에서도 같은 HLSL을 실행한다. `cpu`는 기존 소프트웨어 렌더러를 사용한다. 새 프로젝트의 `data/Surface.hlsl`을 수정하거나 `--shader`로 별도 파일을 지정한다. `capture` 결과의 `renderer`에서 실제 사용한 장치와 셰이더를 확인한다.
 
 ## AI로 한 판 분석하기
 
@@ -111,6 +114,7 @@ $hit = "samples/Relay/data/hit.json"
 | [Engine.Core](src/Engine.Core) | 고유 ID, 타입별 컴포넌트 저장소, 시스템 실행 순서, 고정 틱, 입력 기록, JSON 처리 |
 | [Engine.TwoD](src/Engine.TwoD) | 2D 좌표와 속도, 원 접촉, 사각 영역의 경계 제한과 반사 |
 | [Engine.ThreeD](src/Engine.ThreeD) | 원근 카메라, 삼각형 렌더링, 깊이 버퍼, 3축 상자 충돌과 구형 트리거 |
+| [Engine.Direct3D11](src/Engine.Direct3D11) | Windows GPU와 WARP, HLSL 정점·픽셀 셰이더, 렌더 타깃과 픽셀 읽기 |
 | [Engine.Cli](src/Engine.Cli) | 명령 해석, 레벨 검사, 입력 재생, JSON 응답 |
 | [Engine.Tool](src/Engine.Tool) | 독립적인 C# 게임 프로젝트 생성과 템플릿 목록 |
 | [Engine.Windows](src/Engine.Windows) | WinForms 창, 키 입력, 화면 비율 유지, PNG 출력 |

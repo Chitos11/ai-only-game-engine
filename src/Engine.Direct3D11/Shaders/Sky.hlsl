@@ -7,14 +7,22 @@ cbuffer Frame : register(b0)
     float4 SkyBottom;
 };
 
-float4 VSMain(uint id : SV_VertexID, out float t : TEXCOORD0) : SV_POSITION
+struct SkyVertex
+{
+    float4 position : SV_POSITION;
+    float t : TEXCOORD0;
+};
+
+SkyVertex VSMain(uint id : SV_VertexID)
 {
     float2 uv = float2((id << 1) & 2, id & 2);
-    t = uv.y;
-    return float4(uv * float2(2, -2) + float2(-1, 1), 0.99999, 1);
+    SkyVertex output;
+    output.position = float4(uv * float2(2, -2) + float2(-1, 1), 0.99999, 1);
+    output.t = uv.y;
+    return output;
 }
 
-float4 PSMain(float t : TEXCOORD0) : SV_TARGET
+float4 PSMain(SkyVertex input) : SV_TARGET
 {
-    return float4(lerp(SkyTop.rgb, SkyBottom.rgb, t), 1);
+    return float4(lerp(SkyTop.rgb, SkyBottom.rgb, input.t), 1);
 }
