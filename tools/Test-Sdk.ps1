@@ -112,6 +112,13 @@ internal static class ProbeModules
         if (!$recorded.ok -or $recorded.tick -ne $test.tick -or $recorded.warnings) {
             throw "Generated $template failed to replay the same inputs as v2."
         }
+        $trace = Join-Path $folder "$template.jsonl"
+        $baseline = & $game trace --replay $replay --out $trace | ConvertFrom-Json
+        $comparison = & $game diff --before $trace --replay $recording | ConvertFrom-Json
+        if (!$baseline.ok -or !$comparison.ok -or $comparison.comparedTicks -ne $baseline.ticks -or
+            $baseline.ticks -lt 2 -or !$instructions.Contains('trace --replay') -or !$instructions.Contains('diff --before')) {
+            throw "Generated $template did not reproduce its trace."
+        }
         $tick = if ($template -eq 'relay') { 55 } else { 100 }
         $state = & $game inspect --replay $replay --ticks $tick | ConvertFrom-Json
         if (!$state.ok -or $state.unregistered.Count -ne 0 -or !$state.entities.Count -or

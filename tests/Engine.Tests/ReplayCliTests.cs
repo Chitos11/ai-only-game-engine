@@ -106,9 +106,13 @@ public sealed class ReplayCliTests : IDisposable
     [InlineData("snapshot")]
     [InlineData("capture")]
     [InlineData("report")]
+    [InlineData("trace")]
+    [InlineData("diff")]
     public void EveryReplayCommandChecksTheSceneBeforeRunningAndWarnsOnlyWithConsent(string command)
     {
         var recorded = Record(739245);
+        string trace = Path.Combine(_dir, "round.jsonl");
+        if (command == "diff") Invoke(Cli(739245), 0, "trace", "--out", trace, "--replay", Tape);
         string before = recorded["sceneHash"]!.GetValue<string>();
         File.WriteAllText(Scene, """{"speed":3}""");
         var cli = Cli(739245);
@@ -120,6 +124,8 @@ public sealed class ReplayCliTests : IDisposable
             "verify" => ["--checks", Checks],
             "capture" => ["--out", image],
             "report" => ["--out", Draft],
+            "trace" => ["--out", trace],
+            "diff" => ["--before", trace],
             _ => []
         };
         string[] args = [command, "--replay", Tape, .. extra];
