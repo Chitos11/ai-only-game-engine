@@ -1,0 +1,10 @@
+[
+  { "ticks": 28,  "input": { "x": 1,  "y": 0 } },
+  { "ticks": 46,  "input": { "x": 0,  "y": -1 } },
+  { "ticks": 176, "input": { "x": 1,  "y": 0 } },
+  { "ticks": 88,  "input": { "x": 0,  "y": 1 } },
+  { "ticks": 92,  "input": { "x": -1, "y": 0 } },
+  { "ticks": 14,  "input": { "x": 0,  "y": -1 } },
+  { "ticks": 84,  "input": { "x": -1, "y": 0 } },
+  { "ticks": 14,  "input": { "x": 0,  "y": 1 } }
+]

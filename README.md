@@ -1,0 +1,66 @@
+# AI-Only Game Engine
+
+A modular C# game engine for AI agents. Build a game, run a fixed number of ticks, inspect JSON state, and replay a bug without touching an editor.
+
+C#으로 만든 AI 에이전트용 게임 엔진의 첫 프로토타입이다. Windows PC에서 **RELAY**를 직접 플레이하거나 같은 게임 로직을 창 없이 실행할 수 있다. AI는 JSON으로 입력을 재현하고 한 틱의 상태를 조회해 코드를 수정한 뒤, 같은 기록으로 결과를 비교한다.
+
+## 바로 실행
+
+빌드된 폴더가 있으면 `artifacts/Relay/Relay.exe`를 실행한다. 같은 폴더의 DLL과 `data`가 필요하다. 실행 환경은 Windows용 .NET 10 Desktop Runtime이다.
+
+소스에서 시작할 때는 Windows에서 .NET SDK 10 이상을 사용한다. 모든 명령은 저장소 루트 기준이다.
+
+```powershell
+dotnet build GameEngine.slnx -c Release
+dotnet test GameEngine.slnx -c Release --no-build
+dotnet publish samples/Relay -c Release --no-build -o artifacts/Relay
+.\artifacts\Relay\Relay.exe play
+```
+
+첫 이동부터 30초 안에 붉은 드론을 피하며 노란 코어 6개를 모은다. WASD 또는 방향키로 이동하고 R로 다시 시작한다. Esc로 종료한다. 다른 창으로 전환하면 일시 정지한다.
+
+## AI로 한 판 분석하기
+
+```powershell
+$game = ".\artifacts\Relay\Relay.exe"
+$hit = "samples/Relay/data/hit.json"
+& $game --help
+& $game validate --replay $hit
+& $game run --replay $hit --ticks 55 --entity player
+& $game run --replay $hit --ticks 56
+& $game capture --replay $hit --ticks 55 --out artifacts/before-hit.png
+& $game run --replay samples/Relay/data/win.json --entity player
+```
+
+기본 레벨에서 55틱의 플레이어와 서쪽 드론 사이 거리는 약 31.3이다. 두 반지름의 합은 31이다. 56틱에는 거리가 약 28.8로 줄면서 `state.status`가 `hit`, `state.hitBy`가 `west`로 바뀐다. 승리 기록은 535틱에 `won`이 된다.
+
+실제 플레이에서 발견한 문제는 다음처럼 기록한다. 저장 경로에 기존 파일이 있으면 실행 전에 오류를 반환한다.
+
+```powershell
+& $game play --record artifacts/round-01.json
+& $game run --replay artifacts/round-01.json
+```
+
+- R을 누르면 기록도 초기화한다. 창을 닫을 때 마지막 판의 입력을 저장한다. 레벨과 게임 코드는 별도로 유지해야 같은 조건에서 재현할 수 있다.
+- `run`과 `capture`는 매번 초기 상태에서 시작한다. `--ticks N`으로 N번 갱신한 상태를 얻는다. 도중에 게임이 끝나면 그 틱에서 멈춘다.
+- 틱 수를 생략하면 기록 전체를 재생한다. 기록도 없으면 초기 상태를 반환한다. 기록보다 긴 시간은 무입력으로 처리한다.
+- `--entity ID`는 출력 범위만 좁힌다. `--scene 파일`은 모든 명령에서 기본 레벨을 대체한다. 개발 중 [레벨](samples/Relay/data/level.json)을 편집했다면 `--scene samples/Relay/data/level.json`으로 즉시 검사할 수 있다.
+- 명령 성공 시 표준 출력에 JSON 한 줄과 종료 코드 0을 반환한다. 입력 오류는 표준 오류에 JSON과 코드 2를 반환한다. 승패는 `state.status`로 판정한다.
+- [입력 파일](samples/Relay/data/win.json)은 양의 틱 수와 이동 방향을 담은 구간의 배열이다. 각 축은 -1, 0, 1 중 하나이며 오른쪽과 아래쪽이 양수다. 대각선 이동 속도는 정규화한다.
+
+## 모듈과 확장 방향
+
+| 프로젝트 | 책임 |
+| --- | --- |
+| [Engine.Core](src/Engine.Core) | 고유 ID, 타입별 컴포넌트, 고정 틱, 입력 기록, JSON 처리 |
+| [Engine.TwoD](src/Engine.TwoD) | 2D 좌표와 속도, 원 접촉, 사각 영역의 경계 제한과 반사 |
+| [Engine.Cli](src/Engine.Cli) | 명령 해석, 레벨 검사, 입력 재생, JSON 응답 |
+| [Engine.Windows](src/Engine.Windows) | WinForms 창, 키 입력, 화면 비율 유지, PNG 출력 |
+| [Relay.Game](samples/Relay.Game) | 60Hz 게임 규칙, 레벨 형식, 승패, AI가 읽을 수 있는 상태 |
+| [Relay](samples/Relay) | 모듈 조합, 실제 조작, GDI+ 샘플 렌더링 |
+
+각 게임은 필요한 프로젝트를 참조해 모듈을 조합한다. 새 게임은 `Simulation<TInput>`의 `Update`에 규칙을 작성하고 `GameCli`에 로더와 상태 조회 함수를 연결한다. 같은 입력으로 재현하려면 시스템 시간과 화면의 다시 그리기 횟수에 따라 게임 상태를 바꾸지 않는다.
+
+향후 3D가 필요하면 `Engine.Core`를 참조하는 `Engine.ThreeD`를 추가한다. 공간 좌표, 카메라, 충돌은 해당 모듈에 두고 공통 코어의 틱과 입력 기록은 재사용한다. 코어의 2D 및 Windows 의존성은 [테스트](tests/Engine.Tests/CoreTests.cs)에서 검사한다.
+
+현재 2D 모듈은 이동 및 원형 접촉 검사까지 제공한다. 렌더링은 샘플 전용이며, 범용 스프라이트 렌더러와 3D 모듈은 아직 구현하지 않았다. 입력 재현은 동일 실행 환경과 동일 데이터에서 검증했다.

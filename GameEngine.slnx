@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Engine.Core/Engine.Core.csproj" />
+    <Project Path="src/Engine.TwoD/Engine.TwoD.csproj" />
+    <Project Path="src/Engine.Cli/Engine.Cli.csproj" />
+    <Project Path="src/Engine.Windows/Engine.Windows.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/Relay.Game/Relay.Game.csproj" />
+    <Project Path="samples/Relay/Relay.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Engine.Tests/Engine.Tests.csproj" />
+  </Folder>
+</Solution>

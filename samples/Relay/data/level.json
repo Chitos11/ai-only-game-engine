@@ -1,0 +1,16 @@
+{
+  "timeLimitSeconds": 30,
+  "speed": 240,
+  "entities": [
+    { "id": "player", "kind": "ship", "x": 112, "y": 280 },
+    { "id": "n1", "kind": "node", "x": 224, "y": 96 },
+    { "id": "n2", "kind": "node", "x": 560, "y": 96 },
+    { "id": "n3", "kind": "node", "x": 928, "y": 192 },
+    { "id": "n4", "kind": "node", "x": 896, "y": 448 },
+    { "id": "n5", "kind": "node", "x": 560, "y": 392 },
+    { "id": "n6", "kind": "node", "x": 224, "y": 448 },
+    { "id": "west", "kind": "drone", "x": 360, "y": 184, "vy": 120 },
+    { "id": "east", "kind": "drone", "x": 752, "y": 288, "vy": -120 },
+    { "id": "lane", "kind": "drone", "x": 520, "y": 280, "vx": 120 }
+  ]
+}
