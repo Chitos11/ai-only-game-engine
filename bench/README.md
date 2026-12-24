@@ -25,7 +25,7 @@ python3 bench/measure.py "$scratch/mock.json" --fake start --out "$scratch/demo"
 
 ### 로그인 없이 공식 CLI 점검하기
 
-CI의 `pilot-codex`는 Ubuntu 24.04에서 실행한다. 바깥 격리가 동작해도 CLI가 내부 격리를 만들지 못할 수 있다. 사전 점검은 실패한 과제와 단계만 표시한다. 격리 설정을 완화하거나 점검을 생략하지 말고 실제 측정 환경에서 세 점검이 모두 통과하는지 확인한다.
+CI의 `pilot-codex`는 Ubuntu 22.04에서 실행한다. 바깥 격리가 동작해도 CLI가 내부 격리를 만들지 못할 수 있다. 사전 점검은 실패한 과제와 단계만 표시한다. 격리 설정을 완화하거나 점검을 생략하지 말고 실제 측정 환경에서 세 점검이 모두 통과하는지 확인한다.
 
 일반 사용자로 아래 명령을 실행한다. root에서는 내부 사용자 ID 매핑이 실패하므로 `--codex`는 시작할 때 거부한다. 준비 스크립트는 [공식 npm 배포본](https://registry.npmjs.org/@openai/codex/-/codex-0.180.0-linux-x64.tgz)을 받아 버전 0.180.0-linux-x64의 고정 SHA-512와 대조한다. 일치할 때만 새 임시 폴더에 `codex`, `codex-code-mode-host`, `rg`를 꺼낸다. `tar`와 `sha512sum`이 필요하다. 기존 설치와 로그인은 바꾸지 않는다.
 
