@@ -27,6 +27,8 @@ public class SnapshotContractTests
     }
 
     private sealed record Slot<T>(T Value);
+    private sealed class Bag : List<int> { public int Extra; }
+    private sealed class Inventory<T> : Queue<T>;
     private sealed class Cached
     {
         [JsonIgnore] private int _cache;
@@ -148,6 +150,72 @@ public class SnapshotContractTests
         game.RestoreSnapshot(bytes);
         Assert.Equal(7, game.World.GetResource<Dictionary<string, List<Shape>>>()["a"][0].X);
         Assert.Contains(1.5m, game.World.Find("set").Get<HashSet<decimal?>>());
+    }
+
+    [Fact]
+    public void CollectionSubclassesCannotLoseExtraState()
+    {
+        var bag = new Bag { Extra = 9 };
+        bag.Add(1);
+        Reject(bag, nameof(Bag));
+        Reject<List<int>>(bag, nameof(Bag), resource: true);
+        Reject(new Slot<Inventory<int>>(new Inventory<int>()), "Inventory");
+    }
+
+    [Fact]
+    public void UnsupportedCollectionsAreRejectedBeforeWriting()
+    {
+        Reject(new Stack<int>([1, 2]), "Stack", resource: true);
+        Reject(new List<LinkedList<int>>(), "LinkedList");
+        Reject(new Slot<SortedSet<int>>(new SortedSet<int> { 2 }), "SortedSet");
+        Reject(new System.Collections.ArrayList { 1 }, "ArrayList");
+    }
+
+    [Fact]
+    public void NonDefaultComparersCannotSilentlyChangeAfterRestore()
+    {
+        Reject(new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["a"] = 1 },
+            "Dictionary", resource: true, actual: "comparer");
+        Reject(new SortedDictionary<int, string>(Comparer<int>.Create((a, b) => b.CompareTo(a))),
+            "SortedDictionary", actual: "comparer");
+        Reject(new Slot<HashSet<string>[]>([new(), new(StringComparer.OrdinalIgnoreCase)]),
+            "HashSet", actual: "comparer");
+    }
+
+    [Fact]
+    public void EverySupportedCollectionRoundTripsWithDefaultComparison()
+    {
+        var game = new Probe();
+        game.Components.RegisterResource<Dictionary<string, List<int[]>>>("test.inventory");
+        game.Components.Register<SortedDictionary<string, Queue<int>>>("test.orders");
+        game.Components.Register<HashSet<string>>("test.tags");
+        game.World.AddResource(new Dictionary<string, List<int[]>> { ["bag"] = [[3, 1], [2]] });
+        game.World.Spawn("owner")
+            .Add(new SortedDictionary<string, Queue<int>> { ["pending"] = new([7, 4, 6]) })
+            .Add(new HashSet<string>(EqualityComparer<string>.Default) { "tag", "TAG" });
+        var saved = game.SaveSnapshot();
+        game.RestoreSnapshot(saved);
+        Assert.Equal(saved, game.SaveSnapshot());
+        var inventory = game.World.GetResource<Dictionary<string, List<int[]>>>();
+        Assert.Equal([3, 1], inventory["bag"][0]);
+        var owner = game.World.Find("owner");
+        Assert.Equal([7, 4, 6], owner.Get<SortedDictionary<string, Queue<int>>>()["pending"]);
+        Assert.True(owner.Get<HashSet<string>>().SetEquals(["tag", "TAG"]));
+    }
+
+    [Fact]
+    public void LegacyCollectionFilesStillLoadAndInspect()
+    {
+        var game = new Probe();
+        game.Components.RegisterResource<Bag>("test.bag");
+        game.RestoreSnapshot("""
+            {"format":1,"tick":2,"nextOrder":0,"types":{"test.bag":1},
+             "entities":[],"resources":{"test.bag":[2,3]}}
+            """u8);
+        Assert.Equal([2, 3], game.World.GetResource<Bag>());
+        var data = game.Components.Inspect(game.World).Resources["test.bag"];
+        Assert.Equal("[2,3]", data.GetRawText());
+        Assert.Contains(nameof(Bag), Assert.Throws<InvalidDataException>(() => game.SaveSnapshot()).Message);
     }
 
     [Fact]
