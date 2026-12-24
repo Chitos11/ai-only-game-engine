@@ -44,6 +44,12 @@ class Pilot(unittest.TestCase):
         self.assertEqual((row["task"], row["engine"]), (task, engine))
         self.assertTrue(row["revision"])
         self.assertGreater(row["seconds"], 0)
+        measured = [row[f"{stage}_seconds"] for stage in ("setup", "command", "grading")]
+        self.assertGreaterEqual(row["seconds"] + 0.001, sum(x for x in measured if x is not None))
+        self.assertGreater(measured[0], 0)
+        if row["exit_code"] == 0:
+            self.assertGreater(measured[1], 0)
+            self.assertGreater(measured[2], 0)
         self.assertIsNone(row["tokens"])
         self.assertTrue(row["command"])
         self.assertIn("commands", row)
@@ -62,6 +68,10 @@ from pathlib import Path
 import subprocess, sys
 assert 'Runner' in sys.stdin.read()
 assert {p.name for p in Path.cwd().iterdir()} == {'Runner.gd', 'Runner.tscn', 'project.godot'}
+assert '_physics_process' in Path('Runner.gd').read_text()
+assert 'func step(' not in Path('Runner.gd').read_text()
+assert '[input]' in Path('project.godot').read_text()
+assert Path('Runner.tscn').read_text().count('[node ') >= 6
 assert subprocess.check_output(['godot', '--version'], text=True).strip() == '4.8.stable.official.6b1d9928d'
 """)
             self.assertEqual(set(row["failed"]), BUG)
@@ -77,10 +87,13 @@ assert subprocess.check_output(['godot', '--version'], text=True).strip() == '4.
         for task, engine in cases:
             with self.subTest(task=task, engine=engine):
                 seconds = 0
+                timings = [0.0, 0.0, 0.0]
                 answers = ("start", "near", "wrong", "alternate", "correct", "correct", "correct")
                 for i, answer in enumerate(answers, 1):
                     row = self.run_one(task, engine, "--answer", answer)
                     seconds += row["seconds"]
+                    for ix, stage in enumerate(("setup", "command", "grading")):
+                        timings[ix] += row[f"{stage}_seconds"]
                     self.assertEqual(row["attempt"], i)
                     errors = EXPECTED[task].get(answer, set())
                     self.assertEqual(set(row["failed"]), errors, row)
@@ -92,7 +105,8 @@ assert subprocess.check_output(['godot', '--version'], text=True).strip() == '4.
                     self.assertTrue(row["observation"])
                     self.assertEqual(observations.setdefault(key, result), result)
                     print(task, engine, answer, row["reason"], row["failed"], row["seconds"], flush=True)
-                print("total", task, engine, round(seconds, 3), flush=True)
+                print("total", task, engine, round(seconds, 3),
+                      "setup/command/grading", [round(t, 3) for t in timings], flush=True)
 
     def test_do_not_trust_submitted_checks(self):
         for task in ("shared-bug", "engine-regression"):
@@ -146,6 +160,57 @@ time.sleep(60)
         self.assertEqual(row["reason"], "grader_error")
         self.assertEqual(row["failed"], ["setup", "ValueError"])
         self.assertIsNone(row["exit_code"])
+
+    def test_generated_games(self):
+        for task in (*SHARED, "engine-save"):
+            with self.subTest(task=task):
+                row = self.run_one(task, "engine", "--", sys.executable, "-c", """
+from pathlib import Path
+import shlex, subprocess
+assert Path('lib/Engine.Cli.dll').is_file()
+assert Path('lib/windows/Engine.Windows.dll').is_file()
+guide = Path('AGENTS.md').read_text().splitlines()
+for op in ('validate','run','inspect','trace','diff','verify'):
+    command = next(line.strip() for line in guide if line.strip().startswith('dotnet run -- ' + op + ' '))
+    subprocess.run(shlex.split(command), check=True)
+""")
+                self.assertEqual(row["exit_code"], 0, row)
+                self.assertEqual(set(row["failed"]), EXPECTED[task]["start"])
+
+    def test_project_files(self):
+        for engine, answer in (("godot", "named"), ("godot", "resource"), ("engine", "embedded")):
+            with self.subTest(answer=answer):
+                row = self.run_one("shared-feature", engine, "--answer", answer)
+                self.assertTrue(row["success"], row)
+
+    def test_bad_submissions(self):
+        for engine in ("engine", "godot"):
+            for answer in ("loop", "syntax"):
+                with self.subTest(engine=engine, answer=answer):
+                    row = self.run_one("shared-feature", engine, "--answer", answer,
+                                       "--play-limit", "4")
+                    self.assertEqual(row["reason"], "incorrect", row)
+                    if answer == "loop":
+                        self.assertEqual(row["failed"], ["play-limit"])
+                    else:
+                        self.assertIn(row["failed"], (["build"], ["script"]))
+                    self.assertLess(row["grading_seconds"], 180)
+
+    def test_testhost(self):
+        for name in ("crash", "duplicate"):
+            with self.subTest(name=name):
+                result = self.run_one("engine-regression", "engine", "--answer", name)
+                self.assertEqual(result["reason"], "incorrect", result)
+                self.assertNotIn("build", result["failed"])
+
+    def test_command_has_its_own_budget(self):
+        row = self.run_one("shared-feature", "engine", "--timeout", "1",
+                           "--", sys.executable, "-c", "import time; time.sleep(0.3)")
+        self.assertEqual(row["reason"], "incorrect", row)
+        self.assertEqual(set(row["failed"]), FEATURE)
+        self.assertGreater(row["setup_seconds"] + row["grading_seconds"], 1)
+        self.assertGreaterEqual(row["command_seconds"], 0.3)
+        self.assertLess(row["command_seconds"], 1)
 
 
 if __name__ == "__main__":
