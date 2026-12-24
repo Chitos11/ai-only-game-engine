@@ -11,6 +11,7 @@ from fixtures import ROOT
 
 ATTEMPT_LIMIT = 2 * 1024 * 1024
 COMMAND_LIMIT = 4096
+MIN_LOGIN_CHARS = 16
 IGNORE = {".git", ".godot", ".import", ".mono", ".vs", ".cache", "__pycache__", "artifacts",
           "bin", "build", "dist", "obj", "out", "TestResults"}
 BINARY = {".dll", ".exe", ".pdb", ".so", ".dylib", ".pyc", ".a", ".o", ".zip", ".pck"}
@@ -109,7 +110,6 @@ class Evidence:
         self.number = number
         self.values = set()
         self.invalid = False
-        self.checked = False
         self.output = None
 
     def protect(self, auth, gateway=None):
@@ -121,7 +121,8 @@ class Evidence:
                 value = stack.pop()
                 if isinstance(value, list):
                     stack.extend(value)
-                elif isinstance(value, str) and value:
+                elif isinstance(value, str) and len(value) >= MIN_LOGIN_CHARS:
+                    # Filter short account metadata before escaping, never the relay password.
                     # A submitted file can itself contain JSON with escaped values.
                     self.values.update((value, json.dumps(value)[1:-1],
                                         json.dumps(value, ensure_ascii=False)[1:-1]))
@@ -130,7 +131,6 @@ class Evidence:
                 if not password:
                     raise ValueError
                 self.values.update((password, base64.b64encode(("trial:" + password).encode()).decode()))
-            self.checked = True
         except Exception:
             self.invalid = True
 
@@ -187,7 +187,7 @@ class Evidence:
         try:
             if self.output is None or not seed.is_dir() or not work.is_dir() or work.is_symlink():
                 return "unavailable"
-            if self.invalid or not self.checked:
+            if self.invalid or not self.values:
                 return "withheld"
             info = self.folder.lstat()
             if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
@@ -206,5 +206,4 @@ class Evidence:
             return "unavailable"
         finally:
             self.values.clear()
-            self.checked = False
             self.output = None

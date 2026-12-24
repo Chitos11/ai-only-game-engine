@@ -162,6 +162,9 @@ def batch(plan, folder, worker, resume=False, *, mode="mock", revision=None,
                 or state["revision"] != revision or state["godot"] != GODOT):
             raise ValueError("plan, mode or revision changed")
         attempts = state["attempts"]
+        if (resume and mode == "codex" and state.get("stop") == "first_attempt"
+                and (not attempts or attempts[0].get("evidence") not in ("saved", "truncated"))):
+            raise ValueError("first attempt evidence was not saved")
         # A running marker always consumes an attempt. Explicit resumption can
         # acknowledge missing usage only for an unlimited plan.
         if attempts and attempts[-1]["reason"] == "running":

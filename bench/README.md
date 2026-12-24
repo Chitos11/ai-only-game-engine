@@ -59,7 +59,7 @@ python3 bench/measure.py "$PLAN" --dry-run
 python3 bench/measure.py "$PLAN" --codex "$CODEX_BIN" --login-home "$LOGIN_DIR" --out "$OUT" --stop-after-first
 ```
 
-`--stop-after-first`는 시도 번호 1을 기록하고 `first_attempt`로 멈춘다. 사용 한도나 사용량 누락으로 인한 중지가 우선한다. 서비스 연결, 토큰 집계와 전용 로그인 유지가 확인된 뒤에만 같은 커밋과 계획에서 아래 명령으로 이어 간다. 시도 번호와 예산을 초기화하지 않는다.
+`--stop-after-first`는 시도 번호 1을 기록하고 `first_attempt`로 멈춘다. 사용 한도나 사용량 누락으로 인한 중지가 우선한다. 서비스 연결, 토큰 집계, 전용 로그인 유지와 첫 시도 자료 저장을 확인한 뒤에만 같은 커밋과 계획에서 아래 명령으로 이어 간다. Codex 실행이 `first_attempt`에서 멈췄다면 첫 시도의 `evidence`가 `saved` 또는 `truncated`일 때만 재개할 수 있다. 시도 번호와 예산을 초기화하지 않는다.
 
 ```sh
 python3 bench/measure.py "$PLAN" --codex "$CODEX_BIN" --login-home "$LOGIN_DIR" --out "$OUT" --resume
@@ -83,7 +83,8 @@ python3 bench/measure.py "$PLAN" --codex "$CODEX_BIN" --login-home "$LOGIN_DIR" 
 - `diff`는 시작 상태와 제출물의 텍스트 차이다. 빌드·캐시 폴더, 버전 관리 정보, 바이너리와 링크는 제외한다.
 - `commands`는 명령별로 `command`, `exit_code`, `output_tail`, `truncated`를 담는다. 실행 중 시간 초과가 나면 그때까지 받은 완전한 JSONL 이벤트와 작업 폴더를 사용한다. 끝나지 않은 명령의 종료 코드는 `null`이다. `last_answer`에는 마지막으로 받은 답변을 남긴다.
 - UTF-8 JSON 기준 명령 한 건은 4,096바이트, 한 시도는 2,097,152바이트 이하다. 긴 명령은 앞부분, 출력은 끝부분을 남긴다. 전체 한도를 넘으면 세 항목이 공간을 나누고 남는 공간을 긴 항목에 배분한다. 잘린 곳이 있으면 `truncated`가 참이다.
-- 저장 전에 자르지 않은 후보를 갱신 전후 로그인 파일의 모든 비어 있지 않은 문자열 값과 시도별 중계기 비밀값에 대조한다. 하나라도 발견되거나 로그인 값을 안전하게 확인할 수 없으면 해당 시도의 자료 전체를 버린다. 어느 값이 어디서 발견됐는지는 적지 않는다.
+- 저장 전에는 자르지 않은 후보를 갱신 전후 로그인 파일의 16자 이상 문자열 값과 대조한다. JSON을 해석한 뒤 문자 수를 세고, 조건을 충족하면 원문과 JSON 이스케이프 형태를 모두 검사한다. 짧은 요금제 이름 등 16자 미만의 로그인 값은 보호 대상에서 빠진다. 시도별 중계기 비밀값과 그 Base64 인증값은 길이에 관계없이 검사한다.
+- 비교할 값이 하나도 없거나, 로그인 값을 안전하게 확인할 수 없거나, 일치하는 값이 하나라도 있으면 해당 시도의 자료 전체를 버린다. 어느 값이 어디서 발견됐는지는 적지 않는다.
 - 시도 기록의 `evidence`는 저장 성공 시 `saved`, 잘린 경우 `truncated`, 비밀값 검사로 보관을 거부한 경우 `withheld`, 기록할 수 없는 경우 `unavailable`이다. 결과를 쓰지 못해도 판정과 집계는 유지한다.
 
 ### 계획과 재개
