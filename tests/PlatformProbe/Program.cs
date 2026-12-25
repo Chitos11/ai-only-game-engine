@@ -2,17 +2,45 @@ using System.Numerics;
 using Engine.Cli;
 using Engine.Core;
 using Engine.Physics2D;
+using Engine.Rendering;
 using Engine.TwoD;
 
 // Keep the required random stream and the two platform-sensitive observations independent.
 if (args.Length == 0) return 2;
 return args[0] switch
 {
+    "frame-cost" => MeasureFrame(),
     "random" => Run("random", seed => new RandomGame(seed), RandomGame.Register, seeded: true),
     "physics" => Run("physics", _ => new PhysicsGame(), PhysicsGame.Register),
     "camera" => Run("camera", _ => new CameraGame(), CameraGame.Register),
     _ => 2
 };
+
+static int MeasureFrame()
+{
+    var frame = new Frame2D();
+    void Record()
+    {
+        frame.Begin(1920, 1080);
+        for (int i = 0; i < 10000; ++i)
+            frame.Sprite("atlas", new(0, 0, 8, 8), new(i % 1900, i % 1060, 16, 16));
+        frame.End();
+    }
+    for (int i = 0; i < 20; ++i) Record();
+    var times = new double[101];
+    long allocated = GC.GetAllocatedBytesForCurrentThread();
+    for (int i = 0; i < times.Length; i++)
+    {
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        Record();
+        times[i] = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+    }
+    allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+    Array.Sort(times);
+    Console.WriteLine(GameJson.Write(new { sprites = frame.Count, iterations = times.Length,
+        medianMs = times[times.Length/2], allocatedBytes = allocated }));
+    return frame.Count == 10000 ? 0 : 1;
+}
 
 int Run<T>(string name, Func<long, T> create, Action<ComponentRegistry> register, bool seeded = false)
     where T : Simulation<int> => new GameCli<T, int>

@@ -40,7 +40,7 @@ def binary(project, name, desktop=WINDOWS):
     return project / "bin/Release" / ("net10.0-windows" if desktop else "net10.0") / f"{name}.dll"
 
 
-def check_portable(app, tool=False):
+def check_portable(app, tool=False, frame=False):
     require(app.exists(), f"Missing portable build of {app.name}")
     config = app.with_suffix(".runtimeconfig.json").read_text(encoding="utf-8")
     deps = app.with_suffix(".deps.json").read_text(encoding="utf-8")
@@ -52,7 +52,7 @@ def check_portable(app, tool=False):
     if tool:
         return
     help_text = cli(app, "--help")
-    require(set(help_text["commands"]) == COMMANDS and not help_text["renderers"], help_text)
+    require(set(help_text["commands"]) == (COMMANDS | ({"frame"} if frame else set())) and not help_text["renderers"], help_text)
     require(cli(app) == help_text, "Headless startup must show help")
     for name in ("play", "capture"):
         error = cli(app, name, codes=(2,))
@@ -120,11 +120,15 @@ def check_guide(project, template, extra):
     require("dotnet publish -c Release -o ../game-build" in guide, "Missing publish command")
     for phrase in ("World", "Load", "static", "files", "--case ", "leak"):
         require(phrase in guide, f"{template} needs case isolation guidance: {phrase}")
+    frames = template in ("starter", "relay")
+    require("dotnet run -- frame --replay data/win.json --ticks 15" in guide, "Missing frame example")
+    require((project / "lib/Engine.Rendering.dll").is_file(), "Missing portable drawing library")
     linux, heading, windows = guide.partition("## Windows")
     commands = [shlex.split(line.strip()) for line in linux.splitlines() if line.startswith("    dotnet ")]
     require(heading and "EngineHeadless=false" in windows and "mktemp" not in linux, template)
     require(commands and commands[0] == "dotnet run -- verify --cases data/cases.json".split(), commands)
-    require({cmd[3] for cmd in commands if cmd[:3] == ["dotnet", "run", "--"]} == COMMANDS, commands)
+    expected = COMMANDS | ({"frame"} if frames else set())
+    require({cmd[3] for cmd in commands if cmd[:3] == ["dotnet", "run", "--"]} == expected, commands)
     if not WINDOWS and not extra:
         for cmd in commands:
             run = subprocess.run(cmd, cwd=project, capture_output=True, encoding="utf-8", timeout=120)
@@ -140,12 +144,12 @@ def samples():
         data = project / "data"
         build(project)
         build(project, f"-p:EngineHeadless={str(WINDOWS).lower()}")
-        check_portable(binary(project, name, False))
+        check_portable(binary(project, name, False), frame=name == "Relay")
         require(binary(project, name, True).exists(), f"Missing Windows {name}")
         build(project, "--no-restore")
         app = binary(project, name)
         help_text = cli("run", "--project", project, "-c", "Release", "--no-build", "--", "--help")
-        expected = COMMANDS | {"play", "capture"} if WINDOWS else COMMANDS
+        expected = COMMANDS | ({"play", "capture"} if WINDOWS else set()) | ({"frame"} if name == "Relay" else set())
         require(set(help_text["commands"]) == expected, help_text)
         cli(app, "describe")
         cli(app, "validate", "--scene", data / "level.json")
@@ -222,7 +226,7 @@ def projects():
             # Use the native Linux default and exercise the override on Windows.
             build(project, *(["-p:EngineHeadless=true"] if WINDOWS else []))
             app = binary(project, "TestGame", False)
-            check_portable(app)
+            check_portable(app, frame=template in ("relay", "starter"))
             data = project / "data"
             replay = data / "win.json"
             cli(app, "validate")
