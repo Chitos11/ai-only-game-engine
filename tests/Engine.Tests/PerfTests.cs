@@ -242,6 +242,23 @@ public class PerfTests
     }
 
     [Fact]
+    public void SuccessfulMeasurementsDoNotEchoFreeFormReplayVersions()
+    {
+        string file = Path.GetTempFileName();
+        try
+        {
+            using (var stream = File.Create(file))
+                new Replay<int>([new(1, 0)], new ReplayMetadata("private/build", "private/game",
+                    SceneHash.Compute("private-scene"u8.ToArray()), 60)).Write(stream);
+            var result = Call(Game(), 0, "perf", "--replay", file);
+            Assert.Contains("engineVersion", result["warnings"]!.ToString());
+            Assert.Contains("gameVersion", result["warnings"]!.ToString());
+            Assert.DoesNotContain("private/", result.ToJsonString());
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Fact]
     public void OptionsAndGameFailuresKeepTheirExitCodesAndTicks()
     {
         var cli = Game(_ => new Probe { Fail = true });
