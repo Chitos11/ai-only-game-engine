@@ -11,6 +11,12 @@
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" PrivateAssets="all" />
     <Using Include="Xunit" />
+    <Compile Include="../../templates/starter/Demo.cs" Link="Starter/Demo.cs" />
+    <Compile Include="../../samples/Sunpost/CourierControls.cs" Link="Sunpost/CourierControls.cs" />
+    <None Include="../../samples/Sunpost/data/input.json" Link="Sunpost/input.json" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="../../src/Engine.Cli/Engine.Cli.csproj" />
+    <ProjectReference Include="../../samples/Sunpost.Game/Sunpost.Game.csproj" />
+    <None Include="../../templates/starter/data/*.json" Link="Starter/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../FrameProbes/EmptyShapes.cs" Link="EmptyShapes.cs" />
     <ProjectReference Include="../../src/Engine.Windows/Engine.Windows.csproj" />
     <ProjectReference Include="../../src/Engine.Audio/Engine.Audio.csproj" />
