@@ -1,9 +1,9 @@
 """Predeclared descriptive statistics for the independent M0 task sets."""
 from collections import Counter, defaultdict
 import json
-from math import sqrt
+from math import exp, isfinite, log1p, sqrt
 import random
-from statistics import mean, median
+from statistics import fmean, mean, median
 
 from fixtures import LIBRARY, TASKS
 
@@ -86,8 +86,105 @@ def comparison(rows):
     return report
 
 
+# All token and time ratios refer to the same direction: engine / godot.
+METRICS = ("tokens", "uncached_tokens", "command_seconds")
+EXCLUSIONS = {
+    "unpaired": "짝 없음", "timeout": "시간 초과", "failed": "오답",
+    "tokens_unknown": "토큰 미확인", "tokens_nonpositive": "토큰 0 이하",
+    "cache_unknown": "캐시 미확인", "uncached_nonpositive": "캐시 제외 0 이하",
+    "time_unknown": "시간 미확인", "time_nonpositive": "시간 0 이하",
+}
+
+
+def collect_ratios(pair, logs, excluded):
+    if len(pair) != 2:
+        excluded["unpaired"] += 1
+        return
+    rows = (pair["engine"], pair["godot"])
+    if any(r["reason"] != "passed" for r in rows):
+        excluded["timeout" if any(r["reason"] == "timeout" for r in rows) else "failed"] += 1
+        return
+
+    def record(name, values, missing, nonpositive):
+        if any(v is None or not isfinite(v) for v in values):
+            excluded[missing] += 1
+        elif min(values) <= 0:
+            excluded[nonpositive] += 1
+        else:
+            left, right = values
+            # Compute reciprocal logs with the same magnitude and opposite signs.
+            # Otherwise log(10) + log(0.1) can spuriously put the interval above 1.
+            magnitude = log1p(abs(left - right) / min(left, right))
+            logs[name].append(magnitude if left >= right else -magnitude)
+            return True
+        return False
+
+    totals = [total(r) for r in rows]
+    if not record("tokens", totals, "tokens_unknown", "tokens_nonpositive"):
+        return
+    # Missing auxiliary observations cannot change the primary sample.
+    net = []
+    for r, count in zip(rows, totals):
+        tokens = r["tokens"]
+        cached = tokens.get("cache")
+        net.append(count - cached if cached is not None and 0 <= cached <= tokens["input"] else None)
+    record("uncached_tokens", net, "cache_unknown", "uncached_nonpositive")
+    record("command_seconds", [r.get("command_seconds") for r in rows], "time_unknown", "time_nonpositive")
+
+
+def ratio_stats(groups):
+    # Resample tasks, not individual attempts. Unequal repeat counts do not reweight a task.
+    values = [fmean(group) for group in groups if group]
+    result = dict(pairs=sum(map(len, groups)), task_count=len(values), ratio=None, interval=None)
+    if not values:
+        return result
+    result["ratio"] = exp(fmean(values))
+    if len(values) == 1:
+        result["interval"] = [result["ratio"]] * 2
+    else:
+        rng = random.Random(20261224)
+        samples = sorted(fmean(rng.choices(values, k=len(values))) for _ in range(10000))
+        result["interval"] = [exp(samples[i]) for i in (249, 9749)]
+    return result
+
+
+def paired_ratios(rows):
+    pairs = defaultdict(dict)
+    for row in rows:
+        if row["task"] in SHARED and row["reason"] in VALID:
+            pairs[row["task"], row["repeat"]][row["engine"]] = row
+    logs = {task: {name: [] for name in METRICS} for task in SHARED}
+    excluded = {task: Counter() for task in SHARED}
+    for (task, _), pair in pairs.items():
+        collect_ratios(pair, logs[task], excluded[task])
+
+    def summarize(tasks):
+        return {name: ratio_stats([logs[t][name] for t in tasks]) for name in METRICS}
+
+    kinds = defaultdict(list)
+    for task in SHARED:
+        kinds[KIND[task]].append(task)
+    return dict(overall=summarize(SHARED),
+                kinds={kind: summarize(tasks) for kind, tasks in kinds.items()},
+                tasks={t: dict(summarize([t]), excluded=dict(excluded[t])) for t in SHARED})
+
+
+def verdict(success, tokens):
+    tasks = success["tasks"].values()
+    if any(t["pairs"] < 3 or t["unpaired"] for t in tasks) or sum(t["both_passed"] > 0 for t in tasks) < 6:
+        return "판정 보류"
+    interval = tokens["interval"]
+    if success["conclusion"] == "godot 우세" or (interval and interval[0] > 1):
+        return "기준 미달"
+    if success["difference"] >= 0 and interval and interval[1] < 1:
+        return "기준 충족"
+    return "구분되지 않음"
+
+
 def aggregate(rows):
     report = {"comparison": comparison(rows), "attempts": dict(Counter(r["reason"] for r in rows))}
+    report["ratios"] = paired_ratios(rows)
+    report["verdict"] = verdict(report["comparison"], report["ratios"]["overall"]["tokens"])
     for group, tasks in (("shared", SHARED), ("game", set(TASKS)-set(SHARED)-set(LIBRARY)),
                          ("library", LIBRARY)):
         groups = {name: defaultdict(list) for name in ("tasks", "kinds", "engines")}
@@ -137,6 +234,40 @@ def table(report):
     for name, t in c["tasks"].items():
         yield (f'|{name}|{t["pairs"]}|{t["unpaired"]}|{t["both_passed"]}|{t["both_failed"]}|'
                f'{show(t["difference"])}|')
+
+    ratios = report["ratios"]
+    yield "\n## 공용 과제의 사용량과 최종 판정\n"
+    yield f'**{report["verdict"]}**\n'
+    yield "주 지표는 입력과 출력의 합이다. 캐시 제외 토큰과 AI 실행 시간은 보조 지표다."
+    yield "자동 측정에서 사람 개입은 양쪽 모두 0회이므로 판정에서 제외한다.\n"
+    yield "비율은 engine / godot이며 각 칸에 비율 [95% 구간] (과제 수/짝 수)를 표시한다.\n"
+    yield "|구분|대상|입력 + 출력|캐시 제외 토큰|AI 실행 시간|"
+    yield "|---|---|---|---|---|"
+
+    def ratio_number(value):
+        # Do not round a strict upper/lower bound to the decision threshold.
+        short = f"{value:.6g}"
+        return str(value) if short == "1" and value != 1 else short
+
+    def ratio_cell(m):
+        if not m["pairs"]:
+            return "— (0/0)"
+        lo, hi = map(ratio_number, m["interval"])
+        return f'{ratio_number(m["ratio"])} [{lo}, {hi}] ({m["task_count"]}/{m["pairs"]})'
+
+    for label, groups in (("전체", {"공용": ratios["overall"]}), ("종류", ratios["kinds"]),
+                          ("과제", ratios["tasks"])):
+        for name, group in groups.items():
+            cells = [label, name, *(ratio_cell(group[key]) for key in METRICS)]
+            yield "|" + "|".join(cells) + "|"
+
+    yield "\n### 비율에서 제외한 짝\n"
+    yield "캐시·시간 관련 사유는 해당 보조 지표에서만 추가로 제외한 수다.\n"
+    yield "|과제|" + "|".join(EXCLUSIONS.values()) + "|"
+    yield "|---|" + "---|" * len(EXCLUSIONS)
+    for name, group in ratios["tasks"].items():
+        counts = [str(group["excluded"].get(key, 0)) for key in EXCLUSIONS]
+        yield "|" + "|".join([name, *counts]) + "|"
 
 
 def save(folder, rows, *, mode="mock", stop="complete"):
