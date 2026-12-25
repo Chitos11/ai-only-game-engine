@@ -1,13 +1,13 @@
 {
   "format": 1,
   "current": {
-    "id": "M2-5a",
-    "status": "changes_requested",
-    "round": 2,
-    "task": "ai/tasks/M2-5a.md",
-    "review": "ai/reviews/M2-5a.md",
-    "branch": "engine/M2-5a",
-    "base_commit": "3f719ab2c473fb4fa65a8a7a695a0ad01b8baa07",
+    "id": "M2-5b",
+    "status": "ready",
+    "round": 1,
+    "task": "ai/tasks/M2-5b.md",
+    "review": null,
+    "branch": "engine/M2-5b",
+    "base_commit": "a7f158bd7b0326432cca88a513c93c42423b0510",
     "question": null
   },
   "next": [],
@@ -124,6 +124,10 @@
     {
       "id": "M2-8",
       "commit": "3f719ab2c473fb4fa65a8a7a695a0ad01b8baa07"
+    },
+    {
+      "id": "M2-5a",
+      "commit": "a7f158bd7b0326432cca88a513c93c42423b0510"
     }
   ]
 }
