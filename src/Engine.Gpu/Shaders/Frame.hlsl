@@ -26,9 +26,9 @@ bool ink(float distance, uint first, uint count, float period)
     if (!count) return true;
     float cycle = floor(distance / period);
     float x = distance - cycle * period;
-    // Odd-length patterns start with a gap on the second repetition.
+    // GDI+ restarts with ink on each repetition, even for odd dash counts.
     [loop] for (uint k = 0; k < count; ++k)
-        if (x < stream[first + k].x) return ((k + (uint)cycle * count) & 1) == 0;
+        if (x < stream[first + k].x) return (k & 1) == 0;
     return true;
 }
 
@@ -101,14 +101,16 @@ bool covers(float2 p, uint kind, float4 box, float4 pen, uint path, uint4 counts
         if (all(inner > 0) && dot(v, v) < 1) return false;
         if (kind == ARC || counts.z)
         {
-            float2 n = d / radii;
-            float angle = atan2(n.y, n.x);
             if (kind == ARC)
             {
+                // DrawArc angles are measured about the center in the drawing plane.
+                float angle = atan2(d.y, d.x);
                 float turn = frac((angle / (2 * PI) - pen.y / 360) * sign(pen.z));
                 return turn * 360 <= abs(pen.z);
             }
-            return ink(arcDistance(angle, path + counts.z), path, counts.z, pen.w);
+            float2 n = d / radii;
+            float distance = arcDistance(atan2(n.y, n.x), path + counts.z);
+            return ink(distance + pen.y, path, counts.z, pen.w);
         }
         return true;
     }
@@ -133,6 +135,41 @@ float4 gradient(float2 p, uint baseIndex, uint path, uint count)
     return stream[baseIndex + 7];
 }
 
+// GDI+ uses the centroid of the 13 cubic control points of a closed ellipse.
+// Its rightmost point occurs twice. Interpolate along the ray from that center
+// to the unit circle, using the normalized integral of a Gaussian (sigma = 1/4).
+float radial(float2 p)
+{
+    const float c = 1.0 / 13, f = 1 - c * c;
+    p.x -= c;
+    float r = (sqrt(p.x * p.x + f * p.y * p.y) + c * p.x) / f;
+    float t = saturate(r) * 2 - 1;
+    // Composite Simpson integration from the midpoint. Normalize by the value at t=1.
+    float q = -2 * t * t;
+    float area = 1 + 4 * exp(q / 16) + 2 * exp(q / 4) + 4 * exp(q * 9 / 16) + exp(q);
+    const float full = 1 + 4 * exp(-.125) + 2 * exp(-.5) + 4 * exp(-1.125) + exp(-2.0);
+    return .5 + .5 * t * area / full;
+}
+
+float4 premultiplied(int2 pixel, int2 dimensions)
+{
+    if (any(pixel < 0) || any(pixel >= dimensions)) return 0;
+    float4 c = atlas.Load(int3(pixel, 0));
+    return float4(c.rgb * c.a, c.a);
+}
+
+// Filter in premultiplied space so invisible RGB cannot tint adjacent texels.
+// Return straight alpha to the same source-over pipeline used for all shapes.
+float4 bilinear(float2 texel, int2 dimensions)
+{
+    int2 p = (int2)floor(texel);
+    float2 t = frac(texel);
+    float4 top = lerp(premultiplied(p, dimensions), premultiplied(p + int2(1, 0), dimensions), t.x);
+    float4 bottom = lerp(premultiplied(p + int2(0, 1), dimensions), premultiplied(p + 1, dimensions), t.x);
+    float4 c = lerp(top, bottom, t.y);
+    return float4(c.rgb / max(c.a, 1.e-8), c.a);
+}
+
 float4 PSMain(Pixel input) : SV_TARGET
 {
     uint k = input.offset;
@@ -146,11 +183,16 @@ float4 PSMain(Pixel input) : SV_TARGET
     [loop] for (uint i = k + 8; i < path; ++i)
     {
         float4 clipRow = stream[i];
-        float at = dot(clipRow.xyz, screen);
+        float at = dot(clipRow.xyz, float3(screen.xy - .5, 1));
         if (at < 0 || at >= clipRow.w) discard;
     }
+    float2 dimensions = stream[k + 6].xy;
+    bool nearest = kind == SPRITE && dimensions.x == 0;
+    // Antialiased GDI+ paths are centered at integer device coordinates.
+    // Nearest images use PixelOffsetMode.Half and retain the half-pixel center.
+    if (!nearest && (x.w != 0 || kind == SPRITE)) screen.xy -= .5;
     float2 p = float2(dot(x.xyz, screen), dot(y.xyz, screen));
-    if (kind == SPRITE)
+    if (nearest)
     {
         float2 uv = (p - box.xy) / box.zw;
         if (any(uv < 0) || any(uv >= 1)) discard;
@@ -169,12 +211,17 @@ float4 PSMain(Pixel input) : SV_TARGET
         }
     }
     if (amount == 0) discard;
+    if (kind == SPRITE)
+    {
+        // GDI+ bilinear samples use integer texel centers with transparent borders.
+        float2 texel = (pen.xy + (p - box.xy) / box.zw * pen.zw) * dimensions;
+        color *= bilinear(texel, (int2)dimensions);
+    }
     if (kind == LINEAR) color = gradient(p, k, path, counts.w);
     if (kind == RADIAL)
     {
-        float r = saturate(length((p - box.xy) * 2 / box.zw - 1));
-        // Smooth bell falloff approximating PathGradientBrush.SetSigmaBellShape(1).
-        color = lerp(color, stream[k + 7], smoothstep(0, 1, r));
+        float t = radial((p - box.xy) * 2 / box.zw - 1);
+        color = lerp(color, stream[k + 7], t);
     }
     color.a *= amount;
     return color;

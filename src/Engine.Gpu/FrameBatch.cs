@@ -100,6 +100,21 @@ internal sealed class FrameBatch
     static Vector2 Direction(float angle) => new(MathF.Cos(angle), MathF.Sin(angle));
     static Vector4 Rgba(Color c) => new Vector4(c.R, c.G, c.B, c.A) / 255;
 
+    // GDI+ starts a closed dash pattern one flattened segment before the seam.
+    // Estimate its length by subdividing a cubic quarter arc until the midpoint
+    // deviates from the chord by at most a quarter of an output pixel.
+    static float FirstChord(Vector2 radii, Matrix3x2 world)
+    {
+        var rx = Vector2.TransformNormal(new Vector2(radii.X, 0), world);
+        var ry = Vector2.TransformNormal(new Vector2(0, radii.Y), world);
+        float sagitta = (1 - MathF.Sqrt(.5f)) * MathF.Max(rx.Length(), ry.Length());
+        float t = 1;
+        while (sagitta * t * t > .25f) t *= .5f;
+        float u = 1 - t, k = 4 * (MathF.Sqrt(2) - 1) / 3;
+        var chord = new Vector2(t * t * (3 * u * (1 - k) + t), t * (3 * k * u * u + t * (3 * u + t)));
+        return (chord * radii).Length();
+    }
+
     // Header of eight float4s, then inverse clip rows, path, dash ends and gradient stops.
     // Frame.hlsl consumes this layout. Indices are in float4s, never bytes.
     void Pack(DrawCommand c, Matrix3x2 inv, Matrix3x2 fit, Texture texture)
@@ -108,7 +123,7 @@ internal sealed class FrameBatch
         var b = c.Box;
         data.Add(new(b.X, b.Y, b.Width, b.Height));
         data.Add(Rgba(c.Color));
-        data.Add(new(inv.M11, inv.M21, inv.M31, c.Layer?.Smooth == false || c.Kind == Shape.Sprite ? 0 : 1));
+        data.Add(new(inv.M11, inv.M21, inv.M31, c.Layer?.Smooth == false ? 0 : 1));
         data.Add(new(inv.M12, inv.M22, inv.M32, (int)c.Kind));
         data.Add(default); // counts
         data.Add(default); // stroke or UV
@@ -138,10 +153,12 @@ internal sealed class FrameBatch
             period += c.Stroke * dash;
             data.Add(new(period, 0, 0, 0));
         }
+        float start = c.Start % 360;
         if (c.Kind == Shape.Ellipse && !c.Dashes.IsEmpty)
         {
             // A quarter-perimeter table maps the ellipse parameter to distance along the pen.
             Vector2 radii = new(b.Width / 2, b.Height / 2);
+            start = FirstChord(radii, c.World * fit);
             Vector2 last = new(radii.X, 0);
             float distance = 0;
             data.Add(default);
@@ -162,11 +179,12 @@ internal sealed class FrameBatch
         data[index + 4] = new(clips, points.Length, c.Dashes.Length, c.Gradient?.Stops.Length ?? 0);
         if (c.Kind == Shape.Sprite)
         {
+            if (c.Layer?.Pixelated != true) data[index + 6] = new(texture.Width, texture.Height, 0, 0);
             var r = c.Source;
             data[index + 5] = new((c.FlipX ? r.Right : r.X) / texture.Width, (c.FlipY ? r.Bottom : r.Y) / texture.Height,
                 (c.FlipX ? -r.Width : r.Width) / texture.Width, (c.FlipY ? -r.Height : r.Height) / texture.Height);
         }
-        else data[index + 5] = new(c.Stroke, c.Start % 360, Math.Clamp(c.Sweep, -360, 360), period);
+        else data[index + 5] = new(c.Stroke, start, Math.Clamp(c.Sweep, -360, 360), period);
     }
 
     static Vector4 GradientAxis(RectangleF b, Gradient g)
@@ -179,7 +197,15 @@ internal sealed class FrameBatch
         }
         else
         {
-            var direction = Direction(g.Angle * (MathF.PI / 180));
+            // Exact cardinal axes keep the periodic brush seam on the rectangle edge.
+            var direction = (g.Angle % 360) switch
+            {
+                0 => Vector2.UnitX,
+                90 or -270 => Vector2.UnitY,
+                180 or -180 => -Vector2.UnitX,
+                270 or -90 => -Vector2.UnitY,
+                var angle => Direction(angle * (MathF.PI / 180))
+            };
             var size = new Vector2(b.Width, b.Height);
             delta = direction * Vector2.Dot(Vector2.Abs(direction), size);
             a = new Vector2(b.X, b.Y) + (size - delta) / 2;

@@ -16,7 +16,7 @@ public sealed partial class FrameDevice : IDisposable
     readonly string driver = OperatingSystem.IsWindows() ? "direct3d12" : "vulkan";
     readonly int owner = Environment.CurrentManagedThreadId;
     bool video, disposed;
-    nint device, pipeline, point, linear;
+    nint device, pipeline, point;
     Texture white, target;
     nint readback, upload, vertices, commands;
     uint uploadCapacity, vertexCapacity, commandCapacity;
@@ -32,8 +32,7 @@ public sealed partial class FrameDevice : IDisposable
             video = true;
             device = CreateDevice();
             pipeline = CreatePipeline();
-            point = CreateSampler(GPUFilter.Nearest);
-            linear = CreateSampler(GPUFilter.Linear);
+            point = CreatePointSampler();
             white = Upload(1, 1, [255, 255, 255, 255]);
         }
         catch (Exception e)
@@ -80,9 +79,9 @@ public sealed partial class FrameDevice : IDisposable
         finally { DestroyProperties(properties); }
     }
 
-    nint CreateSampler(GPUFilter filter) => Need(CreateGPUSampler(device, new GPUSamplerCreateInfo
+    nint CreatePointSampler() => Need(CreateGPUSampler(device, new GPUSamplerCreateInfo
     {
-        MinFilter = filter, MagFilter = filter,
+        MinFilter = GPUFilter.Nearest, MagFilter = GPUFilter.Nearest,
         AddressModeU = GPUSamplerAddressMode.ClampToEdge, AddressModeV = GPUSamplerAddressMode.ClampToEdge,
         AddressModeW = GPUSamplerAddressMode.ClampToEdge
     }));
@@ -216,7 +215,7 @@ public sealed partial class FrameDevice : IDisposable
             BindGPUFragmentStorageBuffers(pass, 0, new ReadOnlySpan<nint>(in commands), 1);
             foreach (var run in batch.Batches)
             {
-                var sampler = new GPUTextureSamplerBinding { Texture = run.Texture, Sampler = run.Nearest ? point : linear };
+                var sampler = new GPUTextureSamplerBinding { Texture = run.Texture, Sampler = point };
                 BindGPUFragmentSamplers(pass, 0, new ReadOnlySpan<GPUTextureSamplerBinding>(in sampler), 1);
                 DrawGPUPrimitives(pass, run.Count, 1, run.Start, 0);
             }
@@ -240,7 +239,6 @@ public sealed partial class FrameDevice : IDisposable
             if (white.Handle != 0) ReleaseGPUTexture(device, white.Handle);
             foreach (var image in images.Values) ReleaseGPUTexture(device, image.Handle);
             if (pipeline != 0) ReleaseGPUGraphicsPipeline(device, pipeline);
-            if (linear != 0) ReleaseGPUSampler(device, linear);
             if (point != 0) ReleaseGPUSampler(device, point);
             DestroyGPUDevice(device);
         }

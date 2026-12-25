@@ -109,6 +109,15 @@ using (var device = new FrameDevice())
     Check(scaled.Chunk(4).All(c => colors.Contains(BitConverter.ToUInt32(c))) &&
         scaled.AsSpan(0, 4).SequenceEqual(new byte[] { 255, 255, 0, 255 }), "Pixelated or flipped");
 
+    // The RGB of a fully transparent texel must not leak into an interpolated edge.
+    device.RegisterImage("mask", 2, 1, [255, 0, 0, 255, 0, 255, 0, 0]);
+    var edge = device.Render(Scenes.List(f =>
+    {
+        using var style = f.Group(smooth: false, pixelated: false);
+        f.Sprite("mask", new(0, 0, 2, 1), new(0, 0, 160, 1));
+    })).Rgba;
+    Check(edge[40 * 4] is >= 129 and <= 132 && edge[40 * 4 + 1] <= 6, "Transparent bilinear edge");
+
     var many = Scenes.List(f =>
     {
         using var style = f.Group(pixelated: true);

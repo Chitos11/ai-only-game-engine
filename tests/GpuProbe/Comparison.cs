@@ -12,10 +12,27 @@ static class Comparison
         f.Write(pixels);
     }
 
-    readonly record struct Limits(double Inside, double Edge, double Outliers);
+    readonly record struct Limits(double Inside, double Edge);
+    // Error is the largest absolute channel delta on a scale of 0..255.
+    // Keep the edge allowance small for aligned images and hard-edged scenes.
+    // Only the curved brushes need room for GDI+ path flattening differences.
+    static Limits AgainstGdi(string scene) => scene switch
+    {
+        "fit" => new(0, 0),
+        "rect" or "order" or "sprites" => new(.3, 1),
+        "angle" or "points" or "stops" => new(.7, 1),
+        "polygon" or "lines" or "clip" => new(.1, 4),
+        "arcs" or "ellipse" or "dashes" => new(.1, 9),
+        "radial" => new(.5, 10),
+        "relay" => new(.5, 2),
+        "sunpost" => new(.5, 1),
+        "skyway" => new(.1, .5),
+        _ => throw new InvalidDataException("No GDI+ limits for " + scene)
+    };
+
     readonly record struct Stats(double Inside, double Edge, double Outliers)
     {
-        public bool Within(Limits l) => Inside <= l.Inside && Edge <= l.Edge && Outliers <= l.Outliers;
+        public bool Within(Limits l) => Inside <= l.Inside && Edge <= l.Edge && Outliers == 0;
     }
 
     // Classify solely from the reference. A bad candidate cannot move its own errors into the edge band.
@@ -68,7 +85,7 @@ static class Comparison
             var win = Load("windows", "gpu");
             var linux = Load("linux", "gpu");
             Png.Save(Path.Combine(output, $"{s.Name}-gdi.png"), s, reference);
-            var limits = s.Name == "order" ? new Limits(1.5, 3, .01) : new Limits(3, 45, .4);
+            var limits = AgainstGdi(s.Name);
             foreach (var (system, candidate) in new[] { ("windows", win), ("linux", linux) })
             {
                 var diff = new byte[win.Length];
@@ -87,7 +104,7 @@ static class Comparison
             }
             var cross = Measure(s, win, linux, new byte[win.Length]);
             Console.WriteLine($"Cross {s.Name} {cross.Inside:F4} {cross.Edge:F4} {cross.Outliers:F4}%");
-            if (!cross.Within(new(.15, 1, .02))) errors.Add("cross " + s.Name);
+            if (!cross.Within(new(.2, .7))) errors.Add("cross " + s.Name);
         }
         if (errors.Count != 0) throw new InvalidDataException("GPU comparison failed for " + string.Join(", ", errors));
     }
