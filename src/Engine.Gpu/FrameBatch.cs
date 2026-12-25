@@ -179,12 +179,31 @@ internal sealed class FrameBatch
         data[index + 4] = new(clips, points.Length, c.Dashes.Length, c.Gradient?.Stops.Length ?? 0);
         if (c.Kind == Shape.Sprite)
         {
-            if (c.Layer?.Pixelated != true) data[index + 6] = new(texture.Width, texture.Height, 0, 0);
             var r = c.Source;
-            data[index + 5] = new((c.FlipX ? r.Right : r.X) / texture.Width, (c.FlipY ? r.Bottom : r.Y) / texture.Height,
-                (c.FlipX ? -r.Width : r.Width) / texture.Width, (c.FlipY ? -r.Height : r.Height) / texture.Height);
+            var rect = new Vector4(c.FlipX ? r.Right : r.Left, c.FlipY ? r.Bottom : r.Top,
+                c.FlipX ? -r.Width : r.Width, c.FlipY ? -r.Height : r.Height);
+            if (c.Layer?.Pixelated == true)
+                data[index + 5] = rect / new Vector4(texture.Width, texture.Height, texture.Width, texture.Height);
+            else
+            {
+                // Bilinear coordinates stay in texels. Clamp both taps to this half-open cell.
+                data[index + 5] = rect;
+                var (left, right) = TexelRange(r.Left, r.Right);
+                var (top, bottom) = TexelRange(r.Top, r.Bottom);
+                data[index + 6] = new(left, top, right, bottom);
+            }
         }
         else data[index + 5] = new(c.Stroke, start, Math.Clamp(c.Sweep, -360, 360), period);
+    }
+
+    static (int First, int End) TexelRange(float start, float end)
+    {
+        // Include centers i + 0.5 in [start, end). A subtexel region may
+        // contain no center, in which case use the texel under its midpoint.
+        int first = (int)MathF.Ceiling(start - .5f), limit = (int)MathF.Ceiling(end - .5f);
+        if (first < limit) return (first, limit);
+        int middle = (int)(((double)start + end) / 2);
+        return (middle, middle + 1);
     }
 
     static Vector4 GradientAxis(RectangleF b, Gradient g)

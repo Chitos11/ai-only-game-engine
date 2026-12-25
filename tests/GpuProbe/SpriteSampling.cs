@@ -116,6 +116,17 @@ static class SpriteSampling
                 Compare($"atlas-{size}", device.Render(cell), (x, y) => x < size && y < size ? Color.Lime : Background);
             }
 
+            // No blue texel center belongs to either source, even at a fractional edge.
+            foreach (var crop in new[] { new RectangleF(3.75f, 0, 12.5f, 16), new RectangleF(15.875f, 6.125f, .0625f, .125f) })
+            {
+                var cell = Scenes.List(f =>
+                {
+                    using var style = f.Group(smooth: false, pixelated: pixelated);
+                    f.Sprite("atlas", crop, new(0, 0, 32, 24));
+                }, 32, 24);
+                Compare($"fractional-{crop.Width}", device.Render(cell), (_, _) => Color.Lime);
+            }
+
             foreach (bool flipX in new[] { false, true })
             foreach (bool flipY in new[] { false, true })
             {

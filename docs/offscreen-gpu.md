@@ -12,7 +12,9 @@ var picture = device.Render(frame, 1280, 720);
 
 The result owns its RGBA8 array. Its origin is the top left. Omit the output dimensions to use the logical canvas. `Render` fits and centers the canvas, clips to it and clears to the window background (6, 10, 20). Check `SkippedText` before using the image. `DrawCalls` counts consecutive batches with the same image and filtering mode. Each batch keeps the original command order.
 
-Shapes use a 4×4 coverage grid by default. `smooth: false` uses one sample. Image filtering defaults to bilinear in premultiplied space with a transparent border. `pixelated: true` selects nearest-neighbor. The radial brush follows the GDI+ path center and approximates its bell curve by numerical integration. Sampling and antialiasing differences are expected near edges.
+Shapes use a 4×4 coverage grid by default. `smooth: false` uses one sample. The radial brush follows the GDI+ path center and approximates its bell curve by numerical integration. Sampling and antialiasing differences are expected near edges.
+
+Sprites test the output pixel center against the destination rectangle, including after rotation. They have no partial coverage at the edges. With `pixelated: true` the sampler uses nearest-neighbor. With `false` or the default, it interpolates premultiplied colors and clamps all four samples to texel centers in the source rectangle. If an axis contains no center, it uses the texel containing the midpoint. Integer-aligned 1:1 sprites preserve the source pixels, and neighboring cells cannot leak into scaled tiles.
 
 ## Linux without a display
 
@@ -22,7 +24,7 @@ Installations need a Vulkan ICD such as Mesa lavapipe. Select SDL's offscreen vi
 SDL_VIDEO_DRIVER=offscreen dotnet run --project tests/GpuProbe -c Release -- artifacts/gpu
 ```
 
-On Windows run the same command without the environment assignment. The Windows probe also records the same lists without text through GDI+. CI compares interior and edge errors separately and exports PNGs. The difference images amplify differences fourfold, with green for interiors and red for edges.
+On Windows run the same command without the environment assignment. The Windows probe also records the same lists without text through GDI+, including nearest-neighbor sprites. Both probes compare the bilinear sprite scene to an independent CPU calculation, with a maximum difference of one per RGBA channel for interpolation and rounding. CI compares interior and edge errors separately and exports PNGs. The difference images amplify differences fourfold, with green for interiors and red for edges.
 
 For each reference pixel, any RGB difference above 20 within a 5×5 neighborhood marks an edge. The probe measures the largest absolute RGBA difference per pixel on a 0–255 scale, then averages each region separately. It rejects any interior pixel above 32. See `Comparison.AgainstGdi` in `tests/GpuProbe` for per-scene limits. The Windows-to-Linux comparison uses Windows as its reference and limits the means to 0.2 inside and 0.7 at edges.
 

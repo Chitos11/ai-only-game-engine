@@ -151,21 +151,23 @@ float radial(float2 p)
     return .5 + .5 * t * area / full;
 }
 
-float4 premultiplied(int2 pixel, int2 dimensions)
+float4 premultiplied(int2 pixel)
 {
-    if (any(pixel < 0) || any(pixel >= dimensions)) return 0;
     float4 c = atlas.Load(int3(pixel, 0));
     return float4(c.rgb * c.a, c.a);
 }
 
 // Filter in premultiplied space so invisible RGB cannot tint adjacent texels.
 // Return straight alpha to the same source-over pipeline used for all shapes.
-float4 bilinear(float2 texel, int2 dimensions)
+float4 bilinear(float2 texel, int4 bounds)
 {
+    // Clamp every load, including the neighbor with zero weight at a cell edge.
     int2 p = (int2)floor(texel);
+    int2 a = clamp(p, bounds.xy, bounds.zw - 1);
+    int2 b = clamp(p + 1, bounds.xy, bounds.zw - 1);
     float2 t = frac(texel);
-    float4 top = lerp(premultiplied(p, dimensions), premultiplied(p + int2(1, 0), dimensions), t.x);
-    float4 bottom = lerp(premultiplied(p + int2(0, 1), dimensions), premultiplied(p + 1, dimensions), t.x);
+    float4 top = lerp(premultiplied(a), premultiplied(int2(b.x, a.y)), t.x);
+    float4 bottom = lerp(premultiplied(int2(a.x, b.y)), premultiplied(b), t.x);
     float4 c = lerp(top, bottom, t.y);
     return float4(c.rgb / max(c.a, 1.e-8), c.a);
 }
@@ -186,17 +188,19 @@ float4 PSMain(Pixel input) : SV_TARGET
         float at = dot(clipRow.xyz, float3(screen.xy - .5, 1));
         if (at < 0 || at >= clipRow.w) discard;
     }
-    float2 dimensions = stream[k + 6].xy;
-    bool nearest = kind == SPRITE && dimensions.x == 0;
-    // Antialiased GDI+ paths are centered at integer device coordinates.
-    // Nearest images use PixelOffsetMode.Half and retain the half-pixel center.
-    if (!nearest && (x.w != 0 || kind == SPRITE)) screen.xy -= .5;
+    // Sprite coverage is a half-open test at the output pixel center for both
+    // filters. Only antialiased vector paths use GDI+ integer coordinates.
+    if (kind != SPRITE && x.w != 0) screen.xy -= .5;
     float2 p = float2(dot(x.xyz, screen), dot(y.xyz, screen));
-    if (nearest)
+    if (kind == SPRITE)
     {
         float2 uv = (p - box.xy) / box.zw;
         if (any(uv < 0) || any(uv >= 1)) discard;
-        return atlas.SampleLevel(filtering, pen.xy + uv * pen.zw, 0) * color;
+        float2 at = pen.xy + uv * pen.zw;
+        float4 bounds = stream[k + 6];
+        // Only nearest sampling has an empty texel range and normalized UVs.
+        if (bounds.z == 0) return atlas.SampleLevel(filtering, at, 0) * color;
+        return bilinear(at - .5, (int4)bounds) * color;
     }
     float amount = 0;
     if (x.w == 0) amount = covers(p, kind, box, pen, path, counts);
@@ -211,12 +215,6 @@ float4 PSMain(Pixel input) : SV_TARGET
         }
     }
     if (amount == 0) discard;
-    if (kind == SPRITE)
-    {
-        // GDI+ bilinear samples use integer texel centers with transparent borders.
-        float2 texel = (pen.xy + (p - box.xy) / box.zw * pen.zw) * dimensions;
-        color *= bilinear(texel, (int2)dimensions);
-    }
     if (kind == LINEAR) color = gradient(p, k, path, counts.w);
     if (kind == RADIAL)
     {
