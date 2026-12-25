@@ -61,6 +61,6 @@ internal static class SkyFrame
         ui.Rectangle(new(306, 223, 412, 5), game.Status == Flight.Fell ? Color.Coral : Mint);
         ui.Text(game.Status switch { Flight.Won => "FLIGHT COMPLETE", Flight.Fell => "OFF COURSE", _ => "PAUSED" },
             new(306, 241, 412, 50), TitleFace, 26, Honey, bold: true);
-        Label(paused ? "P 키를 눌러 계속하기" : "R 키로 다시 시작", new(306, 288, 412, 42), Color.White);
+        Label(paused ? "P 키를 눌러 계속하기" : "R 키를 눌러 다시 시작", new(306, 288, 412, 42), Color.White);
     }
 }
