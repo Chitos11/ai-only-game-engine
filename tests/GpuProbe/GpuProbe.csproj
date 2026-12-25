@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <TargetFramework Condition="$([MSBuild]::IsOSPlatform('Windows')) Or '$(ProbeWindows)' == 'true'">net10.0-windows</TargetFramework>
+    <UseWindowsForms Condition="'$(TargetFramework)' == 'net10.0-windows'">true</UseWindowsForms>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Engine.Rendering/Engine.Rendering.csproj" />
+    <ProjectReference Include="../../src/Engine.Gpu/Engine.Gpu.csproj" />
+    <ProjectReference Include="../../src/Engine.Windows/Engine.Windows.csproj" Condition="'$(TargetFramework)' == 'net10.0-windows'" />
+    <ProjectReference Include="../../samples/Relay.Game/Relay.Game.csproj" />
+    <ProjectReference Include="../../samples/Sunpost.Game/Sunpost.Game.csproj" />
+    <ProjectReference Include="../../samples/Skyway.Game/Skyway.Game.csproj" />
+    <Compile Include="../../samples/Relay/RelayFrame.cs;../../samples/Sunpost/CityFrame.cs;../../samples/Sunpost/CourierArt.Windows.cs;../../samples/Skyway/SkyFrame.cs" />
+  </ItemGroup>
+</Project>
