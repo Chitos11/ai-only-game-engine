@@ -54,13 +54,12 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     {
         output ??= Console.Out;
         error ??= Console.Error;
-        bool perf = args.FirstOrDefault() == "perf";
-        var diagnostics = new ReplayDiagnostics(hideVersions: perf);
+        var diagnostics = new ReplayDiagnostics();
         try
         {
             var result = Execute(args, diagnostics);
             string json = diagnostics.Serialize(result);
-            if (perf || args.FirstOrDefault() is "frame" or "input" or "sound") output.Write(json + "\n");
+            if (args.FirstOrDefault() is "frame" or "input" or "sound" or "perf") output.Write(json + "\n");
             else output.WriteLine(json);
             if (result is VerificationSummary summary) return summary.ExitCode;
             return result is Mismatch or TraceComparison { Ok: false } ? 1 : 0;
@@ -68,13 +67,6 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         catch (GameFailure failure)
         {
             var ex = failure.Error;
-            if (perf)
-            {
-                // Measurements can be shared. Do not include game messages or source paths.
-                error.WriteLine(GameJson.Write(new { ok = false, error = "CPU measurement failed.",
-                    exception = ex.GetType().Name, failure.Tick, failure.Phase }));
-                return 3;
-            }
             var body = new
             {
                 ok = false, error = ex.Message, exception = ex.GetType().Name, failure.Tick, failure.Phase,
@@ -88,18 +80,6 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             }
             else error.WriteLine(diagnostics.Serialize(body));
             return 3;
-        }
-        catch (Exception ex) when (perf && IsInputError(ex))
-        {
-            string message = ex switch
-            {
-                ReplayMismatch mismatch => $"Replay mismatch in {mismatch.Field}.",
-                SceneLoadException => "Invalid scene.",
-                IOException or UnauthorizedAccessException => "Could not read the scene or replay.",
-                _ => PerfQuery.InputError
-            };
-            error.WriteLine(GameJson.Write(new { ok = false, error = message }));
-            return 2;
         }
         catch (SceneLoadException ex)
         {
@@ -271,9 +251,15 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             }
             return StartGame(command, options, diagnostics, requested == null ? null : seed, before);
         }
-        // Warm the same code and inputs in a separate game with its own replay cursor.
-        if (command == "perf") StartGame(command, options, new ReplayDiagnostics(), requested == null ? null : seed);
-        return StartGame(command, options, diagnostics, requested == null ? null : seed);
+        long? requestedSeed = requested == null ? null : seed;
+        if (command == "perf")
+        {
+            // Match window rendering. Only the display list's capacity carries over to the fresh game.
+            var frame = new Frame2D();
+            StartGame(command, options, new ReplayDiagnostics(), requestedSeed, perf: new(frame, warmup: true));
+            return StartGame(command, options, new ReplayDiagnostics(), requestedSeed, perf: new(frame, warmup: false));
+        }
+        return StartGame(command, options, diagnostics, requestedSeed);
     }
 
     private VerificationSummary VerifyCases(string path, string? selected)
@@ -323,7 +309,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
 
     private object StartGame(string command, Dictionary<string, string> options, ReplayDiagnostics diagnostics,
         long? requestedSeed, TraceFile? before = null, VerificationCase<TInput>? test = null,
-        JsonArray? observations = null)
+        JsonArray? observations = null, PerfQuery? perf = null)
     {
         // Resolve the recording before construction so the loader gets the right seed and a
         // changed scene is diagnosed even if it no longer passes game-specific validation.
@@ -357,7 +343,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             var initial = hash == null ? null : ReplayMetadata.Capture(game, hash);
             if (recorded != null) diagnostics.CheckGame(recorded, initial!);
             return RunGame(game, command, options, replay?.Inputs ?? test?.Inputs ?? [], initial, diagnostics, before,
-                test, observations);
+                test, observations, perf);
         }
         catch (Exception ex) when (IsGameError(ex))
         {
@@ -367,7 +353,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
 
     private object RunGame(TGame game, string command, Dictionary<string, string> options,
         Segment<TInput>[] replay, ReplayMetadata? initial, ReplayDiagnostics diagnostics, TraceFile? before,
-        VerificationCase<TInput>? test, JsonArray? observations)
+        VerificationCase<TInput>? test, JsonArray? observations, PerfQuery? perf)
     {
         if (command is "inspect" or "snapshot" or "trace" or "diff" && game.Components.Count == 0)
             throw new ArgumentException("This game has no registered components or resources.");
@@ -428,8 +414,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             }
             return index < replay.Length ? replay[index].Input : default;
         }
-        if (command == "perf")
-            return PerfQuery.Measure<TGame, TInput>(game, NextInput, ticks, DrawFrame, diagnostics);
+        if (perf != null)
+            return perf.Measure<TGame, TInput>(game, NextInput, ticks, DrawFrame, diagnostics);
         if (command is "trace" or "diff")
         {
             var selection = before?.Header.Selection ?? TraceSelection.Parse(options, ticks);

@@ -177,7 +177,9 @@ dotnet run -- verify --replay data/win.json --checks data/checks.json
 dotnet run -c Release -- perf --replay data/win.json
 ```
 
-`perf`는 같은 입력으로 한 번 예열하고 게임을 새로 불러온다. `step`은 갱신 한 번, `snapshot`은 저장과 해시 계산, `draw`는 CPU에서 화면 목록을 기록하는 비용이다. 창을 열거나 GPU 시간을 재지 않는다. 마지막 `tick`과 `hash`가 같은지 먼저 확인하고, 같은 컴퓨터에서 수정 전후를 번갈아 여러 번 비교한다. 1회 평균 할당량 `allocatedBytes`가 시간보다 안정적이다. [측정 간격과 결과 읽기](docs/platforms.md#measure-cpu-cost)
+`perf`는 같은 입력으로 예열한 뒤 게임을 새로 불러온다. 예열 표본이 700개 미만이면 마지막 상태에서 저장과 화면 기록을 반복한다. 총 700개에 도달하거나 추가 예열에 2초가 지나면 반복을 멈춘다. 예열은 결과에서 제외한다.
+
+`step`은 갱신 한 번, `snapshot`은 저장과 해시 계산, `draw`는 예열 때부터 재사용한 화면 목록에 명령을 기록하는 CPU 비용이다. 창을 열거나 GPU 시간을 재지 않는다. 마지막 `tick`과 `hash`가 같은지 먼저 확인하고, 같은 컴퓨터에서 수정 전후를 번갈아 여러 번 비교한다. 1회 평균 할당량 `allocatedBytes`가 시간보다 안정적이다. [측정 간격과 결과 읽기](docs/platforms.md#measure-cpu-cost)
 
 ### 여러 재생을 한 번에 검사하기
 

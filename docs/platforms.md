@@ -36,13 +36,17 @@ Run `perf [--scene FILE] [--replay FILE] [--ticks N]` on either platform. To pro
 dotnet run --project samples/Sunpost -c Release -- perf --replay samples/Sunpost/data/win.json
 ```
 
-The game warms up once and reloads with the same inputs for measurement. As with `run`, the default length is the replay length, or zero without a replay. Inputs after the recording are neutral. Use at most 10,000 ticks per pass. For longer recordings select a prefix with `--ticks`. A finished game stops early.
+As with `run`, the default length is the replay length, or zero without a replay. Inputs after the recording are neutral. Use at most 10,000 ticks per pass. For longer recordings select a prefix with `--ticks`. A finished game stops early.
+
+The first pass warms up the same replay, including all sampled frames. If there are fewer than 700 samples, the engine repeats the last snapshot and optional draw without stepping. It stops starting extra samples at 700 total or after two seconds of extra work, whichever comes first. One sample can run past the time budget. The engine then reloads the game and replay with fresh counters. Only this second pass contributes to the statistics.
 
 The single JSON line includes the final `tick`, entity count, state `hash`, OS, process architecture, .NET version, engine commit (`unknown` when unavailable) and optimization flag. A Debug build adds a warning. Compare matching scenes, seeds, ticks and hashes on the same machine. Alternate several Release runs before and after each change.
 
 * `step` measures each simulation step, excluding input lookup.
 * `snapshot` measures saving and hashing every 10 ticks and once at the final tick, including tick zero for an empty run. Unsaveable games give a `snapshotReason` instead. A missing final hash means the final state could not be saved.
-* `draw` measures only the optional `DrawFrame` callback at those same ticks. It records a CPU command list. The state guard and validation run outside the sample. No window, GPU rendering or audio playback is involved.
+* `draw` measures only the optional `DrawFrame` callback at those same ticks. As in a window, `Frame2D.Begin` clears the list while retaining the capacity built up during warmup. The state guard and validation run outside the sample on both passes. No window, GPU rendering or audio playback is involved.
+
+Failures use the same diagnostic format as `run`. Check stderr for scene locations, option errors and the failing update tick. Error messages and stack traces can contain paths. Redact them before sharing.
 
 Each metric gives the sample `count`, `medianUs`, nearest-rank `p95Us`, `maxUs` (elapsed microseconds) and `allocatedBytes` (mean managed bytes allocated on the calling thread). Empty metrics use zeros. Allocations are usually more stable than timings. Scheduling, JIT compilation and garbage collection affect elapsed time. These measurements have no timing thresholds and are independent of `verify`.
 

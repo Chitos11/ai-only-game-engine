@@ -7,12 +7,14 @@ using Engine.Rendering;
 
 namespace Engine.Cli;
 
-internal static class PerfQuery
+internal sealed class PerfQuery(Frame2D frame, bool warmup)
 {
     private const int Limit = 10000;
     private const int Interval = 10;
-    public const string InputError = "Check scene, replay and perf options. Use --ticks 0 to 10000.";
-    public const string Description = "Headless CPU measurements after one warmup replay. Up to 10000 steps. " +
+    private const int WarmupSamples = 700;
+    private static readonly TimeSpan ExtraWarmup = TimeSpan.FromSeconds(2);
+    public const string Description = "Headless CPU measurements after a warmup replay. Up to 10000 steps. " +
+        "Short runs repeat the final warmup sample until 700 samples or 2 seconds of extra work. " +
         "Every 10 ticks and at the end, measure snapshot plus hash and optional DrawFrame recording (no GPU). " +
         "Times in microseconds and mean managed bytes allocated on the current thread.";
 
@@ -50,16 +52,17 @@ internal static class PerfQuery
         }
     }
 
-    public static object Measure<TGame, TInput>(TGame game, Func<TInput> nextInput, long ticks,
+    public object Measure<TGame, TInput>(TGame game, Func<TInput> nextInput, long ticks,
         Action<TGame, Frame2D>? draw, ReplayDiagnostics diagnostics)
         where TGame : Simulation<TInput> where TInput : struct
     {
-        if (ticks > Limit) throw new ArgumentException(InputError);
+        if (ticks > Limit) throw new ArgumentException($"perf requires at most {Limit} ticks.");
         var steps = new Samples();
         var snapshots = new Samples();
         var draws = new Samples();
         string? hash = null;
         bool canSave = true;
+        int samples = 0;
 
         void Record(TGame current, Frame2D frame)
         {
@@ -70,6 +73,7 @@ internal static class PerfQuery
 
         void Sample()
         {
+            samples++;
             try
             {
                 snapshots.Start();
@@ -81,7 +85,7 @@ internal static class PerfQuery
                 hash = null;
                 canSave = false;
             }
-            if (draw != null) FrameQuery.Record<TGame, TInput>(game, Record, hash);
+            if (draw != null) FrameQuery.Record<TGame, TInput>(game, Record, hash, frame);
         }
 
         while (game.Tick < ticks && !game.Finished)
@@ -93,13 +97,21 @@ internal static class PerfQuery
             if (game.Tick % Interval == 0) Sample();
         }
         if (game.Tick == 0 || game.Tick % Interval != 0) Sample();
+        if (warmup)
+        {
+            // A short replay may call the expensive paths only once. Repeat the final
+            // sample without advancing the game or the input cursor. Keep every guard.
+            long start = Stopwatch.GetTimestamp();
+            while (samples < WarmupSamples && Stopwatch.GetElapsedTime(start) < ExtraWarmup)
+                Sample();
+            return frame;
+        }
 
         static bool Optimized(Assembly a) => a.GetCustomAttribute<DebuggableAttribute>()?.IsJITOptimizerDisabled != true;
         var engine = typeof(World).Assembly;
         var commit = engine.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
             .Split('+').LastOrDefault();
         bool optimized = Optimized(engine) && Optimized(game.GetType().Assembly);
-        if (!optimized) diagnostics.Warn("optimized", "Debug build detected. Use Release for CPU comparisons.");
         var result = new Dictionary<string, object?>
         {
             ["ok"] = true, ["tick"] = game.Tick, ["finished"] = game.Finished,
@@ -111,6 +123,10 @@ internal static class PerfQuery
             ["engineCommit"] = commit is { Length: 40 } && commit.All(Uri.IsHexDigit) ? commit : "unknown",
             ["optimized"] = optimized, ["sampleEvery"] = Interval, ["step"] = steps.Summary()
         };
+        // Only include trusted field names in a successful measurement. Replay versions are free text.
+        var warnings = diagnostics.WarningFields.Select(field => $"Replay {field} differs from the current game.").ToList();
+        if (!optimized) warnings.Add("Debug build detected. Use Release for CPU comparisons.");
+        if (warnings.Count > 0) result["warnings"] = warnings;
         if (canSave) result["snapshot"] = snapshots.Summary();
         else result["snapshotReason"] = "Game state could not be saved. Check type registration and format 1 compatibility.";
         if (draw != null) result["draw"] = draws.Summary();
