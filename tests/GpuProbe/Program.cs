@@ -28,6 +28,7 @@ if (args is ["missing"])
 
 string output = args.Single();
 Directory.CreateDirectory(output);
+FontProbe.Check();
 var images = ImageData.Images();
 var white = Scenes.List(f => f.Rectangle(new(0, 0, 160, 96), Color.White));
 using (var device = new FrameDevice())
