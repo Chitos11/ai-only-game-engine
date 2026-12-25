@@ -51,11 +51,38 @@ static partial class FontProbe
         return n;
     }
 
+    // Hinting changes the side bearings. Move the estimated cell boundary into
+    // the closest clear column so a stroke never counts toward the next glyph.
+    static InkBox Cell(byte[] image, int top, int bottom, int index, int count)
+    {
+        var row = Bounds(image, 0, 360, top, bottom);
+        int Split(int i)
+        {
+            if (i == 0) return 0;
+            if (i == count) return 360;
+            int center = row.Left + (row.Width * i + count / 2) / count;
+            for (int offset = 0; offset <= row.Width / count / 4; ++offset)
+            {
+                int left = center - offset, right = center + offset;
+                if (Bounds(image, left, left + 1, top, bottom).Area == 0) return left;
+                if (Bounds(image, right, right + 1, top, bottom).Area == 0) return right;
+            }
+            return center;
+        }
+        return Bounds(image, Split(index), Split(index + 1), top, bottom);
+    }
+
     static bool CompareInk(Scene scene, byte[] reference, byte[] candidate, string label)
     {
         var a = Bounds(reference);
         var b = Bounds(candidate);
         bool ok = a.Matches(b);
+        if (scene.Name == "text-order")
+        {
+            // Neither the clip exterior nor the rectangle painted last may show text.
+            ok &= Bounds(reference, 87, 115).Area == 0 && Bounds(candidate, 87, 115).Area == 0 &&
+                Bounds(reference, 0, 45).Area == 0 && Bounds(candidate, 0, 45).Area == 0;
+        }
         if (scene.Name == "text-ellipsis")
         {
             int expected = Retained(reference), actual = Retained(candidate);
@@ -63,7 +90,7 @@ static partial class FontProbe
             ok &= expected == actual && actual is > 0 and < 12;
         }
         // Monospaced tests, repeated H and the two full-width Hangul characters
-        // have equal advances. Split at the reference mid-gaps, including spaces.
+        // have equal advances. Split at the gaps between cells, including spaces.
         // The occlusion fixture deliberately hides portions of multiple glyphs.
         if (scene.Name != "text-order" && a.Area > 0)
         {
@@ -71,14 +98,11 @@ static partial class FontProbe
             for (int row = 0; row < rows.Length; row++)
             {
                 int top = 120 * row / rows.Length, bottom = 120 * (row + 1) / rows.Length;
-                var extents = Bounds(reference, 0, 360, top, bottom);
                 int cells = scene.Name == "text-ellipsis" ? Retained(reference) + 1 : rows[row].Length;
                 for (int i = 0; i < cells; ++i)
                 {
-                    int l = i == 0 ? 0 : extents.Left + extents.Width * i / cells;
-                    int r = i + 1 == cells ? 360 : extents.Left + extents.Width * (i + 1) / cells;
-                    var expected = Bounds(reference, l, r, top, bottom);
-                    var actual = Bounds(candidate, l, r, top, bottom);
+                    var expected = Cell(reference, top, bottom, i, cells);
+                    var actual = Cell(candidate, top, bottom, i, cells);
                     if (expected.Matches(actual)) continue;
                     Console.WriteLine($"Text glyph mismatch {label} {scene.Name} row={row} cell={i} GDI={expected} GPU={actual}");
                     ok = false;

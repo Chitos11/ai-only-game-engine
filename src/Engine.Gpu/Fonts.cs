@@ -82,6 +82,7 @@ public sealed partial class FrameDevice
         bool initialized;
 
         public int Skipped { get; private set; }
+        public int Truncated { get; private set; }
 
         public void Register(string name, ReadOnlySpan<byte> bytes, bool bold)
         {
@@ -120,7 +121,7 @@ public sealed partial class FrameDevice
 
         public void Begin()
         {
-            Skipped = 0;
+            Skipped = Truncated = 0;
             unknown.Clear();
             synthetic.Clear();
             substitutions.Clear();
@@ -130,6 +131,7 @@ public sealed partial class FrameDevice
 
         public FramePixels Result(int w, int h, byte[] rgba, int calls) => new(w, h, rgba, Skipped, calls)
         {
+            TruncatedLines = Truncated,
             MissingFonts = unknown.ToArray(),
             MissingCodePoints = missing.ToArray(),
             Fallbacks = substitutions.ToArray(),

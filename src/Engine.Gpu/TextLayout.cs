@@ -65,23 +65,26 @@ public sealed partial class FrameDevice
             var metrics = primary ?? Find(fallbacks[0], text.Bold)!;
             metrics.Select(size, text.Bold && !metrics.Bold);
             int ascent = TTF.GetFontAscent(metrics.Handle);
-            int height = TTF.GetFontHeight(metrics.Handle);
             int step = TTF.GetFontLineSkip(metrics.Handle);
             var value = Canonical(text.Value);
             int count = 1;
             foreach (var ch in value) if (ch == '\n') count++;
             var box = command.Box;
-            float y = box.Y * ratio + (box.Height * ratio - height - step * (count - 1)) / 2 + ascent;
+            // DrawString centers the complete line spacing, including any external leading.
+            float y = box.Y * ratio + (box.Height * ratio - step * (float)count) / 2 + ascent;
             foreach (var part in value.AsSpan().Split('\n'))
             {
                 var row = value.AsSpan()[part].TrimEnd('\r');
-                int width = Measure(row, text, primary, size, box.Width * ratio);
-                Place(text, primary, box, width, y, ratio);
+                // At 30 px the grid-fitted GDI+ reference advances 18.6 px for a Mono
+                // cell whose hinted FreeType advance is 18. Keep spacing fractional.
+                float spacing = size / 50f;
+                float width = Measure(row, text, primary, size, box.Width * ratio, spacing);
+                Place(text, primary, box, width, y, ratio, spacing);
                 y += step;
             }
         }
 
-        int Measure(ReadOnlySpan<char> row, Lettering text, Face? primary, int size, float width)
+        float Measure(ReadOnlySpan<char> row, Lettering text, Face? primary, int size, float width, float spacing)
         {
             line.Clear();
             int length = 0;
@@ -89,15 +92,16 @@ public sealed partial class FrameDevice
             foreach (var rune in row.EnumerateRunes())
             {
                 var item = Lookup(primary, text, size, rune.Value);
-                if (!text.PointAnchor && length + item.Glyph.Advance > available)
+                if (!text.PointAnchor && length + line.Count * spacing + item.Glyph.Advance > available)
                 {
+                    Truncated++;
                     item = Lookup(primary, text, size, 0x2026);
-                    while (line.Count > 0 && length + item.Glyph.Advance > available)
+                    while (line.Count > 0 && length + line.Count * spacing + item.Glyph.Advance > available)
                     {
                         length -= line[^1].Glyph.Advance;
                         line.RemoveAt(line.Count - 1);
                     }
-                    if (length + item.Glyph.Advance <= available)
+                    if (length + line.Count * spacing + item.Glyph.Advance <= available)
                     {
                         line.Add(item);
                         length += item.Glyph.Advance;
@@ -107,10 +111,10 @@ public sealed partial class FrameDevice
                 line.Add(item);
                 length += item.Glyph.Advance;
             }
-            return length;
+            return length + Math.Max(0, line.Count - 1) * spacing;
         }
 
-        void Place(Lettering text, Face? primary, RectangleF box, int width, float baseline, float ratio)
+        void Place(Lettering text, Face? primary, RectangleF box, float width, float baseline, float ratio, float spacing)
         {
             float center = (box.X + box.Width / 2) * ratio;
             float half = text.PointAnchor ? 0 : box.Width * ratio / 2;
@@ -121,7 +125,8 @@ public sealed partial class FrameDevice
                 Alignment.Far => center + half - padding - width,
                 _ => center - width / 2f
             };
-            float x = MathF.Round(start), y = MathF.Round(baseline);
+            float y = MathF.Floor(baseline);
+            int advance = 0, index = 0;
             foreach (var (key, glyph) in line)
             {
                 if (key.Face == null) missing.Add(key.Code);
@@ -130,11 +135,13 @@ public sealed partial class FrameDevice
                     if (key.Face != primary) substitutions.Add(new(text.Font, key.Face.Name, key.Code));
                     if (key.Synthetic) synthetic.Add(key.Face.Name);
                 }
+                float x = MathF.Round(start + advance + index * spacing);
                 var src = glyph.Source;
                 var dest = new RectangleF((x + glyph.Left) / ratio, (y - glyph.Top) / ratio,
                     src.Width / ratio, src.Height / ratio);
                 Quads.Add(new(glyph.Page.Image, src, dest));
-                x += glyph.Advance;
+                advance += glyph.Advance;
+                index++;
             }
         }
     }

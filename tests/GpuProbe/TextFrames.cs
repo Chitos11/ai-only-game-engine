@@ -21,9 +21,10 @@ static partial class FontProbe
         device.RegisterFont("Korean", Korean);
         device.RegisterFont("Malgun Gothic", Korean);
         device.RegisterFont("Segoe UI", Latin);
-        device.RegisterFont("Segoe UI", Bold, bold: true);
-        device.RegisterFont("Segoe UI Bold Italic", Bold, bold: true);
+        device.RegisterFont("Segoe UI", Font("Lato-Bold"), bold: true);
+        device.RegisterFont("Segoe UI Bold Italic", Font("Lato-BoldItalic"), bold: true);
         device.RegisterFont("Consolas", Mono);
+        device.RegisterFont("Consolas", Font("DejaVuSansMono-Bold"), bold: true);
         device.AddFallbackFont("Korean");
         device.AddFallbackFont("Latin");
         Require(SDL3.TTF.Version() == 3002002, "SDL_ttf version");
@@ -38,10 +39,11 @@ static partial class FontProbe
             var full = Draw(scene.Frame);
             Require(full.SkippedText == 0 && full.MissingFonts.Count == 0 && full.MissingCodePoints.Count == 0 &&
                 !Same(full, Draw(without)) && Same(full, Draw(scene.Frame)), "complete and repeatable " + scene.Name);
+            Require(full.TruncatedLines == 0, "truncated sample HUD " + scene.Name);
             if (scene.Name == "text-relay") Require(full.DrawCalls <= 30, "RELAY batching");
             Comparison.Record(output, scene, "gpu", full.Rgba);
             Console.WriteLine($"Text sample {scene.Name} labels={scene.Frame.Count - without.Count} draws={full.DrawCalls}" +
-                $" skipped={full.SkippedText} fallback={full.Fallbacks.Count} synthetic={full.SyntheticBoldFonts.Count}");
+                $" skipped={full.SkippedText} truncated={full.TruncatedLines} fallback={full.Fallbacks.Count} synthetic={full.SyntheticBoldFonts.Count}");
             Measure(device, scene, scene.Frame);
             Measure(device, scene, without);
         }

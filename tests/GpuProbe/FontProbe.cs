@@ -70,6 +70,10 @@ static partial class FontProbe
             mixed.Fallbacks[0].Font == "Latin" && mixed.MissingFonts.Count == 0, "symbol fallback");
         foreach (string value in new[] { "", "\ud800X\udc00", "مرحبا", "🙂", new string('a', 1000) })
             Require(device.Render(Label(value)).SkippedText == 0, "safe Unicode");
+        var longLine = device.Render(Scenes.List(f => f.Text(new string('a', 1000), new(0, 0, 160, 96),
+            "Latin", 20, Color.White, pointAnchor: true)));
+        Require(longLine.SkippedText == 0 && longLine.TruncatedLines == 0 && Ink(longLine) > 50,
+            "untrimmed thousand-character label");
         Require(empty.MissingFonts.Count == 1 && fallback.Fallbacks.Count == 2 &&
             missing.MissingCodePoints.Count == 1, "result lifetime");
         device.Dispose();

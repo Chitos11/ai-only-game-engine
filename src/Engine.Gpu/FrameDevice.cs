@@ -7,6 +7,7 @@ namespace Engine.Gpu;
 /// <summary>Top-down RGBA8 pixels owned by the caller.</summary>
 public sealed record FramePixels(int Width, int Height, byte[] Rgba, int SkippedText, int DrawCalls)
 {
+    public int TruncatedLines { get; init; }
     public IReadOnlyList<string> MissingFonts { get; init; } = [];
     public IReadOnlyList<int> MissingCodePoints { get; init; } = [];
     public IReadOnlyList<FontFallback> Fallbacks { get; init; } = [];

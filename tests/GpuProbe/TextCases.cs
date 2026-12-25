@@ -42,12 +42,15 @@ static partial class FontProbe
     {
 #if WINDOWS
         using var collection = new System.Drawing.Text.PrivateFontCollection();
-        foreach (string file in new[] { "DejaVuSansMono", "DejaVuSans", "DejaVuSans-Bold", "NanumGothic-Regular" })
+        // Expose only the requested face of each family to GDI+. Otherwise it can
+        // synthesize bold from the regular file instead of opening the bold file.
+        foreach (string file in new[] { "DejaVuSansMono", "DejaVuSans-Bold", "NanumGothic-Regular" })
             collection.AddFontFile(Path.GetFullPath(Path.Combine("artifacts", "fonts", file + ".ttf")));
         var families = collection.Families;
         using var mono = new Font(families.Single(x => x.Name == "DejaVu Sans Mono"), 30, GraphicsUnit.Pixel);
         using var bold = new Font(families.Single(x => x.Name == "DejaVu Sans"), 30, FontStyle.Bold, GraphicsUnit.Pixel);
         using var korean = new Font(families.Single(x => x.Name is "NanumGothic" or "나눔고딕" or "Nanum Gothic"), 30, GraphicsUnit.Pixel);
+        Require(bold.Bold && bold.Name == "DejaVu Sans", "private bold family");
         Font Resolve(Lettering t) => t.Font switch { "Mono" => mono, "Korean" => korean, _ => bold };
         foreach (var family in families) family.Dispose();
 #endif
@@ -57,6 +60,7 @@ static partial class FontProbe
             Require(frame.SkippedText == 0 && frame.Fallbacks.Count == 0 && frame.MissingCodePoints.Count == 0,
                 scene.Name + " has missing characters");
             Require((Ink(frame) == 0) == (scene.Name == "text-empty"), scene.Name + " ink");
+            Require(frame.TruncatedLines == (scene.Name == "text-ellipsis" ? 1 : 0), scene.Name + " truncation");
             Comparison.Record(output, scene, "gpu", frame.Rgba);
 #if WINDOWS
             Comparison.Record(output, scene, "gdi", Reference.Draw(scene.Frame, scene.Width, scene.Height, images, Resolve));
