@@ -1,16 +1,16 @@
 {
   "format": 1,
   "current": {
-    "id": "M0-3",
-    "status": "needs_user",
+    "id": "M0-4",
+    "status": "ready",
     "round": 1,
-    "task": "ai/tasks/M0-3.md",
-    "review": "ai/reviews/M0-3.md",
-    "branch": "engine/M0-3",
-    "base_commit": "fe0ea328cb419c9ec9e76560e8a17b525799b085",
-    "question": "M0-3은 승인했다(병합할 것). 고도 비교 판정은 구분되지 않음이다. M2 전에 약점 개선 작업(M0-4)을 먼저 할지, 바로 M2로 갈지 사용자가 정한다."
+    "task": "ai/tasks/M0-4.md",
+    "review": null,
+    "branch": "engine/M0-4",
+    "base_commit": "d7f4fbccd72b822d806f859391559c808a147e2a",
+    "question": null
   },
-  "next": [],
+  "next": ["M2"],
   "accepted": [
     {
       "id": "M1-1",
