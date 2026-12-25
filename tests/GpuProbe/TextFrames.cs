@@ -49,6 +49,7 @@ static partial class FontProbe
         }
 
         CheckTransforms(device);
+        CheckPixelGrid(device);
         RecordCases(device, output, images);
         Stress(device);
     }
@@ -83,6 +84,19 @@ static partial class FontProbe
         Require(bytes == 0, "warm conversion allocated " + scene.Name);
     }
 
+    // Fraction of non-background pixels with intermediate coverage. Lower is crisper.
+    static double Soft(FramePixels image)
+    {
+        int total = 0, soft = 0;
+        for (int i = 0; i < image.Rgba.Length; i += 4)
+        {
+            int v = image.Rgba[i];
+            if (v > 10) total++;
+            if (v is > 32 and < 226) soft++;
+        }
+        return soft / (double)total;
+    }
+
     static void CheckTransforms(FrameDevice device)
     {
         Frame2D Draw(Matrix3x2 transform) => Scenes.List(f =>
@@ -111,18 +125,6 @@ static partial class FontProbe
         device.RegisterImage("small-label", small.Width, small.Height, small.Rgba);
         var stretched = device.Render(Scenes.List(f => f.Sprite("small-label", new(0, 0, 160, 96), new(0, 0, 160, 96))), 320, 192);
         var native = device.Render(Label("Hi"), 320, 192);
-        // Fraction of non-background pixels with intermediate coverage. Lower is crisper.
-        static double Soft(FramePixels image)
-        {
-            int total = 0, soft = 0;
-            for (int i = 0; i < image.Rgba.Length; i += 4)
-            {
-                int v = image.Rgba[i];
-                if (v > 10) total++;
-                if (v is > 32 and < 226) soft++;
-            }
-            return soft / (double)total;
-        }
         Console.WriteLine($"Text soft share native={Soft(native):F4} stretched={Soft(stretched):F4}");
         Require(Soft(native) < Soft(stretched) && Ink(native) > 2 * Ink(small), "native resolution");
 

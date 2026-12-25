@@ -13,6 +13,14 @@ static partial class FontProbe
                 f.Text(value, box, face, 30, Color.White, bold, align, point);
             }, 360, 120), 360, 120);
         yield return Example("near", "HELLO", "Mono", Alignment.Near);
+        foreach (var (id, delta) in new[] { ("quarter", .25f), ("half", .5f) })
+        {
+            yield return new("text-" + id, Scenes.List(f =>
+            {
+                using var move = f.Translate(delta, delta);
+                f.Text("HELLO", new(20, 6, 320, 108), "Mono", 30, Color.White, align: Alignment.Near);
+            }, 360, 120), 360, 120);
+        }
         yield return Example("center", "12345", "Mono");
         yield return Example("far", "한글", "Korean", Alignment.Far);
         yield return Example("symbols", "✉ →", "Mono");
