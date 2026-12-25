@@ -20,6 +20,26 @@ class Native(unittest.TestCase):
         for case in ("game", "repository", "godot"):
             self.assertIn("preflight " + case + " ok", check.stdout)
 
+    def test_temporary_files(self):
+        from codex_adapter import sandbox
+        from isolation import Assets, isolated
+        with Assets() as assets, tempfile.TemporaryDirectory() as folder, \
+                tempfile.TemporaryDirectory(dir="/dev/shm") as private:
+            home = Path(private)
+            (home / "auth.json").write_text("{}")
+            for engine in ("engine", "godot"):
+                with self.subTest(engine=engine):
+                    probe = sandbox(["sh", "-ec", """
+                        file=$(mktemp)
+                        directory=$(mktemp -d)
+                        test -f "$file" && test -d "$directory"
+                        echo sample > "$file"
+                        mv "$file" "$directory/probe"
+                        test "$(cat "$directory/probe")" = sample
+                    """])
+                    result = isolated(assets, Path(folder), engine, probe, auth=home, tool=TOOL)
+                    self.assertEqual(result.returncode, 0)
+
     def test_local_service(self):
         from evidence import Evidence
         from isolation import Assets

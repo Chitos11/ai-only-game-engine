@@ -4,6 +4,8 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
+import shlex
 import subprocess
 import tempfile
 
@@ -63,7 +65,73 @@ def verify(app, data, relay):
     cli(app, "verify", "--checks", data / "checks.json", "--replay", replay, *extra)
 
 
+def check_cases(app, project, recordings):
+    """Run from the project directory, with the file of cases stored elsewhere."""
+    cases = json.loads((project / "data/cases.json").read_text())
+    require({c["replay"] for c in cases} == {f"data/{r}.json" for r in recordings}, cases)
+
+    def execute(*args, code=0):
+        run = subprocess.run(["dotnet", app.resolve(), "verify", *args], cwd=project, capture_output=True,
+                             encoding="utf-8", timeout=90)
+        require(run.returncode == code and not run.stderr and len(run.stdout.splitlines()) == 1,
+                (run.returncode, run.stdout, run.stderr))
+        return json.loads(run.stdout)
+
+    with tempfile.TemporaryDirectory() as folder:
+        suite = Path(folder) / "suite.json"
+        path = Path(folder) / "checks.json"
+        for code in (0, 1):
+            expected = []
+            for case in cases:
+                checks = case["checks"]
+                if isinstance(checks, str):
+                    checks = json.loads((project / checks).read_text())
+                if code:
+                    checks[0]["expect"] = {"intentionallyMissing": 1}
+                    case["checks"] = checks
+                path.write_text(json.dumps(checks))
+                extra = ["--entity", case["entity"]] if "entity" in case else []
+                single = execute("--replay", case["replay"], "--checks", path, *extra, code=code)
+                single.pop("issueGuide", None)
+                expected.append(dict(single, name=case["name"]))
+            suite.write_text(json.dumps(cases))
+            batch = execute("--cases", suite if code else "data/cases.json", code=code)
+            require(batch["count"] == len(recordings) and batch["failed"] == code * len(recordings), batch)
+            require(batch["results"] == expected, (batch, expected))
+
+
+def check_repository_guide():
+    guide = Path("AGENTS.md").read_text(encoding="utf-8")
+    rows = [line.split("|") for line in guide.splitlines() if line.startswith("|") and "dotnet test" in line]
+    require(len(rows) >= 7, "Missing engine navigation table")
+    for row in rows:
+        require(len(row) == 6, row)
+        for cell in row[2:4]:
+            paths = re.findall(r"`([^`]+)`", cell)
+            require(paths and all(Path(p).is_file() for p in paths), cell)
+
+
+def check_guide(project, template, extra):
+    guide = (project / "AGENTS.md").read_text(encoding="utf-8")
+    limit = {"starter": 3151, "relay": 3167, "sunpost": 3151, "skyway": 3666}[template]
+    if extra:
+        limit += len("\nSee ACTION2D.md for physics on both systems and Windows-only audio and D3D11.")
+    require(len(guide) <= limit, (template, len(guide), limit))
+    linux, heading, windows = guide.partition("## Windows")
+    commands = [shlex.split(line.strip()) for line in linux.splitlines() if line.startswith("    dotnet ")]
+    require(heading and "EngineHeadless=false" in windows and "mktemp" not in linux, template)
+    require(commands and commands[0] == "dotnet run -- verify --cases data/cases.json".split(), commands)
+    require({cmd[3] for cmd in commands if cmd[:3] == ["dotnet", "run", "--"]} == COMMANDS, commands)
+    if not WINDOWS and not extra:
+        for cmd in commands:
+            run = subprocess.run(cmd, cwd=project, capture_output=True, encoding="utf-8", timeout=120)
+            require(run.returncode == 0, (template, cmd, run.stderr[-500:]))
+            if cmd[:3] == ["dotnet", "run", "--"]:
+                require(json.loads(run.stdout.splitlines()[-1])["ok"], (template, cmd))
+
+
 def samples():
+    check_repository_guide()
     for name, recordings in GAMES.items():
         project = Path("samples") / name
         data = project / "data"
@@ -79,6 +147,7 @@ def samples():
         cli(app, "describe")
         cli(app, "validate", "--scene", data / "level.json")
         verify(app, data, name == "Relay")
+        check_cases(app, project, recordings)
         for key, (tick, status) in recordings.items():
             replay = data / f"{key}.json"
             state = cli(app, "run", "--replay", replay)
@@ -144,6 +213,7 @@ def projects():
                 if file.is_file():
                     path = key + "/" + file.relative_to(project).as_posix()
                     manifest[path] = None if file.suffix == ".dll" else hashlib.sha256(file.read_bytes()).hexdigest()
+            check_guide(project, template, extra)
             if key == "action2d":
                 (project / "PhysicsProbe.cs").write_text(PHYSICS, encoding="utf-8")
             # Use the native Linux default and exercise the override on Windows.
