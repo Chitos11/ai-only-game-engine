@@ -16,7 +16,7 @@ GAMES = {
     "Sunpost": {"win": (410, "delivered"), "fall": (103, "fell")},
     "Skyway": {"win": (380, "won"), "fall": (87, "fell")},
 }
-COMMANDS = {"describe", "validate", "run", "verify", "inspect", "snapshot", "trace", "diff", "report", "frame", "input"}
+COMMANDS = {"describe", "validate", "run", "verify", "inspect", "snapshot", "trace", "diff", "report", "frame", "input", "perf"}
 
 
 def require(condition, message):
