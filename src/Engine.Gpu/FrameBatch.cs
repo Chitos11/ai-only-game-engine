@@ -19,15 +19,14 @@ internal sealed class FrameBatch
     public ReadOnlySpan<Vertex> Vertices => CollectionsMarshal.AsSpan(vertices);
     public ReadOnlySpan<Vector4> Data => CollectionsMarshal.AsSpan(data);
     public ReadOnlySpan<Batch> Batches => CollectionsMarshal.AsSpan(batches);
-    public int SkippedText { get; private set; }
 
-    public void Prepare(Frame2D frame, int width, int height, IReadOnlyDictionary<string, Texture> images, Texture white)
+    public void Prepare(Frame2D frame, int width, int height, IReadOnlyDictionary<string, Texture> images, Texture white,
+        FrameDevice.FontBook fonts)
     {
         if (frame.Width <= 0 || frame.Height <= 0) throw new ArgumentException("Call Frame2D.Begin before rendering.");
         vertices.Clear();
         data.Clear();
         batches.Clear();
-        SkippedText = 0;
         float scale = Math.Min((float)width / frame.Width, (float)height / frame.Height);
         var size = new Vector2(width, height);
         var offset = (size - new Vector2(frame.Width, frame.Height) * scale) / 2;
@@ -36,7 +35,19 @@ internal sealed class FrameBatch
         for (int i = 0; i < frame.Count; ++i)
         {
             var c = frame[i];
-            if (c.Kind == Shape.Text) { SkippedText++; continue; }
+            if (c.Kind == Shape.Text)
+            {
+                var transform = c.World * fit;
+                if (!Matrix3x2.Invert(transform, out var inv)) continue;
+                fonts.Layout(c, transform);
+                foreach (var glyph in fonts.Quads)
+                {
+                    var quad = c with { Kind = Shape.Sprite, Source = glyph.Source, Box = glyph.Box };
+                    Emit(quad, glyph.Image, false, transform, inv, fit, offset, size, toNdc,
+                        c.Text!.PointAnchor ? null : c.Box);
+                }
+                continue;
+            }
             if (c.Kind is < Shape.Rectangle or > Shape.RadialGradient)
                 throw new InvalidOperationException($"command {i}: unsupported shape {c.Kind}");
             var texture = white;
@@ -53,28 +64,34 @@ internal sealed class FrameBatch
             if (c.Kind != Shape.Polygon && c.IsEmpty()) continue;
             var world = c.World * fit;
             if (!Matrix3x2.Invert(world, out var inverse)) continue;
-            var bounds = Bounds(c);
-            var center = Vector2.Transform(new(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2), world);
-            var half = Vector2.Abs(new Vector2(world.M11, world.M12)) * (bounds.Width / 2)
-                + Vector2.Abs(new Vector2(world.M21, world.M22)) * (bounds.Height / 2) + Vector2.One;
-            var min = Vector2.Max(center - half, offset);
-            var max = Vector2.Min(center + half, size - offset);
-            if (max.X <= min.X || max.Y <= min.Y) continue;
-            var index = (uint)data.Count;
-            Pack(c, inverse, fit, texture);
-            var a = min * toNdc + new Vector2(-1, 1);
-            var b = max * toNdc + new Vector2(-1, 1);
-            uint start = (uint)vertices.Count;
-            vertices.Add(new(a, index));
-            vertices.Add(new(new(b.X, a.Y), index));
-            vertices.Add(new(b, index));
-            vertices.Add(new(a, index));
-            vertices.Add(new(b, index));
-            vertices.Add(new(new(a.X, b.Y), index));
-            if (batches.Count > 0 && batches[^1] is var last && last.Texture == texture.Handle && last.Nearest == nearest)
-                batches[^1] = last with { Count = last.Count + 6 };
-            else batches.Add(new(texture.Handle, nearest, start, 6));
+            Emit(c, texture, nearest, world, inverse, fit, offset, size, toNdc);
         }
+    }
+
+    void Emit(DrawCommand c, Texture texture, bool nearest, Matrix3x2 world, Matrix3x2 inverse,
+        Matrix3x2 fit, Vector2 offset, Vector2 size, Vector2 toNdc, RectangleF? textClip = null)
+    {
+        var bounds = Bounds(c);
+        var center = Vector2.Transform(new(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2), world);
+        var half = Vector2.Abs(new Vector2(world.M11, world.M12)) * (bounds.Width / 2)
+            + Vector2.Abs(new Vector2(world.M21, world.M22)) * (bounds.Height / 2) + Vector2.One;
+        var min = Vector2.Max(center - half, offset);
+        var max = Vector2.Min(center + half, size - offset);
+        if (max.X <= min.X || max.Y <= min.Y) return;
+        var index = (uint)data.Count;
+        Pack(c, inverse, fit, texture, nearest, textClip);
+        var a = min * toNdc + new Vector2(-1, 1);
+        var b = max * toNdc + new Vector2(-1, 1);
+        uint start = (uint)vertices.Count;
+        vertices.Add(new(a, index));
+        vertices.Add(new(new(b.X, a.Y), index));
+        vertices.Add(new(b, index));
+        vertices.Add(new(a, index));
+        vertices.Add(new(b, index));
+        vertices.Add(new(new(a.X, b.Y), index));
+        if (batches.Count > 0 && batches[^1] is var last && last.Texture == texture.Handle && last.Nearest == nearest)
+            batches[^1] = last with { Count = last.Count + 6 };
+        else batches.Add(new(texture.Handle, nearest, start, 6));
     }
 
     static RectangleF Bounds(DrawCommand c)
@@ -117,7 +134,7 @@ internal sealed class FrameBatch
 
     // Header of eight float4s, then inverse clip rows, path, dash ends and gradient stops.
     // Frame.hlsl consumes this layout. Indices are in float4s, never bytes.
-    void Pack(DrawCommand c, Matrix3x2 inv, Matrix3x2 fit, Texture texture)
+    void Pack(DrawCommand c, Matrix3x2 inv, Matrix3x2 fit, Texture texture, bool nearest, RectangleF? textClip)
     {
         int index = data.Count;
         var b = c.Box;
@@ -130,6 +147,12 @@ internal sealed class FrameBatch
         data.Add(c.Kind == Shape.LinearGradient ? GradientAxis(b, c.Gradient!) : default);
         data.Add(c.Gradient is { } g ? Rgba(g.EndColor) : default);
         int clips = 0;
+        if (textClip is { } area)
+        {
+            data.Add(new(inv.M11, inv.M21, inv.M31 - area.X, area.Width));
+            data.Add(new(inv.M12, inv.M22, inv.M32 - area.Y, area.Height));
+            ++clips;
+        }
         for (var layer = c.Layer; layer != null; layer = layer.Parent)
         {
             if (layer.Clip is not { } box) continue;
@@ -182,7 +205,7 @@ internal sealed class FrameBatch
             var r = c.Source;
             var rect = new Vector4(c.FlipX ? r.Right : r.Left, c.FlipY ? r.Bottom : r.Top,
                 c.FlipX ? -r.Width : r.Width, c.FlipY ? -r.Height : r.Height);
-            if (c.Layer?.Pixelated == true)
+            if (nearest)
                 data[index + 5] = rect / new Vector4(texture.Width, texture.Height, texture.Width, texture.Height);
             else
             {

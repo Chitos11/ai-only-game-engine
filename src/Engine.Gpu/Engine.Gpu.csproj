@@ -8,6 +8,8 @@
     <PackageReference Include="SDL3-CS" Version="[3.4.20]" />
     <PackageReference Include="SDL3-CS.Linux" Version="[3.4.20]" />
     <PackageReference Include="SDL3-CS.Windows" Version="[3.4.20]" />
+    <PackageReference Include="SDL3-CS.Linux.TTF" Version="[3.2.2.15]" />
+    <PackageReference Include="SDL3-CS.Windows.TTF" Version="[3.2.2.15]" />
     <EmbeddedResource Include="Shaders/*.spv;Shaders/*.dxil" />
     <InternalsVisibleTo Include="GpuProbe" />
   </ItemGroup>

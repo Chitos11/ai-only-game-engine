@@ -74,6 +74,14 @@ public sealed partial class FrameDevice
 
     unsafe Texture Upload(int w, int h, ReadOnlySpan<byte> rgba)
     {
+        var image = CreateTexture(w, h, GPUTextureUsageFlags.Sampler);
+        try { WriteTexture(image, rgba); return image; }
+        catch { ReleaseGPUTexture(device, image.Handle); throw; }
+    }
+
+    unsafe void WriteTexture(Texture image, ReadOnlySpan<byte> rgba)
+    {
+        int w = image.Width, h = image.Height;
         int pitch = (int)Pitch(w);
         ReserveUpload((uint)(pitch * h));
         var destination = (byte*)Need(MapGPUTransferBuffer(device, upload, false));
@@ -83,7 +91,6 @@ public sealed partial class FrameDevice
                 rgba.Slice(y * w * 4, w * 4).CopyTo(new Span<byte>(destination + pitch * y, w * 4));
         }
         finally { UnmapGPUTransferBuffer(device, upload); }
-        var image = CreateTexture(w, h, GPUTextureUsageFlags.Sampler);
         nint cmd = 0;
         try
         {
@@ -95,14 +102,8 @@ public sealed partial class FrameDevice
             UploadToGPUTexture(pass, in from, in to, false);
             EndGPUCopyPass(pass);
             Submit(ref cmd);
-            return image;
         }
-        catch
-        {
-            if (cmd != 0) CancelGPUCommandBuffer(cmd);
-            ReleaseGPUTexture(device, image.Handle);
-            throw;
-        }
+        finally { if (cmd != 0) CancelGPUCommandBuffer(cmd); }
     }
 
     unsafe void Stage()

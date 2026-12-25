@@ -96,7 +96,10 @@ jobs:
       - name: Compare SDL GPU with D3D11 WARP and exercise input, audio and replay
         run: python experiments/platform/run.py check artifacts/traces
       - name: Render offscreen lists with D3D12 and GDI+
-        run: dotnet run --project tests/GpuProbe -c Release --no-build -- artifacts/traces/gpu
+        run: |
+          python tools/gpu_fonts.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project tests/GpuProbe -c Release --no-build -- artifacts/traces/gpu
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-traces
@@ -144,6 +147,7 @@ jobs:
       - name: Verify embedded shaders and render offscreen lists with lavapipe
         run: |
           python3 -B tools/gpu_shaders.py --check
+          python3 -B tools/gpu_fonts.py
           unset DISPLAY WAYLAND_DISPLAY
           export SDL_VIDEO_DRIVER=offscreen
           export VK_DRIVER_FILES="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"

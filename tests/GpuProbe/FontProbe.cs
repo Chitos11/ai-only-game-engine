@@ -1,7 +1,7 @@
 using Engine.Gpu;
 using Engine.Rendering;
 
-static class FontProbe
+static partial class FontProbe
 {
     static void Require(bool value, string message)
     {
@@ -16,8 +16,17 @@ static class FontProbe
     }
 
     static byte[] Font(string name) => File.ReadAllBytes(Path.Combine("artifacts", "fonts", name + ".ttf"));
-    static readonly byte[] Latin = Font("DejaVuSans"), Korean = Font("NanumGothic-Regular"),
-        Bold = Font("DejaVuSans-Bold"), Mono = Font("DejaVuSansMono");
+    // The artifact comparison process needs only pixels, not the font files.
+    static class Files
+    {
+        internal static readonly byte[] Latin = Font("DejaVuSans"), Korean = Font("NanumGothic-Regular"),
+            Bold = Font("DejaVuSans-Bold"), Mono = Font("DejaVuSansMono");
+    }
+
+    static byte[] Latin => Files.Latin;
+    static byte[] Korean => Files.Korean;
+    static byte[] Bold => Files.Bold;
+    static byte[] Mono => Files.Mono;
 
     static Frame2D Label(string value, string name = "Latin", bool bold = false) =>
         Scenes.List(f => f.Text(value, new(0, 0, 160, 96), name, 30, Color.White, bold));

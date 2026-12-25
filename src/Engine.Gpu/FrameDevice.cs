@@ -5,13 +5,20 @@ using static SDL3.SDL;
 namespace Engine.Gpu;
 
 /// <summary>Top-down RGBA8 pixels owned by the caller.</summary>
-public sealed record FramePixels(int Width, int Height, byte[] Rgba, int SkippedText, int DrawCalls);
+public sealed record FramePixels(int Width, int Height, byte[] Rgba, int SkippedText, int DrawCalls)
+{
+    public IReadOnlyList<string> MissingFonts { get; init; } = [];
+    public IReadOnlyList<int> MissingCodePoints { get; init; } = [];
+    public IReadOnlyList<FontFallback> Fallbacks { get; init; } = [];
+    public IReadOnlyList<string> SyntheticBoldFonts { get; init; } = [];
+}
 
 /// <summary>Offscreen renderer. Create, use and dispose on the same main thread. Owns all registered images.</summary>
 public sealed partial class FrameDevice : IDisposable
 {
     const GPUTextureFormat Format = GPUTextureFormat.R8G8B8A8Unorm;
     readonly FrameBatch batch = new();
+    readonly FontBook fonts;
     readonly Dictionary<string, Texture> images = new(StringComparer.Ordinal);
     readonly string driver = OperatingSystem.IsWindows() ? "direct3d12" : "vulkan";
     readonly int owner = Environment.CurrentManagedThreadId;
@@ -26,6 +33,7 @@ public sealed partial class FrameDevice : IDisposable
 
     public FrameDevice()
     {
+        fonts = new FontBook(this);
         try
         {
             Check(InitSubSystem(InitFlags.Video));
@@ -170,14 +178,26 @@ public sealed partial class FrameDevice : IDisposable
         CheckOwner();
         ArgumentNullException.ThrowIfNull(frame);
         CheckSize(width, height);
-        batch.Prepare(frame, width, height, images, white);
+        fonts.Begin();
+        batch.Prepare(frame, width, height, images, white, fonts);
     }
 
     public FramePixels Render(Frame2D frame, int? width = null, int? height = null)
     {
         ArgumentNullException.ThrowIfNull(frame);
+        CheckOwner();
         int w = width ?? frame.Width, h = height ?? frame.Height;
-        Prepare(frame, w, h);
+        try
+        {
+            Prepare(frame, w, h);
+            fonts.UploadChanges();
+            return RenderPrepared(w, h);
+        }
+        finally { fonts.Trim(); }
+    }
+
+    FramePixels RenderPrepared(int w, int h)
+    {
         Resize(w, h);
         Stage();
         var cmd = Need(AcquireGPUCommandBuffer(device));
@@ -195,7 +215,7 @@ public sealed partial class FrameDevice : IDisposable
         finally { if (cmd != 0) CancelGPUCommandBuffer(cmd); }
         var pixels = new byte[w * h * 4];
         Read(pixels, w, h);
-        return new(w, h, pixels, batch.SkippedText, batch.Batches.Length);
+        return fonts.Result(w, h, pixels, batch.Batches.Length);
     }
 
     void Draw(nint cmd)
@@ -231,6 +251,7 @@ public sealed partial class FrameDevice : IDisposable
         if (device != 0)
         {
             WaitForGPUIdle(device);
+            fonts.Dispose();
             if (readback != 0) ReleaseGPUTransferBuffer(device, readback);
             if (upload != 0) ReleaseGPUTransferBuffer(device, upload);
             if (vertices != 0) ReleaseGPUBuffer(device, vertices);

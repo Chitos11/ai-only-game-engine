@@ -1,0 +1,149 @@
+using SDL3;
+using static SDL3.SDL;
+
+namespace Engine.Gpu;
+
+/// <summary>A Unicode scalar drawn using an explicitly registered fallback.</summary>
+public readonly record struct FontFallback(string Requested, string Font, int CodePoint);
+
+public sealed partial class FrameDevice
+{
+    /// <summary>Copy one face into device memory. Register normal and bold files separately under the same name.</summary>
+    public void RegisterFont(string name, ReadOnlySpan<byte> bytes, bool bold = false)
+    {
+        CheckOwner();
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        fonts.Register(name, bytes, bold);
+    }
+
+    /// <summary>Try this registered family after the requested font, in order of registration.</summary>
+    public void AddFallbackFont(string name)
+    {
+        CheckOwner();
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        fonts.AddFallback(name);
+    }
+
+    // SDL_ttf reads on demand. Keep both the stream and its pinned storage alive through CloseFont.
+    internal sealed class Face : IDisposable
+    {
+        readonly byte[] buffer;
+        readonly nint stream;
+        int rasterized;
+        public readonly string Name;
+        public readonly bool Bold;
+        public readonly nint Handle;
+
+        public unsafe Face(string name, ReadOnlySpan<byte> bytes, bool bold)
+        {
+            Name = name;
+            Bold = bold;
+            buffer = GC.AllocateUninitializedArray<byte>(bytes.Length, pinned: true);
+            bytes.CopyTo(buffer);
+            fixed (byte* p = buffer) stream = Need(IOFromConstMem((nint)p, (nuint)buffer.Length));
+            try
+            {
+                Handle = TTF.OpenFontIO(stream, false, 16);
+                if (Handle == 0)
+                    throw new ArgumentException($"Cannot open font '{name}': {GetError()}", nameof(bytes));
+            }
+            catch { CloseIO(stream); throw; }
+        }
+
+        public void Select(int size, bool synthetic)
+        {
+            // Changing size flushes SDL_ttf's own raster cache, independent of the GPU pages.
+            if (rasterized >= 256)
+            {
+                Check(TTF.SetFontSize(Handle, size == 1 ? 2 : 1));
+                rasterized = 0;
+            }
+            Check(TTF.SetFontSize(Handle, size));
+            TTF.SetFontStyle(Handle, synthetic ? TTF.FontStyleFlags.Bold : TTF.FontStyleFlags.Normal);
+        }
+
+        public void Rasterized() => rasterized++;
+
+        public void Dispose()
+        {
+            TTF.CloseFont(Handle);
+            CloseIO(stream);
+            GC.KeepAlive(buffer);
+        }
+    }
+
+    internal sealed partial class FontBook
+    {
+        readonly Dictionary<(string Name, bool Bold), Face> faces = [];
+        readonly List<string> fallbacks = [];
+        readonly HashSet<string> unknown = [], synthetic = [];
+        readonly HashSet<FontFallback> substitutions = [];
+        readonly HashSet<int> missing = [];
+        bool initialized;
+
+        public int Skipped { get; private set; }
+
+        public void Register(string name, ReadOnlySpan<byte> bytes, bool bold)
+        {
+            if (bytes.IsEmpty) throw new ArgumentException("Font data is empty.", nameof(bytes));
+            if (faces.ContainsKey((name, bold))) throw new ArgumentException($"Font '{name}' is already registered for this weight.");
+            if (!initialized)
+            {
+                if (!TTF.Init()) throw new InvalidOperationException($"SDL_ttf: {GetError()}");
+                initialized = true;
+            }
+            var face = new Face(name, bytes, bold);
+            try { faces.Add((name, bold), face); }
+            catch { face.Dispose(); throw; }
+        }
+
+        public void AddFallback(string name)
+        {
+            if (Find(name, false) == null) throw new ArgumentException($"Font '{name}' is not registered.", nameof(name));
+            if (fallbacks.Contains(name)) throw new ArgumentException($"Font '{name}' is already a fallback.", nameof(name));
+            fallbacks.Add(name);
+        }
+
+        Face? Find(string name, bool bold) =>
+            faces.GetValueOrDefault((name, bold)) ?? faces.GetValueOrDefault((name, !bold));
+
+        Face? Resolve(Face? primary, bool bold, int scalar)
+        {
+            if (primary != null && TTF.FontHasGlyph(primary.Handle, (uint)scalar)) return primary;
+            foreach (string name in fallbacks)
+            {
+                var face = Find(name, bold)!;
+                if (face != primary && TTF.FontHasGlyph(face.Handle, (uint)scalar)) return face;
+            }
+            return null;
+        }
+
+        public void Begin()
+        {
+            Skipped = 0;
+            unknown.Clear();
+            synthetic.Clear();
+            substitutions.Clear();
+            missing.Clear();
+            foreach (var page in pages) page.Pinned = false;
+        }
+
+        public FramePixels Result(int w, int h, byte[] rgba, int calls) => new(w, h, rgba, Skipped, calls)
+        {
+            MissingFonts = unknown.ToArray(),
+            MissingCodePoints = missing.ToArray(),
+            Fallbacks = substitutions.ToArray(),
+            SyntheticBoldFonts = synthetic.ToArray()
+        };
+
+        public void Dispose()
+        {
+            foreach (var page in pages) page.Dispose();
+            pages.Clear();
+            cache.Clear();
+            foreach (var face in faces.Values) face.Dispose();
+            faces.Clear();
+            if (initialized) TTF.Quit();
+        }
+    }
+}

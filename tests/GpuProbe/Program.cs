@@ -17,6 +17,7 @@ static void Fails<T>(Action run, params string[] words) where T : Exception
 if (args is ["compare", var root])
 {
     Comparison.ComparePlatforms(root);
+    FontProbe.Compare(root);
     return;
 }
 if (args is ["missing"])
@@ -154,9 +155,12 @@ using (var device = new FrameDevice())
     Fails<ObjectDisposedException>(() => device.RegisterImage("one", 1, 1, new byte[4]));
 }
 
+FontProbe.Render(output, images);
+
 for (int i = 0; i < 100; ++i)
 {
     using var device = new FrameDevice();
+    FontProbe.RegisterLifetime(device);
     Check(device.Render(white, 17, 17).Rgba[(8 * 17 + 8) * 4] == 255, "Recreation");
 }
 Console.WriteLine("GPU device lifetime passed 100 iterations");

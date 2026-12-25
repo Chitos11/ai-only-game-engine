@@ -5,7 +5,8 @@ using Engine.Rendering;
 
 static class Reference
 {
-    public static byte[] Draw(Frame2D list, int width, int height, Dictionary<string, ImageData> images)
+    public static byte[] Draw(Frame2D list, int width, int height, Dictionary<string, ImageData> images,
+        Func<Lettering, Font?>? font = null)
     {
         var sources = new Dictionary<string, Bitmap>();
         try
@@ -19,6 +20,7 @@ static class Reference
                 g.ScaleTransform(view.Scale, view.Scale);
                 g.SetClip(new Rectangle(0, 0, list.Width, list.Height));
                 g.SmoothingMode = SmoothingMode.AntiAlias;
+                if (font != null) g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                 FrameRenderer.Draw(g, list, name =>
                 {
                     if (sources.TryGetValue(name, out var image)) return image;
@@ -29,7 +31,7 @@ static class Reference
                     for (int x = 0; x < data.Width; x++, i += 4)
                         image.SetPixel(x, y, Color.FromArgb(p[i+3], p[i], p[i+1], p[i+2]));
                     return image;
-                });
+                }, font);
             }
             return ImageData.Create(width, height, bitmap.GetPixel).Pixels;
         }
