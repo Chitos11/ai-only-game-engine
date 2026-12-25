@@ -132,6 +132,31 @@ $hit = "samples/Relay/data/hit.json"
 - `describe`로 레벨과 입력의 구조를 JSON Schema로 조회한다. 수치 범위 등 게임 규칙은 `validate`로 확인한다. `verify`는 틱 순서대로 `expect`에 지정한 상태 필드만 비교한다. 배열의 길이와 순서도 검사한다. 첫 불일치가 발생하면 표준 출력에 틱, 경로, 기대값, 실제값을 기록하고 코드 1로 종료한다.
 - 저장소의 [v1 입력 파일](samples/Relay/data/win.json)은 양의 틱 수와 이동 방향을 담은 구간의 배열이다. 각 축은 -1, 0, 1 중 하나이며 오른쪽과 아래쪽이 양수다. 대각선 이동 속도는 정규화한다.
 
+### 여러 재생을 한 번에 검사하기
+
+생성한 프로젝트나 각 샘플 폴더에서 실행한다. 첫 명령은 모든 사례를 차례로 검사하고, 두 번째 명령은 `win`만 실행한다.
+
+```sh
+dotnet run -- verify --cases data/cases.json
+dotnet run -- verify --cases data/cases.json --case win
+```
+
+다음은 starter에서 파일 재생과 직접 작성한 입력을 함께 검사하는 예다.
+
+```json
+[
+  { "name": "win", "replay": "data/win.json", "checks": "data/checks.json" },
+  { "name": "step", "inputs": [{ "ticks": 1, "input": { "right": true } }],
+    "observe": [0, 1], "checks": [{ "tick": 1, "expect": { "x": 1 } }] }
+]
+```
+
+- `describe`의 `cases`에서 구조를 확인한다. 한 파일에 이름이 다른 사례를 1~100개 넣는다. 경로는 명령을 실행한 폴더 기준이다.
+- `replay`와 v1 형식의 `inputs` 중 하나를 고른다. `scene`, `entity`, 지원하는 게임의 `seed`, 재생 파일의 `sceneMismatch`(`"allow"`)는 기존 CLI 옵션과 같다.
+- `checks`(검사 파일 또는 배열), `observe`(관찰할 틱 1~20개) 중 하나 이상을 넣는다. 각 배열의 틱은 0부터 허용하며 중복 없이 오름차순으로 적는다.
+- 각 사례는 새 게임에서 시작한다. `observations`에는 각 틱의 `run`과 같은 `state`가 담긴다. 첫 불일치나 도달하지 못한 틱에서 그 사례만 중단하며 앞서 관찰한 값은 남는다.
+- 사례 파일의 형식이 틀리면 게임을 만들기 전에 위치를 표준 오류에 알리고 코드 2로 종료한다. 실행을 시작하면 표준 출력 한 줄에 `ok`, `count`, `failed`, `results`를 반환한다. 통과 0, 불일치 1, 파일 누락 등 입력 오류 2, 게임 예외 3 중 가장 큰 코드로 종료한다. 게임 예외의 `retry`는 해당 사례를 다시 실행할 인자 목록이다.
+
 ### 수정 전후 비교
 
 고치기 전에 `trace`로 기준 기록을 만들고, 고친 뒤 `diff`로 같은 입력을 다시 실행한다. 예를 들어 RELAY 씬에서 `relay.rules.speed`를 240에서 241로 바꾸면 이동 전인 0틱부터 리소스의 `speed`가 달라진다.

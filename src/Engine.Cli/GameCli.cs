@@ -54,6 +54,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         {
             var result = Execute(args, diagnostics);
             output.WriteLine(diagnostics.Serialize(result));
+            if (result is VerificationSummary summary) return summary.ExitCode;
             return result is Mismatch or TraceComparison { Ok: false } ? 1 : 0;
         }
         catch (GameFailure failure)
@@ -124,7 +125,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         {
             ["describe"] = [],
             ["report"] = ["--out", "--scene", "--replay", "--checks", "--entity", "--ticks"],
-            ["verify"] = ["--scene", "--replay", "--checks", "--entity"],
+            ["verify"] = ["--scene", "--replay", "--checks", "--entity", "--cases", "--case"],
             ["validate"] = ["--scene", "--replay"],
             ["run"] = ["--scene", "--replay", "--ticks", "--entity"]
         };
@@ -156,6 +157,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         }
         if (args.Length == 0 || args[0] is "help" or "--help")
             return new { ok = true, commands, support = IssueReport.Support, defaultScene = DefaultScene,
+                cases = "verify --cases FILE [--case NAME] checks and observes independent replays in one invocation.",
                 workflow = commands.ContainsKey("trace")
                     ? "Before editing, run trace --replay FILE --out before.jsonl. " +
                       "After editing, run diff --before before.jsonl --replay FILE. " +
@@ -187,7 +189,16 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             return new { ok = true, commands, Renderers, support = IssueReport.Support, input = GameJson.Schema(typeof(TInput)),
                 components = registry?.Describe() ?? [], resources = registry?.DescribeResources() ?? [],
                 scene = SceneType == null ? registry?.DescribeScene() : GameJson.Schema(SceneType),
-                replay = Replay<TInput>.Schema(), checks = GameJson.Schema(typeof(Checkpoint[])) };
+                replay = Replay<TInput>.Schema(), checks = GameJson.Schema(typeof(Checkpoint[])),
+                cases = VerificationCase<TInput>.Schema(LoadWithSeed != null) };
+
+        if (options.TryGetValue("--cases", out var suite))
+        {
+            if (options.Keys.Any(key => key is not ("--cases" or "--case")))
+                throw new ArgumentException("Use --cases only with --case NAME.");
+            return VerifyCases(suite, options.GetValueOrDefault("--case"));
+        }
+        if (options.ContainsKey("--case")) throw new ArgumentException("--case requires --cases FILE.");
 
         if (options.TryGetValue("--scene-mismatch", out string? policy) &&
             (policy != "allow" || !options.ContainsKey("--replay")))
@@ -217,8 +228,54 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         return StartGame(command, options, diagnostics, requested == null ? null : seed);
     }
 
+    private VerificationSummary VerifyCases(string path, string? selected)
+    {
+        var cases = VerificationCase<TInput>.Read(path, selected, LoadWithSeed != null);
+        var results = new JsonObject[cases.Length];
+        int failed = 0, exitCode = 0;
+        for (int i = 0; i < cases.Length; i++)
+        {
+            var test = cases[i];
+            var diagnostics = new ReplayDiagnostics();
+            var observations = test.Observe.Length > 0 ? new JsonArray() : null;
+            JsonObject row;
+            int code;
+            try
+            {
+                var result = StartGame("verify", test.Options, diagnostics, test.Seed, test: test,
+                    observations: observations);
+                row = JsonObject.Create(GameJson.ToElement(result))!;
+                row.Remove("issueGuide");
+                code = result is Mismatch ? 1 : 0;
+            }
+            catch (GameFailure failure)
+            {
+                row = new JsonObject
+                {
+                    ["ok"] = false, ["tick"] = failure.Tick, ["phase"] = failure.Phase,
+                    ["exception"] = failure.Error.GetType().Name, ["error"] = failure.Message,
+                    ["retry"] = new JsonArray("verify", "--cases", path, "--case", test.Name)
+                };
+                code = 3;
+            }
+            catch (Exception ex) when (IsInputError(ex))
+            {
+                row = new JsonObject { ["ok"] = false, ["error"] = ex.Message };
+                code = 2;
+            }
+            row["name"] = test.Name;
+            if (observations != null) row["observations"] = observations;
+            diagnostics.AddWarnings(row);
+            results[i] = row;
+            if (code != 0) failed++;
+            exitCode = Math.Max(code, exitCode);
+        }
+        return new(results, failed, exitCode);
+    }
+
     private object StartGame(string command, Dictionary<string, string> options, ReplayDiagnostics diagnostics,
-        long? requestedSeed, TraceFile? before = null)
+        long? requestedSeed, TraceFile? before = null, VerificationCase<TInput>? test = null,
+        JsonArray? observations = null)
     {
         // Resolve the recording before construction so the loader gets the right seed and a
         // changed scene is diagnosed even if it no longer passes game-specific validation.
@@ -251,7 +308,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         {
             var initial = hash == null ? null : ReplayMetadata.Capture(game, hash);
             if (recorded != null) diagnostics.CheckGame(recorded, initial!);
-            return RunGame(game, command, options, replay?.Inputs ?? [], initial, diagnostics, before);
+            return RunGame(game, command, options, replay?.Inputs ?? test?.Inputs ?? [], initial, diagnostics, before,
+                test, observations);
         }
         catch (Exception ex) when (IsGameError(ex))
         {
@@ -260,7 +318,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     }
 
     private object RunGame(TGame game, string command, Dictionary<string, string> options,
-        Segment<TInput>[] replay, ReplayMetadata? initial, ReplayDiagnostics diagnostics, TraceFile? before)
+        Segment<TInput>[] replay, ReplayMetadata? initial, ReplayDiagnostics diagnostics, TraceFile? before,
+        VerificationCase<TInput>? test, JsonArray? observations)
     {
         if (command is "inspect" or "snapshot" or "trace" or "diff" && game.Components.Count == 0)
             throw new ArgumentException("This game has no registered components or resources.");
@@ -332,18 +391,12 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             while (game.Tick < target && !game.Finished)
                 game.Step(NextInput());
         }
+        JsonElement State() => GameJson.ToElement(Inspect(game, options.GetValueOrDefault("--entity")));
         if (command == "verify")
         {
-            var checks = Checks.Read(options.GetValueOrDefault("--checks")
-                ?? throw new ArgumentException("verify requires --checks FILE.json."));
-            foreach (var check in checks)
-            {
-                Advance(check.Tick);
-                if (game.Tick != check.Tick) return new Mismatch(game.Tick, "tick", check.Tick, game.Tick);
-                var observed = JsonNode.Parse(GameJson.Write(Inspect(game, options.GetValueOrDefault("--entity"))));
-                if (Checks.Compare(game.Tick, check.Expect, observed) is { } mismatch) return mismatch;
-            }
-            return new { ok = true, game.Tick, checks = checks.Length, game.Finished };
+            var checks = options.TryGetValue("--checks", out var checkFile) ? Checks.Read(checkFile) :
+                test == null ? throw new ArgumentException("verify requires --checks FILE.json.") : test.InlineChecks ?? [];
+            return Checks.Verify(game, Advance, State, checks, test?.Observe ?? [], observations);
         }
         Advance(ticks);
         if (command == "inspect")
@@ -376,7 +429,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             return new { ok = true, game.Tick, image = Path.GetFullPath(path!) };
         }
         // Force lazy state enumeration while the current tick is available for diagnostics.
-        var state = GameJson.ToElement(Inspect(game, options.GetValueOrDefault("--entity")));
+        var state = State();
         return new { ok = true, game.TickRate, game.Tick, game.Finished, state };
     }
 }

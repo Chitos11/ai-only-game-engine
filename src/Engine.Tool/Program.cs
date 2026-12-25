@@ -111,8 +111,7 @@ internal static class Program
                     Path.Combine(staging, "data", "pickup.wav"));
             File.Copy(Path.Combine(Root, "Game.props"), Path.Combine(staging, "Directory.Build.props"));
             File.WriteAllText(Path.Combine(staging, name + ".csproj"), Project.ReplaceLineEndings("\n"));
-            string verify = template == "relay" ? "--replay data/hit.json --entity player" : "--replay data/win.json";
-            string guide = Instructions(verify) +
+            string guide = Instructions() +
                 (action2d ? "\nSee ACTION2D.md for physics on both systems and Windows-only audio and D3D11." : "") +
                 (template == "skyway" ? "\n" + ShaderInstructions : "");
             File.WriteAllText(Path.Combine(staging, "AGENTS.md"), guide.ReplaceLineEndings("\n"));
@@ -152,67 +151,74 @@ internal static class Program
         Use warp for D3D11 software rendering, or cpu to bypass HLSL. Keep THIRD-PARTY-NOTICES.txt with the game.
         """;
 
-    private static string Instructions(string replay) => $"""
+    private static string Instructions() => $$"""
         # Developing this game
 
-        Use the .NET 10 SDK on Windows or Linux. Both support describe, validate, run, verify,
-        inspect, snapshot, trace, diff and report. Run these commands from this directory.
+        After each edit, run this check from the project directory with the .NET 10 SDK.
+
+            dotnet run -- verify --cases data/cases.json
+
+        Append an object like this to the array in data/cases.json to see two states.
+
+            {"name":"start","replay":"data/win.json","observe":[0,1]}
+
+        Add --case start to run it alone. Use a unique name and paths relative to this directory.
+        Supply replay or inline inputs, plus checks (file or array), observe (ticks), or both.
+
+        ## Linux and Windows
+
+        Find input fields, component names and scene, replay and case schemas.
 
             dotnet run -- describe
+
+        Check the scene after editing data/level.json. Keep entities in spawn order.
+
             dotnet run -- validate --scene data/level.json
-            dotnet run -- inspect --replay data/win.json --ticks 15
-            dotnet run -- snapshot --replay data/win.json --ticks 15
+
+        Check the final state. A successful command can still show a loss.
+
             dotnet run -- run --replay data/win.json
-            dotnet run -- verify {replay} --checks data/checks.json
-            dotnet publish -c Release -o ../game-build
 
-        Only the Windows desktop build supports capture, play and recording.
+        Inspect components at a tick. Add --entity ID to focus on one entity.
 
-            dotnet run -- capture --replay data/win.json --ticks 15 --out preview.png
-            dotnet run -- play --record round.json
-            dotnet run -- run --replay round.json
+            dotnet run -- inspect --replay data/win.json --ticks 15
 
-        Running without arguments starts play on Windows and shows help in headless builds. Override the
-        default with dotnet run -p:EngineHeadless=true -- --help or compile for Windows with
-        dotnet build -p:EngineHeadless=false. Keep Directory.Build.props and lib/windows
-        when moving between systems. Put Windows-specific code in *.Windows.cs files.
+        Save a full state in the JSON response for debugging.
 
-        Edit the C# source and data/level.json. Use the scene schema in describe for registered names.
-        List entities in spawn order and supply every coordinate of each vector.
-        Keep the lib directory for builds and ship ENGINE-LICENSE.txt.
-        Use verify after changes. Preserve the first differing tick and entity ID if a check fails.
+            dotnet run -- snapshot --replay data/win.json --ticks 15
 
-        ## Comparing changes
-
-        Before editing code or a scene, save a baseline to a new file.
+        This project may have no Git history. Use fresh filenames inside the project for all outputs.
+        Before editing, record a local trace. It can contain private scene data, inputs and seeds.
 
             dotnet run -- trace --replay data/win.json --out before.jsonl
 
-        After editing, rerun the same inputs and check the first changed tick and field.
+        After editing, find the first changed tick and field. Exit 0 means the traces match.
 
             dotnet run -- diff --before before.jsonl --replay data/win.json
 
-        Exit 0 means the sampled values, hashes, inputs and endings match. On exit 1, read
-        tick, differences and input. Use --after other.jsonl instead of --replay to compare files.
-        Keep traces local. They can contain private scene data, inputs and seeds.
+        Draft a local issue if the engine blocks development.
 
-        ## Recording and replay
+            dotnet run -- report --out issue.md
 
-        Pick a new recording filename each time. The bundled v1 files are input arrays.
-        Play saves v2 with the initial scene hash, tick rate, versions and the last round's inputs.
-        Restart from the same scene and seed and clear the previous inputs. Keep the starting scene.
-        Use validate --scene data/level.json for sceneHash and describe for both replay formats.
-        A different scene fails with exit 2. Use --scene-mismatch allow only for a deliberate edit.
-        Read warnings for allowed edits and version differences. Tick rates and seeds must match.
+        Read [REPORTING.md](REPORTING.md), redact private details and check for duplicates.
+        Only with permission, submit through {{IssueReport.Form}}
+
+        ## Windows
+
+        Play and record the last round as a v2 replay. Keep the starting scene and seed.
+
+            dotnet run -- play --record round.json
+
+        Capture a frame with the desktop renderer.
+
+            dotnet run -- capture --replay data/win.json --ticks 15 --out preview.png
+
+        Linux defaults to headless. There, EngineHeadless=false targets Windows and needs
+        a download of Microsoft.WindowsDesktop.App.Ref unless the reference pack is cached.
+        Keep Directory.Build.props, lib and ENGINE-LICENSE.txt. Use *.Windows.cs for desktop code.
+
+        V2 checks scene hash, tick rate and seed. Use --scene-mismatch allow only for deliberate edits.
         This template has no random resource. To support --seed, supply GameCli.LoadWithSeed and
         initialize engine.random from the supplied seed. V2 restores it automatically.
-
-        ## Engine issues
-
-        If the engine blocks development, read [REPORTING.md](REPORTING.md).
-        Run `dotnet run -- report --out issue.md` to prepare a local draft.
-        Review the contents, remove private details and check for duplicates.
-        With permission, submit through {IssueReport.Form}
-        Otherwise keep the draft local and give its path to the operator.
         """;
 }

@@ -13,7 +13,7 @@ from processes import Session
 DOCS = ("README.md", "AGENTS.md", "docs/hybrid.md", "docs/platforms.md",
         "docs/action2d.md", "docs/3d.md", "docs/REPORTING.md")
 COMMANDS = """bash sh cat cmp cp cut date diff dirname echo env false find git grep head id
-ls mkdir mv patch printf pwd python3 readlink realpath rm sed sort stat tail tee test touch
+ls mkdir mktemp mv patch printf pwd python3 readlink realpath rm sed sort stat tail tee test touch
 tr true uname uniq wc xargs bwrap basename chmod ln sleep awk tar gzip timeout which""".split()
 
 

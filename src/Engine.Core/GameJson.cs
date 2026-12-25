@@ -30,7 +30,9 @@ public static class GameJson
 
     internal static void Write<T>(Stream stream, T value) => JsonSerializer.Serialize(stream, value, Options);
     internal static JsonSerializerOptions CopyOptions() => new(Options);
-    internal static T? FromElement<T>(JsonElement value) => value.Deserialize<T>(Options);
+
+    /// <summary>Read a nested value using the same strict rules as a standalone game document.</summary>
+    public static T? FromElement<T>(JsonElement value) => value.Deserialize<T>(Options);
 
     public static JsonElement ToElement<T>(T value) => JsonSerializer.SerializeToElement(value, Options);
 

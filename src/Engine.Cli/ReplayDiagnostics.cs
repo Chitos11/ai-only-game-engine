@@ -51,7 +51,13 @@ internal sealed class ReplayDiagnostics
     {
         if (_warnings.Count == 0) return GameJson.Write(result);
         var body = JsonObject.Create(GameJson.ToElement(result))!;
-        body["warnings"] = new JsonArray(_warnings.Select(w => (JsonNode)w.Message).ToArray());
+        AddWarnings(body);
         return GameJson.Write(body);
+    }
+
+    public void AddWarnings(JsonObject body)
+    {
+        if (_warnings.Count != 0)
+            body["warnings"] = new JsonArray(_warnings.Select(w => (JsonNode)w.Message).ToArray());
     }
 }

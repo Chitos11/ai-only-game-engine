@@ -14,18 +14,51 @@ internal sealed record Mismatch(long Tick, string Path, JsonNode? Expected, Json
 
 internal static class Checks
 {
-    public static Checkpoint[] Read(string path)
+    public static Checkpoint[] Read(string path) => Validate(GameJson.Read<Checkpoint[]>(path));
+
+    public static Checkpoint[] Validate(Checkpoint[] checks, string? path = null)
     {
-        var checks = GameJson.Read<Checkpoint[]>(path);
-        if (checks.Length == 0) throw new InvalidDataException("Expected at least one checkpoint.");
+        Exception Invalid(string suffix, string message) => path == null
+            ? new InvalidDataException(message) : new JsonException(message, path + suffix, null, null);
+
+        if (checks.Length == 0) throw Invalid("", "Expected at least one checkpoint.");
+        const string rule = "Use strictly increasing non-negative ticks and non-empty expect objects.";
         long previous = -1;
-        foreach (var check in checks)
+        for (int i = 0; i < checks.Length; i++)
         {
-            if (check is null || check.Tick <= previous || check.Expect is not { Count: > 0 })
-                throw new InvalidDataException("Use strictly increasing non-negative ticks and non-empty expect objects.");
+            var check = checks[i];
+            if (check is null) throw Invalid($"[{i}]", rule);
+            if (check.Tick <= previous) throw Invalid($"[{i}].tick", rule);
+            if (check.Expect is not { Count: > 0 }) throw Invalid($"[{i}].expect", rule);
             previous = check.Tick;
         }
         return checks;
+    }
+
+    // A checkpoint and observation at the same tick must see one snapshot of the game.
+    public static object Verify<T>(Simulation<T> game, Action<long> advance, Func<JsonElement> inspect,
+        Checkpoint[] checks, long[] observe, JsonArray? observations) where T : struct
+    {
+        int i = 0, j = 0;
+        while (i < checks.Length || j < observe.Length)
+        {
+            long tick = Math.Min(i < checks.Length ? checks[i].Tick : long.MaxValue,
+                j < observe.Length ? observe[j] : long.MaxValue);
+            advance(tick);
+            if (game.Tick != tick) return new Mismatch(game.Tick, "tick", tick, game.Tick);
+            var state = JsonNode.Parse(inspect().GetRawText());
+            if (j < observe.Length && observe[j] == tick)
+            {
+                observations!.Add(new JsonObject { ["tick"] = tick, ["state"] = state });
+                j++;
+            }
+            if (i < checks.Length && checks[i].Tick == tick)
+            {
+                if (Compare(tick, checks[i].Expect, state) is { } mismatch) return mismatch;
+                i++;
+            }
+        }
+        return new { ok = true, game.Tick, checks = checks.Length, game.Finished };
     }
 
     public static Mismatch? Compare(long tick, JsonNode? expected, JsonNode? actual, string path = "state")

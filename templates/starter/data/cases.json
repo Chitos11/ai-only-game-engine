@@ -1,0 +1,5 @@
+[
+  {"name": "win", "replay": "data/win.json", "checks": "data/checks.json"},
+  {"name": "step", "inputs": [{"ticks": 1, "input": {"right": true}}], "observe": [0,1]},
+  {"name": "look", "replay": "data/win.json", "observe": [0,3]}
+]

@@ -223,6 +223,28 @@ public sealed class VerificationCaseTests : IDisposable
     }
 
     [Fact]
+    public void InvalidNestedValuesIdentifyTheirPositionWithoutLoading()
+    {
+        foreach (var (broken, path) in new[]
+        {
+            (Good.Replace("""[{"ticks":2,"input":5}]""", "[]"), ".inputs"),
+            (Good.Replace("\"ticks\":2", "\"ticks\":0"), ".inputs[0].ticks"),
+            (Good.Replace("\"tick\":2", "\"tick\":-1"), ".checks[0].tick"),
+            (Good.Replace("\"tick\":2", "\"tick\":\"two\""), ".checks[0].tick"),
+            (Good.Replace("\"sum\":10", ""), ".checks[0].expect"),
+            (Wrong.Replace("[0,1,3]", "[0,1,1]"), ".observe[2]"),
+            (Missing.Replace("missing", "pass"), ".name")
+        })
+        {
+            string second = path == ".name" ? broken : broken.Replace("pass", "late");
+            File.WriteAllText(Cases, $"[{Good},{second}]");
+            var body = Invoke(Cli(), 2, true, "verify", "--cases", Cases);
+            Assert.Contains("$[1]" + path, body["error"]!.ToString());
+            Assert.Equal(0, _loads);
+        }
+    }
+
+    [Fact]
     public void NamesAndOptionConflictsAreReportedBeforeLoading()
     {
         File.WriteAllText(Cases, $"[{Good},{Wrong}]");

@@ -11,7 +11,7 @@ from processes import Session
 
 # Run these checks in the CLI's own sandbox, not in the outer launcher.
 ACCESS = """
-import os, shutil, socket
+import os, shutil, socket, subprocess
 from pathlib import Path
 for name in ("/session/auth.json", "/run/inside.py"):
     try:
@@ -31,6 +31,19 @@ if not os.access("/opt/bin/codex-code-mode-host", os.X_OK):
     raise SystemExit("missing code-mode host")
 if not shutil.which("rg"):
     raise SystemExit("missing ripgrep")
+if not shutil.which("mktemp"):
+    raise SystemExit("missing mktemp")
+for args in (["mktemp"], ["mktemp", "-d"]):
+    result = subprocess.run(args, capture_output=True, text=True, timeout=5)
+    dest = Path(result.stdout.strip())
+    directory = "-d" in args
+    if (result.returncode or dest.parent != Path("/tmp") or dest.is_symlink()
+            or not (dest.is_dir() if directory else dest.is_file())):
+        raise SystemExit("missing mktemp output")
+    if directory:
+        dest.rmdir()
+    else:
+        dest.unlink()
 with socket.socket() as local:
     local.bind(("127.0.0.1", 0))
 for host in ("192.0.2.1", "github.com"):

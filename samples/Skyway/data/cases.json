@@ -1,0 +1,4 @@
+[
+  {"name": "win", "replay": "data/win.json", "checks": "data/checks.json"},
+  {"name": "fall", "replay": "data/fall.json", "checks": [{"tick": 87, "expect": {"status": "fell"}}]}
+]

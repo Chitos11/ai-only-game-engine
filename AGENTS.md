@@ -11,6 +11,31 @@ Default startup opens a window on Windows and prints help on Linux. Use `-p:Engi
 
 For platformers see [SUNPOST](samples/Sunpost.Game/CourierGame.cs). For the perspective camera, collision and mesh API see [SKYWAY](docs/3d.md). On Windows, run `./tools/Package-Windows.ps1 -CheckOnly` to verify generated projects without distributing a build.
 
+## Finding code and tests
+
+| Change | Start here | Related tests | Check from the repository root |
+|---|---|---|---|
+| Replay format | `src/Engine.Core/Replay.cs` | `tests/Engine.Tests/ReplayTests.cs` | `dotnet test tests/Engine.Tests -c Release --filter FullyQualifiedName~Replay` |
+| Trace and diff | `src/Engine.Cli/TraceDiff.cs` | `tests/Engine.Tests/TraceDiffTests.cs` | `dotnet test tests/Engine.Tests -c Release --filter FullyQualifiedName~Trace` |
+| Scenes | `src/Engine.Core/RegisteredScene.cs` | `tests/Engine.Tests/RegisteredSceneTests.cs` | `dotnet test tests/Engine.Tests -c Release --filter FullyQualifiedName~Scene` |
+| Snapshots and components | `src/Engine.Core/WorldSnapshot.cs`, `src/Engine.Core/ComponentRegistry.cs` | `tests/Engine.Tests/SnapshotTests.cs`, `tests/Engine.Tests/ComponentTests.cs` | `dotnet test tests/Engine.Tests -c Release --filter FullyQualifiedName~Snapshot` |
+| Random streams | `src/Engine.Core/RandomStreams.cs` | `tests/Engine.Tests/RandomStreamTests.cs` | `dotnet test tests/Engine.Tests -c Release --filter FullyQualifiedName~RandomStream` |
+| CLI and verification | `src/Engine.Cli/GameCli.cs`, `src/Engine.Cli/VerificationCases.cs` | `tests/Engine.Tests/VerificationCaseTests.cs` | `dotnet test tests/Engine.Tests -c Release --filter FullyQualifiedName~VerificationCase` |
+| Generator and templates | `src/Engine.Tool/Program.cs`, `templates/starter/Demo.cs` | `tests/Engine.Tests/StarterTests.cs`, `tests/check_platform.py` | `dotnet test tests/Engine.Tests -c Release --filter FullyQualifiedName~Starter` |
+
+## Building on Linux
+
+With the .NET 10 SDK and test dependencies cached, build and run the headless tests offline.
+Inside a generated project, use its own guide and the default `dotnet build`.
+
+```sh
+dotnet build tests/Engine.Tests -c Release -p:NuGetAudit=false -p:RestoreIgnoreFailedSources=true
+dotnet test tests/Engine.Tests -c Release --no-build
+dotnet build samples/Relay -c Release
+```
+
+The full solution includes desktop projects. On Linux, use `dotnet build GameEngine.slnx -c Release -p:EnableWindowsTargeting=true` with the Windows targeting pack and dependencies cached or a working package source. Explicitly setting `EngineHeadless=false` also needs the Windows reference pack. An offline restore can fail with NU1100 for `Microsoft.WindowsDesktop.App.Ref`. Run `python3 tests/check_platform.py projects` with those dependencies to check the generated projects. Desktop execution and packaging require Windows.
+
 ## Reporting a problem upstream
 
 Read [REPORTING.md](docs/REPORTING.md) for the exact CLI and GitHub steps. Run a game with `report --out issue.md` to generate a local draft. The engine never submits issues automatically.
