@@ -171,6 +171,26 @@ public sealed class FrameVerificationTests : IDisposable
         Run(Game(Draw), 2, "verify", "--checks", Write("""[{"tick":0,"frame":[""" + invalid + "]}]", scenario + ".json"));
     }
 
+    [Theory]
+    [InlineData("$", "[]")]
+    [InlineData("$[0]", "[null]")]
+    [InlineData("$[0].expect", """[{"tick":0,"expect":{}}]""")]
+    [InlineData("$[1].tick", """[{"tick":0,"expect":{"x":0}},{"tick":0,"expect":{"x":0}}]""")]
+    [InlineData("$[0].tick", """[{"tick":"oops","expect":{"x":0}}]""")]
+    [InlineData("$[0].frame", """[{"tick":0,"frame":[]}]""")]
+    [InlineData("$[0].frame[0].text", """[{"tick":0,"frame":[{"name":"score","text":null}]}]""")]
+    [InlineData("$[0].frame[1]", """[{"tick":0,"frame":[{"name":"a","visible":true},{"name":"b"}]}]""")]
+    public void CheckErrorsLocateTheSameFieldInFilesAndInlineCases(string path, string checks)
+    {
+        var cli = Game(Draw);
+        var file = Run(cli, 2, "verify", "--checks", Write(checks));
+        var suite = """[{"name":"bad","inputs":[{"ticks":1,"input":{"right":true}}],"checks":CHECKS}]""";
+        var inline = Run(cli, 2, "verify", "--cases", Write(suite.Replace("CHECKS", checks), "cases.json"));
+        string message = file["error"]!.ToString();
+        Assert.StartsWith(path + ": ", message);
+        Assert.Equal("$[0].checks" + message[1..], inline["error"]!.ToString());
+    }
+
     [Fact]
     public void InlineAndFileChecksIsolateMissingDrawAndGameFailures()
     {
