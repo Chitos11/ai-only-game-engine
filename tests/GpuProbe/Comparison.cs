@@ -81,18 +81,22 @@ static class Comparison
                     throw new InvalidDataException($"Wrong dimensions for {s.Name}");
                 return bytes[8..];
             }
-            var reference = Load("windows", "gdi");
+            bool cpu = s.Name == "bilinear";
+            string source = cpu ? "cpu" : "gdi";
+            var reference = Load("windows", source);
+            if (cpu && !reference.AsSpan().SequenceEqual(Load("linux", source)))
+                throw new InvalidDataException("CPU bilinear references differ");
             var win = Load("windows", "gpu");
             var linux = Load("linux", "gpu");
-            Png.Save(Path.Combine(output, $"{s.Name}-gdi.png"), s, reference);
-            var limits = AgainstGdi(s.Name);
+            Png.Save(Path.Combine(output, $"{s.Name}-{source}.png"), s, reference);
+            var limits = cpu ? new Limits(1, 1) : AgainstGdi(s.Name);
             foreach (var (system, candidate) in new[] { ("windows", win), ("linux", linux) })
             {
                 var diff = new byte[win.Length];
                 var stats = Measure(s, reference, candidate, diff);
                 Png.Save(Path.Combine(output, $"{s.Name}-{system}.png"), s, candidate);
                 Png.Save(Path.Combine(output, $"{s.Name}-{system}-diff.png"), s, diff);
-                Console.WriteLine($"GDI {s.Name} {system} {stats.Inside:F4} {stats.Edge:F4} {stats.Outliers:F4}%");
+                Console.WriteLine($"{source.ToUpperInvariant()} {s.Name} {system} {stats.Inside:F4} {stats.Edge:F4} {stats.Outliers:F4}%");
                 if (!stats.Within(limits)) errors.Add(s.Name + "-" + system);
                 if (s.Name != "order") continue;
                 foreach (string fault in new[] { "move", "swap", "clip", "blend", "channels" })

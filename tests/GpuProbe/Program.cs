@@ -48,6 +48,7 @@ using (var device = new FrameDevice())
         f.Sprite("tile", new(2, 2, 3, 3), new(0, 0, 10, 10)))), "command 0", "tile");
 
     Pitch.Check(device);
+    SpriteSampling.Check(device);
     foreach (var scene in Scenes.All())
     {
         var list = Scenes.WithoutText(scene.Frame);
@@ -60,8 +61,14 @@ using (var device = new FrameDevice())
         Check(first.DrawCalls > 0 && first.Rgba.Length == scene.Width * scene.Height * 4, scene.Name);
         Console.WriteLine($"GPU scene {scene.Name} draws={first.DrawCalls} text={text.SkippedText}");
         Comparison.Record(output, scene, "gpu", first.Rgba);
+        if (scene.Name == "bilinear")
+        {
+            var expected = SpriteSampling.Reference(scene, images["tile"]);
+            SpriteSampling.CheckScene(first.Rgba, expected);
+            Comparison.Record(output, scene, "cpu", expected);
+        }
 #if WINDOWS
-        Comparison.Record(output, scene, "gdi", Reference.Draw(list, scene.Width, scene.Height, images));
+        else Comparison.Record(output, scene, "gdi", Reference.Draw(list, scene.Width, scene.Height, images));
 #endif
         if (scene.Name == "fit")
         {
@@ -116,7 +123,9 @@ using (var device = new FrameDevice())
         using var style = f.Group(smooth: false, pixelated: false);
         f.Sprite("mask", new(0, 0, 2, 1), new(0, 0, 160, 1));
     })).Rgba;
-    Check(edge[40 * 4] is >= 129 and <= 132 && edge[40 * 4 + 1] <= 6, "Transparent bilinear edge");
+    // The two pixel centers on either side of the midpoint straddle 50% opacity.
+    foreach (int x in new[] { 79, 80 })
+        Check(edge[x * 4] is >= 129 and <= 132 && edge[x * 4 + 1] <= 6, "Transparent bilinear edge");
 
     var many = Scenes.List(f =>
     {

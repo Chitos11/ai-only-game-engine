@@ -84,13 +84,12 @@ internal static class Scenes
         yield return Small("radial", f => f.RadialGradient(new(8, 6, 144, 84), Gold, Blue));
         yield return Small("sprites", f =>
         {
-            using (f.Group(pixelated: true))
-            {
-                f.Sprite("tile", new(0, 0, 4, 4), new(6, 6, 72, 84), flipX: true, flipY: true);
-                f.Sprite("tile", new(1, 1, 2, 2), new(84, 4, 64, 40), tint: Color.FromArgb(160, 205, 160, 250));
-            }
-            f.Sprite("tile", new(0, 0, 4, 4), new(84, 49, 64, 40));
+            using var style = f.Group(pixelated: true);
+            f.Sprite("tile", new(0, 0, 4, 4), new(6, 6, 72, 84), flipX: true, flipY: true);
+            f.Sprite("tile", new(1, 1, 2, 2), new(84, 4, 64, 40), tint: Color.FromArgb(160, 205, 160, 250));
         });
+        // GDI+ samples outside the source rectangle. Compare this draw to a CPU oracle.
+        yield return Small("bilinear", f => f.Sprite("tile", new(0, 0, 4, 4), new(84, 49, 64, 40)));
         yield return Small("clip", f =>
         {
             using var pos = f.Translate(80, 48);
