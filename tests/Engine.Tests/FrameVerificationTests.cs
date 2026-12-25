@@ -148,26 +148,27 @@ public sealed class FrameVerificationTests : IDisposable
     }
 
     [Theory]
-    [InlineData("""{}""")]
-    [InlineData("""{"visible":true}""")]
-    [InlineData("""{"name":"score"}""")]
-    [InlineData("""{"name":" ","text":"a"}""")]
-    [InlineData("""{"entity":"","visible":false}""")]
-    [InlineData("""{"name":"score","visible":true,"colour":"red"}""")]
-    [InlineData("""{"name":"score","text":null,"visible":true}""")]
-    [InlineData("""{"name":"score","visible":null,"text":"a"}""")]
-    [InlineData("""{"name":"score","text":"a","text":"b"}""")]
-    [InlineData("""{"name":"score","topAt":{"x":1}}""")]
-    [InlineData("""{"name":"score","topAt":{"x":"NaN","y":0}}""")]
-    [InlineData("""{"name":"score","topAt":{"x":NaN,"y":0}}""")]
-    [InlineData("""{"name":"score","topAt":{"x":1e100,"y":0}}""")]
-    [InlineData("""{"name":"score","inside":{"x":0,"y":0,"width":-1,"height":2}}""")]
-    [InlineData("""{"name":"score","inside":{"x":0,"y":0,"width":1,"height":-2}}""")]
-    [InlineData("""{"name":"score","inside":{"x":0,"y":0,"width":1,"height":2,"z":3}}""")]
-    [InlineData("null")]
-    public void BadFrameConditionsAreInputErrors(string invalid)
+    // TRX truncates long arguments. Keep a unique case name before each JSON value.
+    [InlineData("empty", """{}""")]
+    [InlineData("no-target", """{"visible":true}""")]
+    [InlineData("no-condition", """{"name":"score"}""")]
+    [InlineData("blank-name", """{"name":" ","text":"a"}""")]
+    [InlineData("blank-entity", """{"entity":"","visible":false}""")]
+    [InlineData("unknown-condition", """{"name":"score","visible":true,"colour":"red"}""")]
+    [InlineData("null-text", """{"name":"score","text":null,"visible":true}""")]
+    [InlineData("null-visible", """{"name":"score","visible":null,"text":"a"}""")]
+    [InlineData("duplicate-key", """{"name":"score","text":"a","text":"b"}""")]
+    [InlineData("missing-y", """{"name":"score","topAt":{"x":1}}""")]
+    [InlineData("quoted-nan", """{"name":"score","topAt":{"x":"NaN","y":0}}""")]
+    [InlineData("nan", """{"name":"score","topAt":{"x":NaN,"y":0}}""")]
+    [InlineData("infinity", """{"name":"score","topAt":{"x":1e100,"y":0}}""")]
+    [InlineData("negative-width", """{"name":"score","inside":{"x":0,"y":0,"width":-1,"height":2}}""")]
+    [InlineData("negative-height", """{"name":"score","inside":{"x":0,"y":0,"width":1,"height":-2}}""")]
+    [InlineData("unknown-coordinate", """{"name":"score","inside":{"x":0,"y":0,"width":1,"height":2,"z":3}}""")]
+    [InlineData("null-condition", "null")]
+    public void BadFrameConditionsAreInputErrors(string scenario, string invalid)
     {
-        Run(Game(Draw), 2, "verify", "--checks", Write("""[{"tick":0,"frame":[""" + invalid + "]}]"));
+        Run(Game(Draw), 2, "verify", "--checks", Write("""[{"tick":0,"frame":[""" + invalid + "]}]", scenario + ".json"));
     }
 
     [Fact]
