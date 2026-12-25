@@ -43,7 +43,7 @@ GPT는 `queue.json`을 고치지 않는다. 대신 보고서 첫 줄로 상태�
 1. **한 번에 작업 하나만 한다.** 검토가 끝나기 전에 다음 작업을 시작하지 않는다.
 2. 새 작업은 `base_commit`에서 시작한다. 이전 작업이 `main`에 병합되지 않았어도 통과한 커밋 위에서 이어간다.
 3. `main` 병합은 GPT가 아래 병합 절차로만 한다. 승인되지 않은 커밋은 `main`에 올리지 않는다.
-4. 강제 푸시, 테스트 삭제·건너뛰기, 기존 재생 결과 변경은 금지한다.
+4. 강제 푸시(아래 브랜치 삭제 절차의 조건부 삭제는 제외), 테스트 삭제·건너뛰기, 기존 재생 결과 변경은 금지한다.
 5. 같은 작업이 3번 반려되면 `needs_user`로 바꾼다.
 6. 바뀐 것이 없으면 커밋하지 않는다.
 7. 공개 저장소이므로 비공개 정보, 인증 정보, 개인 경로를 적지 않는다.
@@ -93,6 +93,45 @@ GPT는 `queue.json`을 고치지 않는다. 대신 보고서 첫 줄로 상태�
 
 4. 두 번째 명령이 실패하면 `main`에 다른 변경이 들어온 것이다. 병합하거나 강제로 올리지 않고, 현재 작업의 보고서에 `status: blocked`로 알린다.
 5. 병합 후 `main`의 CI를 확인한다. 실패하면 새 작업을 시작하지 않고 `status: blocked`로 알린다. 임의로 되돌리지 않는다.
+
+`main`에는 GitHub 보호 규칙이 걸려 있다(강제 푸시와 삭제 금지, `windows`·`linux`·`compare` 검사 필수). 규칙이 푸시를 거부하면 우회하거나 설정을 바꾸지 않고 `blocked`로 알린다. 이 규칙은 Claude의 승인 여부를 확인하지 못하므로 `accepted` 확인을 생략하지 않는다.
+
+## 브랜치, 태그, 문서 (GPT)
+
+사용자가 승인한 상시 규칙이다 (2026-12-25). 병합 절차 뒤에 이어서 한다. 상태가 `needs_user`여도 병합과 함께 실행한다. `paused`면 하지 않는다.
+
+### 끝난 브랜치 삭제
+
+아래를 모두 만족하는 원격 브랜치만 지운다. 하나라도 확인할 수 없으면 남긴다.
+
+1. 이름이 `engine/`으로 시작한다.
+2. `queue.json`의 `keep_branches`에 없고 `current.branch`도 아니다.
+3. 브랜치의 최신 커밋이 `origin/main`에 포함돼 있다. 승인된 커밋 뒤에 병합되지 않은 커밋이 있으면 지우지 않는다.
+4. `origin/main` 최신 커밋의 CI가 성공했다.
+5. 열린 PR의 head나 base가 아니다.
+
+확인한 커밋을 지정해 지운다. 그 사이에 새 커밋이 올라오면 삭제가 거부된다. 여기 쓴 `--force-with-lease`는 삭제에만 허용한다.
+
+```text
+git fetch --prune origin
+git merge-base --is-ancestor origin/engine/<이름> origin/main
+git push --force-with-lease=refs/heads/engine/<이름>:<확인한 커밋> origin :refs/heads/engine/<이름>
+```
+
+처음 정리할 때는 지운 브랜치와 커밋 해시를 다음 보고서에 적는다. 측정용 작업 트리와 비공개 자료 같은 로컬 파일은 이 규칙으로 지우지 않는다.
+
+### 단계별 태그
+
+`queue.json`의 `tags`에 적힌 것만 만든다. 커밋이 `origin/main`에 포함돼 있고 같은 이름의 태그가 없을 때 주석 태그로 올린다. 이미 있는 태그는 옮기거나 지우지 않는다. 다른 커밋을 가리키면 `blocked`로 알린다.
+
+```text
+git tag -a <name> <commit> -m "<message>"
+git push origin refs/tags/<name>
+```
+
+### 문서를 `main`에 반영
+
+로드맵과 작업 기록은 단계의 마지막 작업에서 `main`에 반영한다. Claude가 작업 문서에 원본 커밋을 적으면, GPT는 그 커밋의 파일을 내용 변경 없이 작업 브랜치에 복사한다. 대상은 `docs/general-engine-roadmap.md`, `ai/README.md`, `ai/tasks/`, `ai/reviews/`다. `ai/queue.json`, `ai/requests.md`, `ai/prompts/`는 옮기지 않는다. `main`의 사본은 기록용이고, **지시와 승인은 계속 Claude 브랜치에서만 읽는다.**
 
 ## 사용자 요청 처리
 

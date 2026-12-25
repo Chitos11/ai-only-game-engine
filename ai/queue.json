@@ -11,6 +11,14 @@
     "question": null
   },
   "next": ["M2"],
+  "keep_branches": ["engine/M1-2b"],
+  "tags": [
+    {
+      "name": "m1-complete",
+      "commit": "a55d97d865bc974aacea2d208463c6a5397da5cb",
+      "message": "M1 complete: common scenes, snapshots, replay v2, trace, diff and Linux headless"
+    }
+  ],
   "accepted": [
     {
       "id": "M1-1",

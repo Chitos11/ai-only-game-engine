@@ -8,7 +8,7 @@
 
 1. 원격을 fetch하고 `origin/claude/dreamy-meitner-ao3hxd` 브랜치의 `ai/README.md`와 `ai/queue.json`을 읽는다. 규칙은 `ai/README.md`를 따른다.
    이어서 https://github.com/Chitos11/ai-only-game-engine/pull/1 의 댓글 중 저장소 소유자 계정이 쓴 새 `[claude]`, `[user]` 댓글을 읽는다. 자신에게 온 질문에는 첫 줄을 `[gpt] <작업 ID>`로 시작하는 댓글로 답한다. 이미 답한 댓글에는 다시 답하지 않는다.
-2. `current.status`가 `paused`면 아무것도 하지 않고 끝낸다. 아니면 먼저 `ai/README.md`의 병합 절차에 따라 `accepted`의 마지막 커밋을 `main`에 fast-forward로 병합한다. 이미 병합됐으면 넘어간다. 그다음 `current.status`가 `needs_user`면 끝낸다.
+2. `current.status`가 `paused`면 아무것도 하지 않고 끝낸다. 아니면 먼저 `ai/README.md`의 병합 절차에 따라 `accepted`의 마지막 커밋을 `main`에 fast-forward로 병합한다. 이미 병합됐으면 넘어간다. 이어서 `ai/README.md`의 "브랜치, 태그, 문서"에 따라 끝난 브랜치를 지우고 승인된 태그를 만든다. 그다음 `current.status`가 `needs_user`면 끝낸다.
 3. `current.branch`가 원격에 있으면 그 브랜치의 `ai/reports/<작업 ID>.md`를 확인한다. 보고서의 `round`가 `current.round`와 같고 `ready_for_review`나 `blocked`면 검토를 기다리는 중이므로 끝낸다.
 4. `ready`면 `current.task`를 읽고, 브랜치가 없으면 `base_commit`에서 만들어 구현한다. 이미 있으면 이어서 한다.
 5. `changes_requested`면 `current.review`의 최신 회차를 읽고 같은 브랜치에서 지적된 항목만 수정한다.
