@@ -48,6 +48,53 @@ public sealed class BindingWindowTests
         Assert.Equal(0, controls.State.Axis("move"));
     }
 
+    [Fact]
+    public void EmptyPadSlotWaitsTwoSecondsButConnectedPadIsReadEveryTick()
+    {
+        var controls = new WindowsControls(CourierControls.Create(
+            Path.Combine(AppContext.BaseDirectory, "Sunpost", "input.json")).Load());
+        var state = controls.State;
+        HashSet<Keys> keys = [], taps = [];
+        int reads = 0;
+        var pad = new PadState(PadButton.A, Vector2.One, Connected: false);
+        PadState Read() { reads++; return pad; }
+        void Tick(long ms) => controls.Poll(keys, taps, ms, Read);
+
+        Tick(0);
+        Assert.Equal(1, reads);
+        Assert.False(state.Down("jump"));
+        Assert.Equal(0, state.Axis("move"));
+        pad = pad with { Connected = true };
+        keys.Add(Keys.A);
+        for (int i = 1; i < 120; i++) Tick(i * 1000 / 60);
+        Tick(1999);
+        Assert.Equal(1, reads);
+        Assert.Equal(-1, state.Direction("move"));
+        keys.Clear();
+        Tick(2000);
+        Assert.Equal(2, reads);
+        Assert.True(state.Pressed("jump"));
+        Assert.Equal(1, state.Axis("move"));
+        Tick(2000); // Two catch-up ticks can share a wall-clock timestamp.
+        Assert.Equal(3, reads);
+        Assert.False(state.Pressed("jump"));
+
+        pad = pad with { Connected = false };
+        Tick(2016);
+        Assert.Equal(4, reads);
+        Assert.True(state.Released("jump"));
+        Assert.Equal(0, state.Axis("move"));
+        pad = pad with { Connected = true };
+        Tick(4015);
+        Assert.Equal(4, reads);
+        Assert.False(state.Down("jump"));
+        Assert.False(state.Released("jump"));
+        Tick(4016);
+        Assert.Equal(5, reads);
+        Assert.True(state.Pressed("jump"));
+        Assert.Equal(1, state.Axis("move"));
+    }
+
     [DllImport("user32.dll", EntryPoint = "PostMessageW", ExactSpelling = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern bool PostMessage(nint handle, uint message, nint key, nint flags);

@@ -20,12 +20,12 @@ public sealed class InputBindingTests : IDisposable
     private InputProfile<Input> Profile => new(PathName, ["jump"], ["move"],
         state => new Input(state.Direction("move") == 1));
 
-    private GameCli<Demo, Input> Game(bool enabled = true) => new()
+    private GameCli<Demo, Input> Game(bool enabled = true, InputProfile<Input>? profile = null) => new()
     {
         DefaultScene = Path.Combine(AppContext.BaseDirectory, "starter", "level.json"),
         Load = file => new Demo(File.ReadAllText(file)),
         Inspect = (game, id) => game.Snapshot(id),
-        Controls = enabled ? Profile : null,
+        Controls = enabled ? profile ?? Profile : null,
         Play = (_, _) => throw new Exception("Should reject invalid controls before opening the window")
     };
 
@@ -96,6 +96,26 @@ public sealed class InputBindingTests : IDisposable
         File.WriteAllText(PathName, Valid.Replace(before, after));
         foreach (string command in new[] { "input", "validate", "play" })
             Assert.StartsWith(path + ":", Run(Game(), 2, command)["error"]!.ToString());
+    }
+
+    [Fact]
+    public void UndeclaredActionsInTheConversionFailBeforePlayOrAQuery()
+    {
+        // A held Space would hide the missing second name if only the requested state were evaluated.
+        var profile = new InputProfile<Input>(PathName, ["jump"], [],
+            state => new Input(state.Down("jump") || state.Down("dash")));
+        var cli = Game(profile: profile);
+        foreach (string command in new[] { "validate", "input", "play" })
+            Assert.StartsWith("$.buttons.dash:", Run(cli, 2, command)["error"]!.ToString());
+        Assert.StartsWith("$.buttons.dash:", Run(cli, 2, "input", "--keys", "Space")["error"]!.ToString());
+    }
+
+    [Fact]
+    public void UndeclaredAxisInTheConversionFailsOnLoad()
+    {
+        var profile = new InputProfile<Input>(PathName, [], [], state => new Input(state.Direction("strafe") != 0));
+        var error = Assert.Throws<InvalidDataException>(() => profile.Load());
+        Assert.StartsWith("$.axes.strafe:", error.Message);
     }
 
     [Fact]
