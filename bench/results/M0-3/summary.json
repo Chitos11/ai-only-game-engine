@@ -1,0 +1,1848 @@
+{
+  "comparison": {
+    "tasks": {
+      "shared-bug": {
+        "pairs": 3,
+        "unpaired": 0,
+        "both_passed": 3,
+        "both_failed": 0,
+        "difference": 0
+      },
+      "shared-crate": {
+        "pairs": 3,
+        "unpaired": 0,
+        "both_passed": 3,
+        "both_failed": 0,
+        "difference": 0
+      },
+      "shared-feature": {
+        "pairs": 3,
+        "unpaired": 0,
+        "both_passed": 3,
+        "both_failed": 0,
+        "difference": 0
+      },
+      "shared-gate": {
+        "pairs": 3,
+        "unpaired": 0,
+        "both_passed": 3,
+        "both_failed": 0,
+        "difference": 0
+      },
+      "shared-save": {
+        "pairs": 3,
+        "unpaired": 0,
+        "both_passed": 3,
+        "both_failed": 0,
+        "difference": 0
+      },
+      "shared-shield": {
+        "pairs": 3,
+        "unpaired": 0,
+        "both_passed": 3,
+        "both_failed": 0,
+        "difference": 0
+      },
+      "shared-sight": {
+        "pairs": 3,
+        "unpaired": 0,
+        "both_passed": 3,
+        "both_failed": 0,
+        "difference": 0
+      },
+      "shared-stage": {
+        "pairs": 3,
+        "unpaired": 0,
+        "both_passed": 2,
+        "both_failed": 0,
+        "difference": 0.3333333333333333
+      }
+    },
+    "both_passed": [
+      "shared-bug",
+      "shared-crate",
+      "shared-feature",
+      "shared-gate",
+      "shared-save",
+      "shared-shield",
+      "shared-sight"
+    ],
+    "both_failed": [],
+    "difference": 0.041666666666666664,
+    "interval": [
+      0,
+      0.125
+    ],
+    "conclusion": "구분되지 않음"
+  },
+  "attempts": {
+    "passed": 83,
+    "incorrect": 1
+  },
+  "ratios": {
+    "overall": {
+      "tokens": {
+        "pairs": 23,
+        "task_count": 8,
+        "ratio": 1.0367763115873863,
+        "interval": [
+          0.7935098483864441,
+          1.3254646721448828
+        ]
+      },
+      "uncached_tokens": {
+        "pairs": 23,
+        "task_count": 8,
+        "ratio": 0.7241796300033321,
+        "interval": [
+          0.6662851052338521,
+          0.7835466093177429
+        ]
+      },
+      "command_seconds": {
+        "pairs": 23,
+        "task_count": 8,
+        "ratio": 1.5619728987938575,
+        "interval": [
+          1.2432965974818229,
+          1.9009134927170463
+        ]
+      }
+    },
+    "kinds": {
+      "버그": {
+        "tokens": {
+          "pairs": 9,
+          "task_count": 3,
+          "ratio": 0.906942293982194,
+          "interval": [
+            0.6184837553192564,
+            1.4109748465740657
+          ]
+        },
+        "uncached_tokens": {
+          "pairs": 9,
+          "task_count": 3,
+          "ratio": 0.6728556595160649,
+          "interval": [
+            0.5823638395703482,
+            0.7864323692589191
+          ]
+        },
+        "command_seconds": {
+          "pairs": 9,
+          "task_count": 3,
+          "ratio": 1.5378770803423543,
+          "interval": [
+            1.0198931479929125,
+            2.198445912727704
+          ]
+        }
+      },
+      "기능": {
+        "tokens": {
+          "pairs": 9,
+          "task_count": 3,
+          "ratio": 1.2275146742979675,
+          "interval": [
+            1.2035839773699561,
+            1.2557582372454694
+          ]
+        },
+        "uncached_tokens": {
+          "pairs": 9,
+          "task_count": 3,
+          "ratio": 0.7504061859851632,
+          "interval": [
+            0.7104679159972876,
+            0.7852692733737099
+          ]
+        },
+        "command_seconds": {
+          "pairs": 9,
+          "task_count": 3,
+          "ratio": 1.747838275374527,
+          "interval": [
+            1.6722455605759432,
+            1.8321876607977867
+          ]
+        }
+      },
+      "저장": {
+        "tokens": {
+          "pairs": 3,
+          "task_count": 1,
+          "ratio": 1.725448196198443,
+          "interval": [
+            1.725448196198443,
+            1.725448196198443
+          ]
+        },
+        "uncached_tokens": {
+          "pairs": 3,
+          "task_count": 1,
+          "ratio": 0.8720718319909767,
+          "interval": [
+            0.8720718319909767,
+            0.8720718319909767
+          ]
+        },
+        "command_seconds": {
+          "pairs": 3,
+          "task_count": 1,
+          "ratio": 2.1123676296478466,
+          "interval": [
+            2.1123676296478466,
+            2.1123676296478466
+          ]
+        }
+      },
+      "확장": {
+        "tokens": {
+          "pairs": 2,
+          "task_count": 1,
+          "ratio": 0.560737445318909,
+          "interval": [
+            0.560737445318909,
+            0.560737445318909
+          ]
+        },
+        "uncached_tokens": {
+          "pairs": 2,
+          "task_count": 1,
+          "ratio": 0.673849999988889,
+          "interval": [
+            0.673849999988889,
+            0.673849999988889
+          ]
+        },
+        "command_seconds": {
+          "pairs": 2,
+          "task_count": 1,
+          "ratio": 0.8636739897509813,
+          "interval": [
+            0.8636739897509813,
+            0.8636739897509813
+          ]
+        }
+      }
+    },
+    "tasks": {
+      "shared-bug": {
+        "tokens": {
+          "pairs": 3,
+          "task_count": 1,
+          "ratio": 1.4109748465740657,
+          "interval": [
+            1.4109748465740657,
+            1.4109748465740657
+          ]
+        },
+        "uncached_tokens": {
+          "pairs": 3,
+          "task_count": 1,
+          "ratio": 0.7864323692589191,
+          "interval": [
+            0.7864323692589191,
+            0.7864323692589191
+          ]
+        },
+        "command_seconds": {
+          "pairs": 3,
+          "task_count": 1,
+          "ratio": 2.198445912727704,
+          "interval": [
+            2.198445912727704,
+            2.198445912727704
+          ]
+        },
+        "excluded": {}
+      },
+      "shared-crate": {
+        "tokens": {
+          "pairs": 3,
+          "task_count": 1,
+          "ratio": 0.8548529138408231,
+          "interval": [
+            0.8548529138408231,
+            0.8548529138408231
+          ]
+        },
+        "uncached_tokens": {
+          "pairs": 3,
+          "task_count": 1,
+          "ratio": 0.6651352241885454,
+          "interval": [
+            0.6651352241885454,
+            0.6651352241885454
+          ]
+        },
+        "command_seconds": {
+          "pairs": 3,
+          "task_count": 1,
+          "ratio": 1.6221627115256811,
+          "interval": [
+            1.6221627115256811,
+            1.6221627115256811
+          ]
+        },
+        "excluded": {}
+      },
+      "shared-feature": {
+        "tokens": {
+          "pairs": 3,
+          "task_count": 1,
+          "ratio": 1.2237639192178968,
+          "interval": [
+            1.2237639192178968,
+            1.2237639192178968
+          ]
+        },
+        "uncached_tokens": {
+          "pairs": 3,
+          "task_count": 1,
+          "ratio": 0.7104679159972876,
+          "interval": [
+            0.7104679159972876,
+            0.7104679159972876
+          ]
+        },
+        "command_seconds": {
+          "pairs": 3,
+          "task_count": 1,
+          "ratio": 1.7427445414682974,
+          "interval": [
+            1.7427445414682974,
+            1.7427445414682974
+          ]
+        },
+        "excluded": {}
+      },
+      "shared-gate": {
+        "tokens": {
+          "pairs": 3,
+          "task_count": 1,
+          "ratio": 1.2035839773699561,
+          "interval": [
+            1.2035839773699561,
+            1.2035839773699561
+          ]
+        },
+        "uncached_tokens": {
+          "pairs": 3,
+          "task_count": 1,
+          "ratio": 0.757401466559592,
+          "interval": [
+            0.757401466559592,
+            0.757401466559592
+          ]
+        },
+        "command_seconds": {
+          "pairs": 3,
+          "task_count": 1,
+          "ratio": 1.6722455605759432,
+          "interval": [
+            1.6722455605759432,
+            1.6722455605759432
+          ]
+        },
+        "excluded": {}
+      },
+      "shared-save": {
+        "tokens": {
+          "pairs": 3,
+          "task_count": 1,
+          "ratio": 1.725448196198443,
+          "interval": [
+            1.725448196198443,
+            1.725448196198443
+          ]
+        },
+        "uncached_tokens": {
+          "pairs": 3,
+          "task_count": 1,
+          "ratio": 0.8720718319909767,
+          "interval": [
+            0.8720718319909767,
+            0.8720718319909767
+          ]
+        },
+        "command_seconds": {
+          "pairs": 3,
+          "task_count": 1,
+          "ratio": 2.1123676296478466,
+          "interval": [
+            2.1123676296478466,
+            2.1123676296478466
+          ]
+        },
+        "excluded": {}
+      },
+      "shared-shield": {
+        "tokens": {
+          "pairs": 3,
+          "task_count": 1,
+          "ratio": 0.6184837553192564,
+          "interval": [
+            0.6184837553192564,
+            0.6184837553192564
+          ]
+        },
+        "uncached_tokens": {
+          "pairs": 3,
+          "task_count": 1,
+          "ratio": 0.5823638395703482,
+          "interval": [
+            0.5823638395703482,
+            0.5823638395703482
+          ]
+        },
+        "command_seconds": {
+          "pairs": 3,
+          "task_count": 1,
+          "ratio": 1.0198931479929125,
+          "interval": [
+            1.0198931479929125,
+            1.0198931479929125
+          ]
+        },
+        "excluded": {}
+      },
+      "shared-sight": {
+        "tokens": {
+          "pairs": 3,
+          "task_count": 1,
+          "ratio": 1.2557582372454694,
+          "interval": [
+            1.2557582372454694,
+            1.2557582372454694
+          ]
+        },
+        "uncached_tokens": {
+          "pairs": 3,
+          "task_count": 1,
+          "ratio": 0.7852692733737099,
+          "interval": [
+            0.7852692733737099,
+            0.7852692733737099
+          ]
+        },
+        "command_seconds": {
+          "pairs": 3,
+          "task_count": 1,
+          "ratio": 1.8321876607977867,
+          "interval": [
+            1.8321876607977867,
+            1.8321876607977867
+          ]
+        },
+        "excluded": {}
+      },
+      "shared-stage": {
+        "tokens": {
+          "pairs": 2,
+          "task_count": 1,
+          "ratio": 0.560737445318909,
+          "interval": [
+            0.560737445318909,
+            0.560737445318909
+          ]
+        },
+        "uncached_tokens": {
+          "pairs": 2,
+          "task_count": 1,
+          "ratio": 0.673849999988889,
+          "interval": [
+            0.673849999988889,
+            0.673849999988889
+          ]
+        },
+        "command_seconds": {
+          "pairs": 2,
+          "task_count": 1,
+          "ratio": 0.8636739897509813,
+          "interval": [
+            0.8636739897509813,
+            0.8636739897509813
+          ]
+        },
+        "excluded": {
+          "failed": 1
+        }
+      }
+    }
+  },
+  "verdict": "구분되지 않음",
+  "shared": {
+    "tasks": {
+      "shared-bug/engine": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 141431,
+          "min": 122225,
+          "max": 146060
+        },
+        "commands": {
+          "n": 3,
+          "median": 8,
+          "min": 7,
+          "max": 8
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 85.3389,
+          "min": 80.624,
+          "max": 91.1359
+        }
+      },
+      "shared-bug/godot": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 103189,
+          "min": 83944,
+          "max": 103766
+        },
+        "commands": {
+          "n": 3,
+          "median": 4,
+          "min": 4,
+          "max": 5
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 39.6742,
+          "min": 36.1681,
+          "max": 41.1263
+        }
+      },
+      "shared-crate/engine": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 79057,
+          "min": 66615,
+          "max": 111569
+        },
+        "commands": {
+          "n": 3,
+          "median": 5,
+          "min": 4,
+          "max": 5
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 50.2028,
+          "min": 46.2627,
+          "max": 69.1913
+        }
+      },
+      "shared-crate/godot": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 104585,
+          "min": 85466,
+          "max": 105225
+        },
+        "commands": {
+          "n": 3,
+          "median": 5,
+          "min": 4,
+          "max": 5
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 31.1481,
+          "min": 30.9544,
+          "max": 39.0457
+        }
+      },
+      "shared-feature/engine": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 96155,
+          "min": 91511,
+          "max": 124395
+        },
+        "commands": {
+          "n": 3,
+          "median": 5,
+          "min": 5,
+          "max": 7
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 81.1541,
+          "min": 61.0912,
+          "max": 81.7657
+        }
+      },
+      "shared-feature/godot": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 84247,
+          "min": 83983,
+          "max": 84413
+        },
+        "commands": {
+          "n": 3,
+          "median": 3,
+          "min": 3,
+          "max": 3
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 41.2189,
+          "min": 39.0294,
+          "max": 47.607
+        }
+      },
+      "shared-gate/engine": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 130914,
+          "min": 111698,
+          "max": 133914
+        },
+        "commands": {
+          "n": 3,
+          "median": 6,
+          "min": 6,
+          "max": 6
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 72.8261,
+          "min": 65.4969,
+          "max": 80.063
+        }
+      },
+      "shared-gate/godot": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 104318,
+          "min": 84990,
+          "max": 126678
+        },
+        "commands": {
+          "n": 3,
+          "median": 4,
+          "min": 4,
+          "max": 5
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 44.8858,
+          "min": 38.3028,
+          "max": 47.5007
+        }
+      },
+      "shared-save/engine": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 149520,
+          "min": 114687,
+          "max": 201263
+        },
+        "commands": {
+          "n": 3,
+          "median": 7,
+          "min": 6,
+          "max": 9
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 96.4008,
+          "min": 74.344,
+          "max": 101.9561
+        }
+      },
+      "shared-save/godot": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 87705,
+          "min": 87333,
+          "max": 87714
+        },
+        "commands": {
+          "n": 3,
+          "median": 4,
+          "min": 3,
+          "max": 4
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 42.7074,
+          "min": 41.8672,
+          "max": 43.3565
+        }
+      },
+      "shared-shield/engine": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 96116,
+          "min": 79679,
+          "max": 98276
+        },
+        "commands": {
+          "n": 3,
+          "median": 5,
+          "min": 4,
+          "max": 6
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 55.992,
+          "min": 54.1837,
+          "max": 57.0644
+        }
+      },
+      "shared-shield/godot": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 151178,
+          "min": 124095,
+          "max": 169574
+        },
+        "commands": {
+          "n": 3,
+          "median": 7,
+          "min": 5,
+          "max": 7
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 51.1432,
+          "min": 48.5438,
+          "max": 65.7316
+        }
+      },
+      "shared-sight/engine": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 115463,
+          "min": 112349,
+          "max": 144473
+        },
+        "commands": {
+          "n": 3,
+          "median": 6,
+          "min": 6,
+          "max": 8
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 76.1787,
+          "min": 75.8398,
+          "max": 93.1151
+        }
+      },
+      "shared-sight/godot": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 104781,
+          "min": 85415,
+          "max": 105746
+        },
+        "commands": {
+          "n": 3,
+          "median": 4,
+          "min": 4,
+          "max": 4
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 43.2667,
+          "min": 41.5362,
+          "max": 48.6699
+        }
+      },
+      "shared-stage/engine": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 124148,
+          "min": 88240,
+          "max": 126971
+        },
+        "commands": {
+          "n": 3,
+          "median": 6,
+          "min": 5,
+          "max": 6
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 69.2854,
+          "min": 57.5945,
+          "max": 72.4247
+        }
+      },
+      "shared-stage/godot": {
+        "n": 3,
+        "passed": 2,
+        "rate": 0.6666666666666666,
+        "interval": [
+          0.20765960080204773,
+          0.9385080552796038
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 211029,
+          "min": 168853,
+          "max": 229826
+        },
+        "commands": {
+          "n": 3,
+          "median": 8,
+          "min": 8,
+          "max": 10
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 79.2976,
+          "min": 70.5193,
+          "max": 92.4525
+        }
+      }
+    },
+    "kinds": {
+      "기능/engine": {
+        "n": 9,
+        "passed": 9,
+        "rate": 1.0,
+        "interval": [
+          0.700854951580456,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 9,
+          "median": 115463,
+          "min": 91511,
+          "max": 144473
+        },
+        "commands": {
+          "n": 9,
+          "median": 6,
+          "min": 5,
+          "max": 8
+        },
+        "command_seconds": {
+          "n": 9,
+          "median": 76.1787,
+          "min": 61.0912,
+          "max": 93.1151
+        }
+      },
+      "기능/godot": {
+        "n": 9,
+        "passed": 9,
+        "rate": 1.0,
+        "interval": [
+          0.700854951580456,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 9,
+          "median": 85415,
+          "min": 83983,
+          "max": 126678
+        },
+        "commands": {
+          "n": 9,
+          "median": 4,
+          "min": 3,
+          "max": 5
+        },
+        "command_seconds": {
+          "n": 9,
+          "median": 43.2667,
+          "min": 38.3028,
+          "max": 48.6699
+        }
+      },
+      "버그/engine": {
+        "n": 9,
+        "passed": 9,
+        "rate": 1.0,
+        "interval": [
+          0.700854951580456,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 9,
+          "median": 98276,
+          "min": 66615,
+          "max": 146060
+        },
+        "commands": {
+          "n": 9,
+          "median": 5,
+          "min": 4,
+          "max": 8
+        },
+        "command_seconds": {
+          "n": 9,
+          "median": 57.0644,
+          "min": 46.2627,
+          "max": 91.1359
+        }
+      },
+      "버그/godot": {
+        "n": 9,
+        "passed": 9,
+        "rate": 1.0,
+        "interval": [
+          0.700854951580456,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 9,
+          "median": 104585,
+          "min": 83944,
+          "max": 169574
+        },
+        "commands": {
+          "n": 9,
+          "median": 5,
+          "min": 4,
+          "max": 7
+        },
+        "command_seconds": {
+          "n": 9,
+          "median": 39.6742,
+          "min": 30.9544,
+          "max": 65.7316
+        }
+      },
+      "저장/engine": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 149520,
+          "min": 114687,
+          "max": 201263
+        },
+        "commands": {
+          "n": 3,
+          "median": 7,
+          "min": 6,
+          "max": 9
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 96.4008,
+          "min": 74.344,
+          "max": 101.9561
+        }
+      },
+      "저장/godot": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 87705,
+          "min": 87333,
+          "max": 87714
+        },
+        "commands": {
+          "n": 3,
+          "median": 4,
+          "min": 3,
+          "max": 4
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 42.7074,
+          "min": 41.8672,
+          "max": 43.3565
+        }
+      },
+      "확장/engine": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 124148,
+          "min": 88240,
+          "max": 126971
+        },
+        "commands": {
+          "n": 3,
+          "median": 6,
+          "min": 5,
+          "max": 6
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 69.2854,
+          "min": 57.5945,
+          "max": 72.4247
+        }
+      },
+      "확장/godot": {
+        "n": 3,
+        "passed": 2,
+        "rate": 0.6666666666666666,
+        "interval": [
+          0.20765960080204773,
+          0.9385080552796038
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 211029,
+          "min": 168853,
+          "max": 229826
+        },
+        "commands": {
+          "n": 3,
+          "median": 8,
+          "min": 8,
+          "max": 10
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 79.2976,
+          "min": 70.5193,
+          "max": 92.4525
+        }
+      }
+    },
+    "engines": {
+      "engine": {
+        "n": 24,
+        "passed": 24,
+        "rate": 1.0,
+        "interval": [
+          0.8620237953250198,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 24,
+          "median": 115075.0,
+          "min": 66615,
+          "max": 201263
+        },
+        "commands": {
+          "n": 24,
+          "median": 6.0,
+          "min": 4,
+          "max": 9
+        },
+        "command_seconds": {
+          "n": 24,
+          "median": 73.58505,
+          "min": 46.2627,
+          "max": 101.9561
+        }
+      },
+      "godot": {
+        "n": 24,
+        "passed": 23,
+        "rate": 0.9583333333333334,
+        "interval": [
+          0.7975819352134407,
+          0.9926065438344943
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 24,
+          "median": 104042.0,
+          "min": 83944,
+          "max": 229826
+        },
+        "commands": {
+          "n": 24,
+          "median": 4.0,
+          "min": 3,
+          "max": 10
+        },
+        "command_seconds": {
+          "n": 24,
+          "median": 42.987049999999996,
+          "min": 30.9544,
+          "max": 92.4525
+        }
+      }
+    }
+  },
+  "game": {
+    "tasks": {
+      "engine-dash/engine": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 188375,
+          "min": 142620,
+          "max": 192179
+        },
+        "commands": {
+          "n": 3,
+          "median": 10,
+          "min": 8,
+          "max": 11
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 90.4957,
+          "min": 82.358,
+          "max": 102.4323
+        }
+      },
+      "engine-gate3d/engine": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 236739,
+          "min": 211098,
+          "max": 338137
+        },
+        "commands": {
+          "n": 3,
+          "median": 12,
+          "min": 10,
+          "max": 14
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 88.9186,
+          "min": 87.3754,
+          "max": 120.3751
+        }
+      },
+      "engine-links/engine": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 101345,
+          "min": 89580,
+          "max": 133487
+        },
+        "commands": {
+          "n": 3,
+          "median": 7,
+          "min": 6,
+          "max": 9
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 48.0594,
+          "min": 44.9083,
+          "max": 59.1096
+        }
+      },
+      "engine-loot/engine": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 109217,
+          "min": 98596,
+          "max": 136301
+        },
+        "commands": {
+          "n": 3,
+          "median": 7,
+          "min": 6,
+          "max": 8
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 64.7349,
+          "min": 61.252,
+          "max": 77.587
+        }
+      },
+      "engine-platform/engine": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 287715,
+          "min": 179955,
+          "max": 349966
+        },
+        "commands": {
+          "n": 3,
+          "median": 12,
+          "min": 8,
+          "max": 12
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 100.5939,
+          "min": 81.9367,
+          "max": 123.562
+        }
+      },
+      "engine-rooms/engine": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 96140,
+          "min": 93667,
+          "max": 154442
+        },
+        "commands": {
+          "n": 3,
+          "median": 6,
+          "min": 6,
+          "max": 9
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 64.549,
+          "min": 61.4982,
+          "max": 91.9802
+        }
+      },
+      "engine-save/engine": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 125500,
+          "min": 124419,
+          "max": 178818
+        },
+        "commands": {
+          "n": 3,
+          "median": 8,
+          "min": 8,
+          "max": 9
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 76.9216,
+          "min": 75.3911,
+          "max": 78.8966
+        }
+      },
+      "engine-trace/engine": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 86408,
+          "min": 71802,
+          "max": 97626
+        },
+        "commands": {
+          "n": 3,
+          "median": 5,
+          "min": 4,
+          "max": 6
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 50.7475,
+          "min": 49.1715,
+          "max": 51.1294
+        }
+      }
+    },
+    "kinds": {
+      "검증/engine": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 101345,
+          "min": 89580,
+          "max": 133487
+        },
+        "commands": {
+          "n": 3,
+          "median": 7,
+          "min": 6,
+          "max": 9
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 48.0594,
+          "min": 44.9083,
+          "max": 59.1096
+        }
+      },
+      "기능/engine": {
+        "n": 6,
+        "passed": 6,
+        "rate": 1.0,
+        "interval": [
+          0.6096657120978346,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 6,
+          "median": 262227.0,
+          "min": 179955,
+          "max": 349966
+        },
+        "commands": {
+          "n": 6,
+          "median": 12.0,
+          "min": 8,
+          "max": 14
+        },
+        "command_seconds": {
+          "n": 6,
+          "median": 94.75625,
+          "min": 81.9367,
+          "max": 123.562
+        }
+      },
+      "버그/engine": {
+        "n": 6,
+        "passed": 6,
+        "rate": 1.0,
+        "interval": [
+          0.6096657120978346,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 6,
+          "median": 98111.0,
+          "min": 71802,
+          "max": 136301
+        },
+        "commands": {
+          "n": 6,
+          "median": 6.0,
+          "min": 4,
+          "max": 8
+        },
+        "command_seconds": {
+          "n": 6,
+          "median": 56.1907,
+          "min": 49.1715,
+          "max": 77.587
+        }
+      },
+      "입력/engine": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 188375,
+          "min": 142620,
+          "max": 192179
+        },
+        "commands": {
+          "n": 3,
+          "median": 10,
+          "min": 8,
+          "max": 11
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 90.4957,
+          "min": 82.358,
+          "max": 102.4323
+        }
+      },
+      "저장/engine": {
+        "n": 6,
+        "passed": 6,
+        "rate": 1.0,
+        "interval": [
+          0.6096657120978346,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 6,
+          "median": 124959.5,
+          "min": 93667,
+          "max": 178818
+        },
+        "commands": {
+          "n": 6,
+          "median": 8.0,
+          "min": 6,
+          "max": 9
+        },
+        "command_seconds": {
+          "n": 6,
+          "median": 76.15635,
+          "min": 61.4982,
+          "max": 91.9802
+        }
+      }
+    },
+    "engines": {
+      "engine": {
+        "n": 24,
+        "passed": 24,
+        "rate": 1.0,
+        "interval": [
+          0.8620237953250198,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 24,
+          "median": 134894.0,
+          "min": 71802,
+          "max": 349966
+        },
+        "commands": {
+          "n": 24,
+          "median": 8.0,
+          "min": 4,
+          "max": 14
+        },
+        "command_seconds": {
+          "n": 24,
+          "median": 77.2543,
+          "min": 44.9083,
+          "max": 123.562
+        }
+      }
+    }
+  },
+  "library": {
+    "tasks": {
+      "engine-longdiff/engine": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 405796,
+          "min": 405027,
+          "max": 540741
+        },
+        "commands": {
+          "n": 3,
+          "median": 15,
+          "min": 14,
+          "max": 17
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 118.8128,
+          "min": 117.0789,
+          "max": 124.0677
+        }
+      },
+      "engine-memo/engine": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 640164,
+          "min": 457649,
+          "max": 894846
+        },
+        "commands": {
+          "n": 3,
+          "median": 23,
+          "min": 16,
+          "max": 28
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 149.588,
+          "min": 124.013,
+          "max": 171.2853
+        }
+      },
+      "engine-order/engine": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 287401,
+          "min": 253780,
+          "max": 338917
+        },
+        "commands": {
+          "n": 3,
+          "median": 11,
+          "min": 10,
+          "max": 14
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 113.6024,
+          "min": 103.4376,
+          "max": 121.6959
+        }
+      },
+      "engine-regression/engine": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 264737,
+          "min": 253934,
+          "max": 279998
+        },
+        "commands": {
+          "n": 3,
+          "median": 9,
+          "min": 7,
+          "max": 10
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 112.2164,
+          "min": 100.9841,
+          "max": 114.7267
+        }
+      }
+    },
+    "kinds": {
+      "성능 회귀/engine": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 405796,
+          "min": 405027,
+          "max": 540741
+        },
+        "commands": {
+          "n": 3,
+          "median": 15,
+          "min": 14,
+          "max": 17
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 118.8128,
+          "min": 117.0789,
+          "max": 124.0677
+        }
+      },
+      "형식 확장/engine": {
+        "n": 3,
+        "passed": 3,
+        "rate": 1.0,
+        "interval": [
+          0.4385029682449545,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 3,
+          "median": 640164,
+          "min": 457649,
+          "max": 894846
+        },
+        "commands": {
+          "n": 3,
+          "median": 23,
+          "min": 16,
+          "max": 28
+        },
+        "command_seconds": {
+          "n": 3,
+          "median": 149.588,
+          "min": 124.013,
+          "max": 171.2853
+        }
+      },
+      "회귀/engine": {
+        "n": 6,
+        "passed": 6,
+        "rate": 1.0,
+        "interval": [
+          0.6096657120978346,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 6,
+          "median": 272367.5,
+          "min": 253780,
+          "max": 338917
+        },
+        "commands": {
+          "n": 6,
+          "median": 10.0,
+          "min": 7,
+          "max": 14
+        },
+        "command_seconds": {
+          "n": 6,
+          "median": 112.9094,
+          "min": 100.9841,
+          "max": 121.6959
+        }
+      }
+    },
+    "engines": {
+      "engine": {
+        "n": 12,
+        "passed": 12,
+        "rate": 1.0,
+        "interval": [
+          0.7575059933447591,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 12,
+          "median": 371972.0,
+          "min": 253780,
+          "max": 894846
+        },
+        "commands": {
+          "n": 12,
+          "median": 14.0,
+          "min": 7,
+          "max": 28
+        },
+        "command_seconds": {
+          "n": 12,
+          "median": 117.94585000000001,
+          "min": 100.9841,
+          "max": 171.2853
+        }
+      }
+    }
+  },
+  "mode": "codex",
+  "stop": "complete",
+  "known_tokens": 14421904,
+  "unknown_usage": 0
+}
