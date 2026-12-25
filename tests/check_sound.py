@@ -1,6 +1,7 @@
 """Compare generated games on both platforms and break only the sound rule in a throwaway SUNPOST."""
 import json
 from pathlib import Path
+import struct
 import subprocess
 import sys
 
@@ -21,6 +22,39 @@ def query(app, replay, name, count):
     return raw
 
 
+def wav_checks(app):
+    # Only change the generated build's copy. Reuse the shipped PCM format and a single sample frame.
+    wav = app.parent / "data/pickup.wav"
+    original = wav.read_bytes()
+    fmt, frame = original[20:36], original[44:48]
+
+    def chunk(name, payload):
+        return name + struct.pack("<I", len(payload)) + payload + bytes(len(payload) % 2)
+
+    def riff(chunks):
+        return chunk(b"RIFF", b"WAVE" + chunks)
+
+    header = chunk(b"fmt ", fmt)
+    data = chunk(b"data", frame)
+    invalid = [riff(data), riff(header), riff(header + chunk(b"data", b"")),
+               riff(header + data)[:-1], riff(header + data[:-2]),
+               riff(chunk(b"fmt ", b"\x03\x00" + fmt[2:]) + data)]
+    results = []
+    try:
+        for bad in invalid:
+            wav.write_bytes(bad)
+            error = invoke(app, "validate", code=2)
+            if not json.loads(error)["error"].startswith("$.sounds.letter:"):
+                raise ValueError("Missing WAV error location")
+            results.append(error.rstrip(b"\r\n"))
+        wav.write_bytes(riff(header + chunk(b"JUNK", b"abc") + data))
+        results.append(invoke(app, "validate").rstrip(b"\r\n"))
+    finally:
+        wav.write_bytes(original)
+    print("SUNPOST sound: six invalid WAVs rejected, odd padded chunk accepted", flush=True)
+    return results
+
+
 def record(apps, out):
     data = []
     for key in ("starter", *SAMPLES):
@@ -31,6 +65,8 @@ def record(apps, out):
             continue
         name, loss, total, lost = SAMPLES[key]
         data.extend([query(app, "win", name, total), query(app, loss, name, lost)])
+        if key == "sunpost":
+            data.extend(wav_checks(app))
         wav = app.parent / "data/pickup.wav"
         hidden = wav.with_suffix(".hidden")
         wav.rename(hidden)
@@ -79,7 +115,7 @@ def regressions(work, tfm, run):
 
 def compare(root):
     files = [(root / f"{system}-traces/sound-results.jsonl").read_bytes() for system in ("windows", "linux")]
-    if files[0] != files[1] or len(files[0].splitlines()) != 13:
+    if files[0] != files[1] or len(files[0].splitlines()) != 20:
         raise ValueError("Sound responses or validation results differ")
     print(f"sound-results matched ({len(files[0])} bytes)")
 
