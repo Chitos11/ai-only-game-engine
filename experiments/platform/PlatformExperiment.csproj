@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TargetFramework Condition="$([MSBuild]::IsOSPlatform('Windows')) Or '$(PlatformWindows)' == 'true'">net10.0-windows</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="ppy.SDL3-CS" Version="[2026.1217.0]" />
+    <ProjectReference Include="../../samples/Relay.Game/Relay.Game.csproj" />
+    <ProjectReference Include="../../src/Engine.Direct3D11/Engine.Direct3D11.csproj" Condition="'$(TargetFramework)' == 'net10.0-windows'" />
+    <None Include="../../samples/Relay/data/level.json;../../samples/Relay/data/win.json" Link="data/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Sprite.hlsl" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -89,11 +89,11 @@ def check(out):
     state = call("verify")
     require(state["tick"] == 535 and state["status"] == "won" and state["sameHash"], "RELAY diverged")
     require(state["pad"] and state["audio"] and state["samples"] >= 32, "Input/audio mismatch")
-    for driver in (["warp", "direct3d12"] if WINDOWS else ["vulkan"]):
+    for driver in (["warp", "direct3d12", "vulkan"] if WINDOWS else ["vulkan"]):
         backend = "d3d11" if driver == "warp" else "sdl"
-        if driver == "direct3d12" and not any(g["driver"] == driver and g["available"] for g in probe["gpu"]):
-            require(any(g["driver"] == driver and g["reason"] for g in probe["gpu"]), "Missing D3D12 reason")
-            print("Direct3D 12 unavailable on this runner. See probe.")
+        if WINDOWS and backend == "sdl" and not any(g["driver"] == driver and g["available"] for g in probe["gpu"]):
+            require(any(g["driver"] == driver and g["reason"] for g in probe["gpu"]), f"Missing {driver} reason")
+            print(f"{driver} unavailable on this runner. See probe.")
             continue
         args = ["--backend", backend, "--driver", driver]
         base = out / f"platform-{platform.system().lower()}-{driver}.png"

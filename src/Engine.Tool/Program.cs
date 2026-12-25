@@ -164,6 +164,8 @@ internal static class Program
 
         Add --case start to run it alone. Use a unique name and paths relative to this directory.
         Supply replay or inline inputs, plus checks (file or array), observe (ticks), or both.
+        Initialize mutable state in Load on the World or game instance and keep it out of static fields
+        and persistent files. If the batch and an individual --case disagree, check for state leaks.
 
         ## Linux and Windows
 
@@ -202,6 +204,10 @@ internal static class Program
 
         Read [REPORTING.md](REPORTING.md), redact private details and check for duplicates.
         Only with permission, submit through {{IssueReport.Form}}
+
+        Publish a Release build to a fresh sibling directory.
+
+            dotnet publish -c Release -o ../game-build
 
         ## Windows
 
