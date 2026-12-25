@@ -1,4 +1,6 @@
+using System.Drawing;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Engine.Cli;
 using Engine.Core;
 using Engine.Rendering;
@@ -50,7 +52,7 @@ public class PerfTests
     public void WarmupAndMeasurementUseFreshGamesAndRecordOnlyActualWork()
     {
         var loaded = new List<Probe>();
-        var draws = new List<long>();
+        var draws = new List<(Probe Game, long Tick)>();
         var cli = Game(scene =>
         {
             Assert.Equal("private-scene", scene);
@@ -58,7 +60,7 @@ public class PerfTests
             return loaded[^1];
         }, (game, frame) =>
         {
-            draws.Add(game.Tick);
+            draws.Add((game, game.Tick));
             frame.Begin(10, 10);
             GC.KeepAlive(new byte[512 * 1024]);
         });
@@ -66,7 +68,8 @@ public class PerfTests
         Assert.Equal(2, loaded.Count);
         Assert.All(loaded, g => Assert.Equal(23, g.Tick));
         Assert.NotSame(loaded[0], loaded[1]);
-        Assert.Equal([10L, 20, 23, 10, 20, 23], draws);
+        Assert.Equal([10L, 20, 23], draws.Where(d => d.Game == loaded[0]).Select(d => d.Tick).Distinct());
+        Assert.Equal([10L, 20, 23], draws.Where(d => d.Game == loaded[1]).Select(d => d.Tick));
         Assert.Equal(23, (long)row["tick"]!);
         Assert.Equal(1, (int)row["entities"]!);
         Assert.True((bool)row["finished"]!);
@@ -84,6 +87,116 @@ public class PerfTests
             Assert.True((double)metric["allocatedBytes"]! >= 0);
             Assert.Equal(key == "draw", (double)metric["allocatedBytes"]! >= 512 * 1024);
         }
+    }
+
+    private sealed class SaveCounter : IJsonOnSerializing
+    {
+        [JsonIgnore] public int Calls;
+        public void OnSerializing() => Calls++;
+    }
+
+    [Fact]
+    public void AShortReplayWarmsBothOperationsWithoutAddingMeasuredSamples()
+    {
+        var saves = new List<SaveCounter>();
+        int warmDraws = 0, measuredDraws = 0;
+        var cli = Game(_ =>
+        {
+            var game = new Probe();
+            var counter = new SaveCounter();
+            saves.Add(counter);
+            game.Components.RegisterResource<SaveCounter>("test.calls");
+            game.World.AddResource(counter);
+            return game;
+        }, (game, frame) =>
+        {
+            frame.Begin(10, 10);
+            if (saves.Count == 1) warmDraws++;
+            else measuredDraws++;
+        });
+        var row = Call(cli, 0, "perf", "--ticks", "1");
+        Assert.Equal(2, saves.Count);
+        Assert.InRange(warmDraws, 2, 700);
+        Assert.Equal(2 * warmDraws, saves[0].Calls); // snapshot and post-draw state guard
+        Assert.Equal(1, measuredDraws);
+        Assert.Equal(2, saves[1].Calls);
+        foreach (string metric in new[] { "step", "draw", "snapshot" })
+            Assert.Equal(1, (int)row[metric]!["count"]!);
+    }
+
+    [Fact]
+    public void DisplayListGrowthIsPaidOnlyInWarmupEvenWhenTheLastFrameIsLargest()
+    {
+        Frame2D? first = null;
+        bool reused = true;
+        var cli = Game(draw: (game, frame) =>
+        {
+            first ??= frame;
+            reused &= ReferenceEquals(first, frame);
+            frame.Begin(100, 100);
+            for (int i = 0; i < (game.Tick == 23 ? 200 : 50); ++i)
+                frame.Rectangle(new(0, 0, 10, 10), Color.Red);
+        });
+        var row = Call(cli, 0, "perf", "--ticks", "23");
+        Assert.Equal(0d, (double)row["draw"]!["allocatedBytes"]!);
+        Assert.True(reused);
+        Assert.Equal(3, (int)row["draw"]!["count"]!);
+    }
+
+    [Fact]
+    public void TheMeasuredPassStillRejectsDrawMutationAfterSuccessfulWarmup()
+    {
+        int loads = 0;
+        var cli = Game(_ => { loads++; return new Probe(); }, (game, frame) =>
+        {
+            frame.Begin(1, 1);
+            if (loads == 2) game.World.SetResource(999);
+        });
+        var failure = Call(cli, 3, "perf", "--ticks", "1");
+        Assert.Equal("frame", (string?)failure["phase"]);
+        Assert.Equal(1, (long)failure["tick"]!);
+        Assert.Equal("Drawing changed the game state.", (string?)failure["error"]);
+    }
+
+    private static JsonNode CompareError(GameCli<Probe, int> cli, int code, params string[] args)
+    {
+        var run = Call(cli, code, ["run", .. args]);
+        var perf = Call(cli, code, ["perf", .. args]);
+        Assert.Equal(((string)run["error"]!).Replace(" for run.", " for perf."), (string?)perf["error"]);
+        foreach (var key in new[] { "errors", "errorCount", "tick", "exception", "issueGuide" })
+            Assert.True(JsonNode.DeepEquals(run[key], perf[key]), key);
+        return perf;
+    }
+
+    [Fact]
+    public void DuplicateSceneIdsIncludeTheSameEntityAndLocationAsRun()
+    {
+        var cli = Game(_ =>
+        {
+            var game = new Probe();
+            game.Components.CreateWorldFromScene("""
+                {"format":1,"entities":[{"id":"pilot","components":{}},{"id":"pilot","components":{}}]}
+                """);
+            return game;
+        });
+        var error = CompareError(cli, 2, "--scene", "duplicate");
+        Assert.Equal("$.entities[1].id", (string?)error["errors"]![0]!["path"]);
+        Assert.Equal("pilot", (string?)error["errors"]![0]!["entity"]);
+    }
+
+    [Theory]
+    [InlineData("--ticks", "abc")]
+    [InlineData("--bogus", "1")]
+    [InlineData("--replay", "does-not-exist.json")]
+    public void InvalidArgumentsAndMissingFilesKeepRunDiagnostics(string flag, string value) =>
+        CompareError(Game(), 2, flag, value);
+
+    [Fact]
+    public void UpdateFailuresIncludeTheOriginalMessageAndLocation()
+    {
+        var error = CompareError(Game(_ => new Probe { Fail = true }), 3, "--ticks", "4");
+        Assert.Equal("Bad update", (string?)error["error"]);
+        Assert.Contains("Probe.Update", (string)error["stackTrace"]!);
     }
 
     [Fact]
