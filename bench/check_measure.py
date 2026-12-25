@@ -425,6 +425,15 @@ class Contracts(unittest.TestCase):
             self.assertEqual(result["ratios"]["overall"]["tokens"]["interval"][endpoint], 1)
             self.assertEqual(result["verdict"], "구분되지 않음")
 
+    def test_balanced_reciprocals(self):
+        from results import SHARED, aggregate
+        # The exact geometric mean of 10, 1/10 and 1 is 1 for every task.
+        rows = [row for t in SHARED for i, (a, b) in enumerate(((100, 10), (10, 100), (10, 10)), 1)
+                for row in pair(t, i, a, b)]
+        report = aggregate(rows)
+        self.assertEqual(report["ratios"]["overall"]["tokens"]["interval"], [1, 1])
+        self.assertEqual(report["verdict"], "구분되지 않음")
+
     def test_primary_metric_decides(self):
         from results import SHARED, aggregate
         rows = []
@@ -446,17 +455,23 @@ class Contracts(unittest.TestCase):
         # Public M0-3b table, not a source of observations for the full plan.
         rows = []
         for task, left, right in (
-                ("shared-save", (141480, 1892, 132867), (105236, 1587, 92902)),
-                ("shared-crate", (94165, 1494, 86432), (83713, 846, 72218)),
-                ("shared-sight", (126709, 2577, 118131), (83877, 1461, 72177))):
-            for row, (inp, out, cache) in zip(pair(task, 1), (left, right)):
-                row["tokens"] = dict(input=inp, output=out, cache=cache)
+                ("shared-save", (141480, 1892, 132867, 68.54), (105236, 1587, 92902, 43.38)),
+                ("shared-crate", (94165, 1494, 86432, 64.38), (83713, 846, 72218, 28.72)),
+                ("shared-sight", (126709, 2577, 118131, 80.79), (83877, 1461, 72177, 37.96))):
+            for row, (inp, out, cache, seconds) in zip(pair(task, 1), (left, right)):
+                row.update(tokens=dict(input=inp, output=out, cache=cache), command_seconds=seconds)
                 rows.append(row)
-        rows.extend((dict(success(), task=t, engine="engine", repeat=1) for t in ("engine-order", "engine-dash")))
+        for name, inp, out, cache, seconds in (("engine-order", 303176, 1904, 288732, 105.05),
+                                              ("engine-dash", 179028, 2327, 166924, 90.11)):
+            rows.append(dict(success(), task=name, engine="engine", repeat=1, command_seconds=seconds,
+                             tokens=dict(input=inp, output=out, cache=cache)))
         save(self.folder, rows)
         result = json.loads((self.folder / "summary.json").read_text())
         full = (143372 / 106823 * 95659 / 84559 * 129286 / 85338) ** (1 / 3)
         net = (10505 / 13921 * 9227 / 12341 * 11155 / 13161) ** (1 / 3)
+        self.assertEqual(result["known_tokens"], 1131472)
+        seconds = (68.54 / 43.38 * 64.38 / 28.72 * 80.79 / 37.96) ** (1 / 3)
+        self.assertAlmostEqual(result["ratios"]["overall"]["command_seconds"]["ratio"], seconds)
         self.assertAlmostEqual(result["ratios"]["overall"]["tokens"]["ratio"], full)
         self.assertAlmostEqual(result["ratios"]["overall"]["uncached_tokens"]["ratio"], net)
         self.assertEqual(result["verdict"], "판정 보류")
