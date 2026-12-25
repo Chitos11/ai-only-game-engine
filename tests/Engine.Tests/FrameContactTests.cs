@@ -30,6 +30,26 @@ public sealed class FrameContactTests
     [InlineData(0f)]
     [InlineData(.001f)]
     [InlineData(1f)]
+    public void ClipsInsideAStrokeMustExtendPastItsInnerEdge(float overlap)
+    {
+        var frame = new Frame2D();
+        frame.Begin(960, 640);
+        using (frame.Clip(new(5, 5, 14 + overlap, 10)))
+            frame.Rectangle(new(0, 0, 20, 20), Color.Red, 2);
+        // The inner radius is 265. The clip starts at (300 - 247, 300 - 96).
+        using (frame.Clip(new(53 - overlap, 204, 1, 1)))
+            frame.Ellipse(new(34, 34, 532, 532), Color.Red, 2);
+        frame.End();
+
+        Vector2[] probes = [new(19 + overlap / 2, 10), new(53 - overlap / 2, 204)];
+        Assert.All(probes, (p, i) =>
+            Assert.Equal((overlap > 0, overlap > 0), (frame[i].Visible(960, 640), frame[i].Covers(p))));
+    }
+
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(.001f)]
+    [InlineData(1f)]
     public void OnlyPositiveOverlapIsVisibleAtEveryClipAndViewportEdge(float overlap)
     {
         var random = new Random(41329);
