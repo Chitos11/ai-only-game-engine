@@ -30,6 +30,12 @@ def success(reason="passed", count=3):
                 tokens={"input": count, "output": 1, "cache": 1} if count is not None else None)
 
 
+def pair(task, repeat, engine=5, godot=10):
+    return [dict(success(), task=task, repeat=repeat, engine=name, command_seconds=value,
+                 tokens={"input": value - 1, "cache": 0, "output": 1})
+            for name, value in (("engine", engine), ("godot", godot))]
+
+
 class Contracts(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -313,6 +319,151 @@ class Contracts(unittest.TestCase):
         self.assertIsNone(aggregate(shared[:-1])["comparison"]["conclusion"])
         self.assertEqual(report["library"]["engines"]["engine"]["rate"], 1)
         self.assertEqual(stats([success("timeout")])["rate"], 0)
+
+    def test_full_plan(self):
+        trial = json.loads((HERE / "trial.json").read_text())
+        path = HERE / "full.json"
+        self.assertTrue(path.is_file(), "missing full measurement plan")
+        plan = json.loads(path.read_text())
+        expected = {t: ["engine", "godot"] if t.startswith("shared-") else ["engine"] for t in TASKS}
+        self.assertEqual(plan, dict(trial, tasks=expected, repeats=3, max_attempts=100))
+        preview = subprocess.run([sys.executable, HERE / "measure.py", path, "--dry-run"],
+                                 capture_output=True, text=True, check=True)
+        listing = json.loads(preview.stdout)
+        self.assertEqual(listing["max_attempts"], 100)
+        self.assertEqual(len(listing["jobs"]), 84)
+        self.assertEqual({j["id"] for j in listing["jobs"]},
+                         {f"{t}/{e}/{r}" for t in expected for e in expected[t] for r in range(1, 4)})
+
+    def test_equal_task_weights(self):
+        from results import aggregate
+        # First task ratios 1 and 4 give 2. The second has only one observation, 8.
+        rows = pair("shared-bug", 1, 10, 10) + pair("shared-bug", 2, 40, 10) + pair("shared-crate", 1, 80, 10)
+        ratios = aggregate(rows)["ratios"]
+        self.assertAlmostEqual(ratios["tasks"]["shared-bug"]["tokens"]["ratio"], 2)
+        for group in (ratios["overall"], ratios["kinds"]["버그"]):
+            for key in ("tokens", "uncached_tokens", "command_seconds"):
+                result = group[key]
+                self.assertEqual((result["task_count"], result["pairs"]), (2, 3))
+                self.assertAlmostEqual(result["ratio"], 4)
+                self.assertAlmostEqual(result["interval"][0], 2)
+                self.assertAlmostEqual(result["interval"][1], 8)
+        self.assertEqual(ratios, aggregate(rows[::-1])["ratios"])
+
+    def test_pair_exclusions(self):
+        from results import aggregate
+        task = "shared-gate"
+        rows = []
+        for i in range(1, 8):
+            a, b = pair(task, i)
+            if i == 1:
+                a["reason"] = "incorrect"
+            elif i == 2:
+                b.update(reason="timeout", tokens=None)
+            elif i == 3:
+                a["tokens"]["output"] = None
+            elif i == 4:
+                b["tokens"] = None
+            elif i == 5:
+                a["tokens"].update(input=0, output=0)
+            elif i == 6:
+                b["tokens"]["cache"] = None
+                a["command_seconds"] = None
+            else:
+                a["tokens"].update(input=10, cache=10, output=0)
+                b["command_seconds"] = 0
+            rows.extend((a, b))
+        rows.extend((pair(task, 8)[0], pair(task, 9)[1]))
+        # A retried service error must not replace a scored attempt.
+        rows.append(dict(rows[1], reason="service_error"))
+        result = aggregate(rows)
+        group = result["ratios"]["tasks"][task]
+        self.assertEqual(group["excluded"], dict(unpaired=2, failed=1, timeout=1, tokens_unknown=2,
+                                                tokens_nonpositive=1, cache_unknown=1, time_unknown=1,
+                                                uncached_nonpositive=1, time_nonpositive=1))
+        self.assertEqual(group["tokens"]["pairs"], 2)
+        self.assertEqual(group["tokens"]["interval"], [group["tokens"]["ratio"]] * 2)
+        self.assertIsNone(group["uncached_tokens"]["ratio"])
+        self.assertIsNone(group["command_seconds"]["interval"])
+        self.assertEqual(result["comparison"]["tasks"][task]["pairs"], 7)
+        self.assertEqual(result["verdict"], "판정 보류")
+        self.assertIsNone(aggregate([])["ratios"]["overall"]["tokens"]["ratio"])
+
+    def test_verdict(self):
+        from results import SHARED, aggregate
+
+        def report(*, usable=8, engine=5, special=None, failed=False, orphan=False, repeats=3):
+            rows = []
+            for i, t in enumerate(SHARED):
+                for r in range(1, repeats + 1):
+                    a, b = pair(t, r, special if i == 0 and special else engine, 10)
+                    if i >= usable:
+                        a["reason"] = b["reason"] = "incorrect"
+                    if failed and r == 1:
+                        a["reason"] = "incorrect"
+                    rows.extend((a, b))
+            if orphan:
+                rows.append(pair(SHARED[0], 4)[0])
+            return aggregate(rows)
+
+        self.assertEqual(report(usable=5, engine=20)["verdict"], "판정 보류")
+        self.assertEqual(report(usable=6)["verdict"], "기준 충족")
+        self.assertEqual(report(orphan=True)["verdict"], "판정 보류")
+        self.assertEqual(report(repeats=2)["verdict"], "판정 보류")
+        self.assertEqual(report(engine=20)["verdict"], "기준 미달")
+        worse = report(failed=True)
+        self.assertEqual(worse["comparison"]["conclusion"], "godot 우세")
+        self.assertEqual(worse["verdict"], "기준 미달")
+        rows = [row for task in SHARED for r in (1, 2, 3) for row in pair(task, r)]
+        rows[0]["reason"] = "incorrect"
+        mixed = aggregate(rows)
+        self.assertLess(mixed["comparison"]["difference"], 0)
+        self.assertEqual(mixed["comparison"]["conclusion"], "구분되지 않음")
+        self.assertEqual(mixed["verdict"], "구분되지 않음")
+        for special, endpoint in ((5, 1), (20, 0)):
+            result = report(engine=10, special=special)
+            self.assertEqual(result["ratios"]["overall"]["tokens"]["interval"][endpoint], 1)
+            self.assertEqual(result["verdict"], "구분되지 않음")
+
+    def test_primary_metric_decides(self):
+        from results import SHARED, aggregate
+        rows = []
+        for task in SHARED:
+            for repeat in (1, 2, 3):
+                a, b = pair(task, repeat, 20, 10)
+                a["tokens"]["cache"] = 18
+                a["command_seconds"] = 1
+                rows.extend((a, b))
+        report = aggregate(rows)
+        ratios = report["ratios"]["overall"]
+        self.assertAlmostEqual(ratios["tokens"]["ratio"], 2)
+        self.assertAlmostEqual(ratios["uncached_tokens"]["ratio"], .2)
+        self.assertAlmostEqual(ratios["command_seconds"]["ratio"], .1)
+        self.assertEqual(report["verdict"], "기준 미달")
+
+    def test_pilot_public_pairs(self):
+        from results import SHARED, save
+        # Public M0-3b table, not a source of observations for the full plan.
+        rows = []
+        for task, left, right in (
+                ("shared-save", (141480, 1892, 132867), (105236, 1587, 92902)),
+                ("shared-crate", (94165, 1494, 86432), (83713, 846, 72218)),
+                ("shared-sight", (126709, 2577, 118131), (83877, 1461, 72177))):
+            for row, (inp, out, cache) in zip(pair(task, 1), (left, right)):
+                row["tokens"] = dict(input=inp, output=out, cache=cache)
+                rows.append(row)
+        rows.extend((dict(success(), task=t, engine="engine", repeat=1) for t in ("engine-order", "engine-dash")))
+        save(self.folder, rows)
+        result = json.loads((self.folder / "summary.json").read_text())
+        full = (143372 / 106823 * 95659 / 84559 * 129286 / 85338) ** (1 / 3)
+        net = (10505 / 13921 * 9227 / 12341 * 11155 / 13161) ** (1 / 3)
+        self.assertAlmostEqual(result["ratios"]["overall"]["tokens"]["ratio"], full)
+        self.assertAlmostEqual(result["ratios"]["overall"]["uncached_tokens"]["ratio"], net)
+        self.assertEqual(result["verdict"], "판정 보류")
+        self.assertIsNone(result["comparison"]["conclusion"])
+        text = (self.folder / "summary.md").read_text()
+        for name in (*SHARED, "저장", "기능", "버그", "확장", "캐시", "사람 개입", "판정 보류"):
+            self.assertIn(name, text)
 
 
 class Sandbox(unittest.TestCase):
