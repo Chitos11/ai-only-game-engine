@@ -29,18 +29,4 @@ internal static partial class Program
         }, g => Draw(g, game, frame), () => { game = game.Restart(); tape?.Clear(); });
         window.Run();
     }
-
-    private static void DrawBaseline(Graphics g, Demo game)
-    {
-        var canvas = new Canvas2D(g);
-        var mint = Color.FromArgb(82, 241, 203);
-        canvas.Fill(new(0, 0, 800, 450), Color.FromArgb(11, 19, 34));
-        using var font = new Font("Segoe UI", 25, FontStyle.Bold, GraphicsUnit.Pixel);
-        canvas.Label(game.Finished ? "Goal reached! Press R to restart" : "Hold D or → to reach the goal",
-            new(0, 90, 800, 60), font, Color.White);
-        float fraction = (float)game.X / game.Goal;
-        canvas.Bar(new(100, 278, 600, 6), fraction, mint, Color.SlateGray);
-        canvas.Fill(new(688, 208, 24, 65), Color.Gold);
-        canvas.Fill(new(84 + 600 * fraction, 241, 32, 32), mint);
-    }
 }
