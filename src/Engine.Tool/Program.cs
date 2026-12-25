@@ -77,7 +77,7 @@ internal static class Program
                 File.Copy(Path.Combine(Root, file), Path.Combine(staging, "lib", file));
             }
             string geometry = template == "skyway" ? "ThreeD" : "TwoD";
-            foreach (string module in new[] { "Core", "Cli", "Rendering", geometry }) CopyLibrary($"Engine.{module}");
+            foreach (string module in new[] { "Core", "Cli", "Controls", "Rendering", geometry }) CopyLibrary($"Engine.{module}");
             CopyLibrary("Engine.Windows", windows: true);
             if (template == "skyway" || action2d)
             {
@@ -154,30 +154,34 @@ internal static class Program
     private static string Instructions() => $$"""
         # Developing this game
 
-        After each edit, run this check from the project directory with the .NET 10 SDK.
+        After edits, check with .NET 10 from the project directory.
 
             dotnet run -- verify --cases data/cases.json
 
-        Append an object like this to the array in data/cases.json to see two states.
+        Append to data/cases.json to see two states.
 
             {"name":"start","replay":"data/win.json","observe":[0,1]}
 
-        Add --case start to run it alone. Use a unique name and paths relative to this directory.
+        Add --case start to isolate it. Use unique names and project-relative paths.
         Supply replay or inline inputs, plus checks (file or array), observe (ticks), or both.
         Initialize mutable state in Load on the World or game instance and keep it out of static fields
         and persistent files. If the batch and an individual --case disagree, check for state leaks.
 
         ## Linux and Windows
 
-        Find input fields, component names and scene, replay and case schemas.
+        Find keys, components and schemas.
 
             dotnet run -- describe
+
+        Edit data/input.json and update control hints in the view. Check the game input.
+
+            dotnet run -- input --keys D,Space
 
         Check the scene after editing data/level.json. Keep entities in spawn order.
 
             dotnet run -- validate --scene data/level.json
 
-        Check the final state. A successful command can still show a loss.
+        A successful run can still show a loss.
 
             dotnet run -- run --replay data/win.json
 
@@ -190,7 +194,7 @@ internal static class Program
 
             dotnet run -- frame --replay data/win.json --ticks 15 --groups true
 
-        Save a full state in the JSON response for debugging.
+        Inspect the full state.
 
             dotnet run -- snapshot --replay data/win.json --ticks 15
 

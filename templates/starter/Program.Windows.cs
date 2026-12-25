@@ -20,9 +20,8 @@ internal static partial class Program
     {
         ApplicationConfiguration.Initialize();
         var frame = new Frame2D();
-        using var window = new GameWindow("First run", Size, game.TickRate, keys =>
+        using var window = GameWindow.WithControls("First run", Size, game.TickRate, Controls, (_, input) =>
         {
-            var input = new Input(keys.Contains(Keys.Right) || keys.Contains(Keys.D));
             if (game.Finished || game.Tick == 0 && !input.Right) return;
             tape?.Append(input);
             game.Step(input);

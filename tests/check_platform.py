@@ -16,7 +16,7 @@ GAMES = {
     "Sunpost": {"win": (410, "delivered"), "fall": (103, "fell")},
     "Skyway": {"win": (380, "won"), "fall": (87, "fell")},
 }
-COMMANDS = {"describe", "validate", "run", "verify", "inspect", "snapshot", "trace", "diff", "report", "frame"}
+COMMANDS = {"describe", "validate", "run", "verify", "inspect", "snapshot", "trace", "diff", "report", "frame", "input"}
 
 
 def require(condition, message):
@@ -124,6 +124,8 @@ def check_guide(project, template, extra):
     require("dotnet run -- frame --replay data/win.json --ticks 15 --groups true" in guide, "Missing group example")
     require("--entity" in guide and "--name" in guide, "Missing group selectors")
     require((project / "lib/Engine.Rendering.dll").is_file(), "Missing portable drawing library")
+    require((project / "lib/Engine.Controls.dll").is_file(), "Missing portable input library")
+    require("data/input.json" in guide and "input --keys" in guide, "Missing input guidance")
     linux, heading, windows = guide.partition("## Windows")
     commands = [shlex.split(line.strip()) for line in linux.splitlines() if line.startswith("    dotnet ")]
     require(heading and "EngineHeadless=false" in windows and "mktemp" not in linux, template)

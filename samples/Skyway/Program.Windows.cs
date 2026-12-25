@@ -1,4 +1,5 @@
 using Engine.Core;
+using Engine.Controls;
 using Engine.Windows;
 
 namespace Skyway;
@@ -18,25 +19,22 @@ internal static partial class Program
             tape?.Clear();
             paused = false;
         }
-        void Step(IReadOnlySet<Keys> keys)
+        void Step(ControlState actions, Drive input)
         {
-            if (window.Pressed(Keys.M)) audio.Muted = !audio.Muted;
-            if (window.Pressed(Keys.P) || window.Clicked(SkyView.Pause))
+            if (actions.Pressed("mute")) audio.Muted = !audio.Muted;
+            if (actions.Pressed("pause") || window.Clicked(SkyView.Pause))
             {
                 if (game.Finished) Restart();
                 else paused = !paused;
                 return;
             }
             if (paused || game.Finished) return;
-            int Axis(Keys a, Keys b) => keys.Contains(a) || keys.Contains(b) ? 1 : 0;
-            var input = new Drive(Axis(Keys.D, Keys.Right) - Axis(Keys.A, Keys.Left),
-                Axis(Keys.S, Keys.Down) - Axis(Keys.W, Keys.Up));
             int before = game.Collected;
             tape?.Append(input);
             game.Step(input);
             if (game.Collected > before) audio.Play("core");
         }
-        using var host = new GameWindow("SKYWAY", SkyView.Size, game.TickRate, Step,
+        using var host = GameWindow.WithControls("SKYWAY", SkyView.Size, game.TickRate, Controls, Step,
             g => view.Draw(g, game, paused, window.Pointer, audio.Muted), Restart);
         window = host;
         window.Run();

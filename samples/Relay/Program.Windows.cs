@@ -26,11 +26,9 @@ internal static partial class Program
         var sounds = new SoundBank();
         sounds.Load("pickup", Path.Combine(AppContext.BaseDirectory, "data", "pickup.wav"));
         var frame = new Frame2D();
-        var window = new GameWindow("RELAY", RelayFrame.Canvas, game.TickRate, keys =>
+        var window = GameWindow.WithControls("RELAY", RelayFrame.Canvas, game.TickRate, Controls, (actions, move) =>
         {
-            int Held(Keys a, Keys b) => keys.Contains(a) || keys.Contains(b) ? 1 : 0;
-            var move = new Move(Held(Keys.D, Keys.Right) - Held(Keys.A, Keys.Left),
-                Held(Keys.S, Keys.Down) - Held(Keys.W, Keys.Up));
+            if (actions.Pressed("mute")) sounds.Muted = !sounds.Muted;
             started |= move != default;
             if (!started || game.Finished) return;
             recording?.Append(move);
@@ -43,7 +41,6 @@ internal static partial class Program
             recording?.Clear();
             started = false;
         });
-        window.KeyDown += (_, e) => { if (e.KeyCode == Keys.M) sounds.Muted = !sounds.Muted; };
         window.Disposed += (_, _) => sounds.Dispose();
         return window;
     }

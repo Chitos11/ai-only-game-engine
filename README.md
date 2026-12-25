@@ -20,6 +20,8 @@ dotnet run -- verify --replay data/win.json --checks data/checks.json
 dotnet publish -c Release -o ../Courier-build
 ```
 
+Edit `data/input.json` in any template and run `dotnet run -- input --keys D,Space` to see the actions and game input without opening a window. See [keyboard and controller bindings](docs/platforms.md#query-input) for pad buttons, sticks and alternate files. Update the on-screen hints when you change a binding.
+
 All four templates support [headless screen queries](docs/platforms.md#query-a-frame). Start with `frame --groups true`, then use `--entity ID` or `--name NAME` with `--detail true` for geometry and styles. Add [screen checks](docs/platforms.md#verify-a-frame) to `verify` to catch UI regressions. SKYWAY presents its 3D scene as one image.
 
 Both systems support `describe`, `validate`, `run`, `verify`, `inspect`, `snapshot`, `trace`, `diff` and `report`. Only the Windows desktop build supports `play`, `capture` and audio output. Without arguments the desktop build starts play and the headless build prints help. See [build selection and cross-platform replay checks](docs/platforms.md).
@@ -55,6 +57,7 @@ dotnet run --project samples/Relay -- run --replay samples/Relay/data/win.json
 dotnet run --project samples/Relay -- inspect --replay samples/Relay/data/hit.json --ticks 55 --entity player
 dotnet run --project samples/Relay -- frame --replay samples/Relay/data/win.json --ticks 15 --entity player
 dotnet run --project samples/Sunpost -- frame --at 840,40 --ticks 15
+dotnet run --project samples/Sunpost -- input --keys D,Space
 dotnet run --project samples/Skyway -- frame --at 512,300 --detail true
 dotnet test tests/Engine.Tests -c Release
 ```

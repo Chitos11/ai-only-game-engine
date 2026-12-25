@@ -1,4 +1,5 @@
 using Engine.Core;
+using Engine.Controls;
 using Engine.Windows;
 using Input = Sunpost.Control;
 
@@ -28,25 +29,25 @@ internal static partial class Program
             paused = false;
             remaining = 0;
         }
-        void Step(IReadOnlySet<Keys> keys)
+        void Step(ControlState actions, Input input)
         {
             if (remaining > 0) remaining--;
-            if (window.Pressed(Keys.M))
+            if (actions.Pressed("mute"))
             {
                 audio.Muted = !audio.Muted;
                 Notify(audio.Muted ? "효과음 꺼짐" : "효과음 켜짐");
             }
-            if (window.Pressed(Keys.P) || window.Clicked(CityView.Pause))
+            if (actions.Pressed("pause") || window.Clicked(CityView.Pause))
             {
                 if (game.Finished) Restart();
                 else paused = !paused;
                 return;
             }
-            if (window.Pressed(Keys.F5) || window.Pressed(Keys.F9))
+            if (actions.Pressed("save") || actions.Pressed("load"))
             {
                 try
                 {
-                    if (window.Pressed(Keys.F5))
+                    if (actions.Pressed("save"))
                     {
                         slot.Write(game.Save(tape));
                         Notify("진행 상황 저장 완료");
@@ -71,9 +72,6 @@ internal static partial class Program
                 return;
             }
             if (game.Finished || paused) return;
-            int Axis(Keys a, Keys b) => keys.Contains(a) || keys.Contains(b) ? 1 : 0;
-            var input = new Input(Axis(Keys.D, Keys.Right) - Axis(Keys.A, Keys.Left),
-                keys.Contains(Keys.Space) || window.Pressed(Keys.Space) || keys.Contains(Keys.Up));
             if (game.Tick == 0 && input == default) return;
             int before = game.Taken;
             tape.Append(input);
@@ -81,7 +79,7 @@ internal static partial class Program
             if (game.Taken > before) audio.Play("letter");
         }
 
-        using var host = new GameWindow("SUNPOST", CityView.Size, game.TickRate, Step,
+        using var host = GameWindow.WithControls("SUNPOST", CityView.Size, game.TickRate, Controls, Step,
             g => city.Draw(g, game, paused, window.Pointer, remaining > 0 ? note : ""), Restart);
         window = host;
         window.Run();

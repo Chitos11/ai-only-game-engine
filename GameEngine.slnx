@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Engine.Core/Engine.Core.csproj" />
+    <Project Path="src/Engine.Controls/Engine.Controls.csproj" />
     <Project Path="src/Engine.TwoD/Engine.TwoD.csproj" />
     <Project Path="src/Engine.Physics2D/Engine.Physics2D.csproj" />
     <Project Path="src/Engine.ThreeD/Engine.ThreeD.csproj" />

@@ -4,6 +4,7 @@ using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.Runtime.ExceptionServices;
 using Engine.Core;
+using Engine.Controls;
 
 namespace Engine.Windows;
 
@@ -28,6 +29,18 @@ public sealed class GameWindow : Form
     private readonly Action<IReadOnlySet<Keys>> _step;
     private readonly Action<Graphics> _draw;
     private readonly Action _reset;
+    private WindowsControls? _controls;
+
+    /// <summary>Run a mapped game. The restart and close buttons replace the legacy shortcut keys.</summary>
+    public static GameWindow WithControls<T>(string title, Size canvas, int tickRate, InputProfile<T> profile,
+        Action<ControlState, T> step, Action<Graphics> draw, Action reset) where T : struct
+    {
+        var state = profile.Load();
+        return new GameWindow(title, canvas, tickRate, _ => step(state, profile.Resolve(state)), draw, reset)
+        {
+            CloseKey = null, RestartKey = null, _controls = new WindowsControls(state)
+        };
+    }
 
     public GameWindow(string title, Size canvas, int tickRate, Action<IReadOnlySet<Keys>> step,
         Action<Graphics> draw, Action reset)
@@ -48,7 +61,14 @@ public sealed class GameWindow : Form
         ClientSize = new((int)(canvas.Width * fit), (int)(canvas.Height * fit));
         _timer.Tick += (_, _) => Pump();
         Activated += (_, _) => { _watch.Restart(); _timer.Start(); };
-        Deactivate += (_, _) => { _timer.Stop(); _keys.Clear(); ClearEdges(); _clock.Reset(); };
+        Deactivate += (_, _) =>
+        {
+            _timer.Stop();
+            _keys.Clear();
+            ClearEdges();
+            _controls?.State.Reset();
+            _clock.Reset();
+        };
         MouseMove += (_, e) => _pointer = e.Location;
         MouseLeave += (_, _) => _pointer = null;
         MouseDown += (_, e) =>
@@ -88,36 +108,58 @@ public sealed class GameWindow : Form
         _watch.Restart();
         if (WindowState == FormWindowState.Minimized) return;
         // Ignore long host stalls, e.g. dragging the window or waking the computer.
-        int steps = _clock.Advance(TimeSpan.FromMilliseconds(Math.Min(250, elapsed.TotalMilliseconds)));
+        Advance(TimeSpan.FromMilliseconds(Math.Min(250, elapsed.TotalMilliseconds)));
+    }
+
+    private void Advance(TimeSpan elapsed)
+    {
+        int steps = _clock.Advance(elapsed);
         for (int i = 0; i < steps; i++)
         {
+            if (_controls != null)
+            {
+                _controls.Update(_keys, _pressed, Gamepad.Read());
+                if (_controls.State.Pressed("close")) { Close(); return; }
+                if (_controls.State.Pressed("restart")) { Restart(); return; }
+            }
             _step(_keys);
             ClearEdges();
         }
         if (steps > 0) Invalidate();
     }
 
-    protected override bool IsInputKey(Keys keyData) =>
+    // Mapped keys (including Tab, Enter, Alt and F10) belong to the game, not dialog navigation.
+    private bool IsMappedKey(Keys data) => _controls != null && WindowsControls.Supports(data);
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData) =>
+        !IsMappedKey(keyData) && base.ProcessCmdKey(ref msg, keyData);
+
+    protected override bool IsInputKey(Keys keyData) => IsMappedKey(keyData) ||
         (keyData & Keys.KeyCode) is Keys.Left or Keys.Right or Keys.Up or Keys.Down || base.IsInputKey(keyData);
+
+    private void Restart()
+    {
+        ClearEdges();
+        _controls?.State.ClearEdges();
+        _clock.Reset();
+        _reset();
+        Invalidate();
+    }
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
         if (e.KeyCode == CloseKey) { Close(); return; }
         bool firstPress = _keys.Add(e.KeyCode);
         if (firstPress) _pressed.Add(e.KeyCode);
-        if (firstPress && e.KeyCode == RestartKey)
-        {
-            ClearEdges();
-            _clock.Reset();
-            _reset();
-            Invalidate();
-        }
+        if (firstPress && e.KeyCode == RestartKey) Restart();
+        if (IsMappedKey(e.KeyCode)) e.Handled = true;
         base.OnKeyDown(e);
     }
 
     protected override void OnKeyUp(KeyEventArgs e)
     {
         _keys.Remove(e.KeyCode);
+        if (IsMappedKey(e.KeyCode)) e.Handled = true;
         base.OnKeyUp(e);
     }
 

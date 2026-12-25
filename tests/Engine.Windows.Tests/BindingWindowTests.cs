@@ -35,14 +35,17 @@ public sealed class BindingWindowTests
     [Fact]
     public void DisconnectedPadCannotContributeButtonsOrStickValues()
     {
-        var controls = new WindowsControls(Profile.Load());
+        var controls = new WindowsControls(CourierControls.Create(
+            Path.Combine(AppContext.BaseDirectory, "Sunpost", "input.json")).Load());
         HashSet<Keys> none = [];
-        var pad = new PadState(PadButton.Right, Vector2.One, Connected: true);
+        var pad = new PadState(PadButton.A, Vector2.One, Connected: true);
         controls.Update(none, none, pad);
-        Assert.True(controls.State.Pressed("right"));
+        Assert.True(controls.State.Pressed("jump"));
+        Assert.Equal(1, controls.State.Axis("move"));
         controls.Update(none, none, pad with { Connected = false });
-        Assert.True(controls.State.Released("right"));
-        Assert.False(controls.State.Down("right"));
+        Assert.True(controls.State.Released("jump"));
+        Assert.False(controls.State.Down("jump"));
+        Assert.Equal(0, controls.State.Axis("move"));
     }
 
     [DllImport("user32.dll", EntryPoint = "PostMessageW", ExactSpelling = true)]
@@ -68,9 +71,10 @@ public sealed class BindingWindowTests
     {
         window.Opacity = 0;
         window.ShowInTaskbar = false;
+        var timer = (System.Windows.Forms.Timer)typeof(GameWindow).GetField("_timer",
+            BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
+        window.Activated += (_, _) => timer.Stop();
         window.Show();
-        ((System.Windows.Forms.Timer)typeof(GameWindow).GetField("_timer",
-            BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!).Stop();
     }
 
     private static void Key(GameWindow window, Keys key, bool down)
@@ -121,7 +125,7 @@ public sealed class BindingWindowTests
     {
         var config = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Sunpost/input.json")))!;
         var buttons = config["buttons"]!;
-        // Isolate jump even when J is rebound to a host shortcut. The host test exercises both shortcuts.
+        // Isolate jump even on R and Escape. The host test exercises both shortcuts separately.
         buttons["restart"] = new JsonArray("Pad.Y");
         buttons["close"] = new JsonArray("Pad.Back");
         string path = Path.GetTempFileName();

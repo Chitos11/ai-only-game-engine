@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Engine.Core;
+using Engine.Controls;
 using Engine.Rendering;
 
 namespace Engine.Cli;
@@ -38,6 +39,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     /// <summary>Use the game's registration method to discover components without loading a scene.</summary>
     public Action<ComponentRegistry>? RegisterComponents { get; init; }
     public Action<TGame, Recording<TInput>?>? Play { get; init; }
+    public InputProfile<TInput>? Controls { get; init; }
     public Action<TGame, Frame2D>? DrawFrame { get; init; }
     public Action<TGame, string>? Capture { get; init; }
     public string[] Renderers { get; init; } = [];
@@ -56,7 +58,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         {
             var result = Execute(args, diagnostics);
             string json = diagnostics.Serialize(result);
-            if (args.FirstOrDefault() == "frame") output.Write(json + "\n");
+            if (args.FirstOrDefault() is "frame" or "input") output.Write(json + "\n");
             else output.WriteLine(json);
             if (result is VerificationSummary summary) return summary.ExitCode;
             return result is Mismatch or TraceComparison { Ok: false } ? 1 : 0;
@@ -149,6 +151,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         }
         if (DrawFrame != null)
             commands["frame"] = ["--scene", "--replay", "--ticks", "--entity", "--name", "--at", "--from", "--limit", "--detail", "--groups"];
+        if (Controls != null) commands["input"] = ["--keys", "--stick", "--input"];
         if (Play != null) commands["play"] = ["--scene", "--record"];
         if (Capture != null) commands["capture"] = ["--scene", "--replay", "--ticks", "--out"];
         if (OpenView != null)
@@ -198,11 +201,15 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 scene = SceneType == null ? registry?.DescribeScene() : GameJson.Schema(SceneType),
                 replay = Replay<TInput>.Schema(), checks = Checks.Schema(),
                 cases = VerificationCase<TInput>.Schema(LoadWithSeed != null) };
-            if (DrawFrame == null) return description;
+            if (DrawFrame == null && Controls == null) return description;
             var result = JsonObject.Create(GameJson.ToElement(description))!;
-            result["frame"] = FrameQuery.Description;
+            if (DrawFrame != null) result["frame"] = FrameQuery.Description;
+            if (Controls != null) result["inputBindings"] = InputQuery.Schema();
             return result;
         }
+
+        if (command == "input") return InputQuery.Read(Controls!, options);
+        if (command is "validate" or "play") Controls?.Load();
 
         if (options.TryGetValue("--cases", out var suite))
         {

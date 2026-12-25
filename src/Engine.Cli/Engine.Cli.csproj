@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../Engine.Core/Engine.Core.csproj" />
+    <ProjectReference Include="../Engine.Controls/Engine.Controls.csproj" />
     <ProjectReference Include="../Engine.Rendering/Engine.Rendering.csproj" />
   </ItemGroup>
 </Project>

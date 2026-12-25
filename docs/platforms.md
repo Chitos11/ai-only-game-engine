@@ -8,7 +8,7 @@ Use the .NET 10 SDK. Each sample or generated game targets one framework per bui
 | --- | --- | --- |
 | Startup without arguments | Start play | Print help |
 | `describe`, `validate`, `run`, `verify`, `inspect`, `snapshot`, `trace`, `diff`, `report` | Yes | Yes |
-| `frame` (all four templates) | Yes | Yes |
+| `frame`, `input` (all four templates) | Yes | Yes |
 | `play`, `play --record`, `capture` | Yes | Hidden from help, exit 2 if requested |
 | Windows Forms, audio output and D3D11 | Available | Excluded |
 
@@ -26,6 +26,34 @@ dotnet build samples/Relay -p:EngineHeadless=false
 ```
 
 The generator runs on `net10.0` everywhere. It carries desktop assemblies as template data under `windows/`. Keep the generated source, `Directory.Build.props`, `lib/` and `data/` together when switching systems. Rebuild from source on the destination. Use `*.Windows.cs` for presentation code and `#if WINDOWS` at the binding site. A headless game leaves `lib/windows/` out of its output. With `--modules action2d`, physics runs on either OS. See [module support](action2d.md).
+
+## Query input
+
+Run these commands in a generated SUNPOST project. On either OS the CLI samples one tick without a window, a connected controller or a scene load.
+
+```sh
+dotnet run -- input
+dotnet run -- input --keys D,Space
+dotnet run -- input --keys Pad.A --stick Pad.LeftX=0.7
+dotnet run -- input --input data/input.json --keys Up
+```
+
+`input` lists the bindings and reports controls shared by different actions in `overlaps`. A sample adds the active buttons, pressed and released edges, axis values and the resolved game `input`. For D and Space, SUNPOST returns `{"x":1,"jump":true}` in that field. The sample starts from a neutral state. Use comma-separated names for keys and pad buttons and comma-separated assignments for sticks. Stick values are normalized to [-1, 1] after the controller dead zone. Positive Y points down.
+
+Edit `data/input.json` to change controls. For example, replace SUNPOST's jump list with `["J"]` and check both J and Space. Update any on-screen instructions separately. The file uses `format` 1. Each button has a nonempty list of keys or pad buttons. Each axis has nonempty `negative` and `positive` lists and an optional `stick`. A key cannot drive both directions of one axis. Use the exact names in `describe.inputBindings`. The separate `describe.input` schema describes resolved replay input.
+
+| Template | Movement | Other keyboard defaults |
+| --- | --- | --- |
+| starter | D or Right | R restarts, Escape closes |
+| RELAY | WASD or arrows | M toggles sound, R restarts, Escape closes |
+| SUNPOST | A/D or Left/Right | Space or Up jumps, P pauses, M toggles sound, F5 saves, F9 loads, R restarts, Escape closes |
+| SKYWAY | WASD or arrows | P pauses, M toggles sound, R restarts, Escape closes |
+
+The d-pad mirrors the arrow directions for movement. The three games with axes also accept the left stick. Pad A jumps in SUNPOST. Pad Start pauses, X toggles sound, the left and right shoulders save and load where supported, Y restarts and Back closes.
+
+Each tick uses held keys plus presses since the last tick, so a short tap lasts one tick. Button edges compare the combined action with its previous state. Opposing directions cancel and multiple keys on one side count once. A nonzero digital direction wins, otherwise the stick supplies the axis. The templates convert magnitudes of 0.5 or more to signed unit steps.
+
+`validate` and `play` check the default file and required action names. Invalid settings produce exit 2 before a window opens. Use `input --input FILE` for a temporary alternative. The resolved simulation input is recorded in replays. Binding edits leave scene and state hashes unchanged. Games without a registered input profile retain their original command set.
 
 ## Query a frame
 

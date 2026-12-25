@@ -5,6 +5,7 @@ Add `--modules action2d` to `engine new` with `starter`, `relay` or `sunpost`. T
 | Module | Windows desktop | Linux and Windows headless |
 | --- | --- | --- |
 | Engine.Core, Engine.Cli | Simulation, scenes, CLI | Simulation, scenes, CLI |
+| Engine.Controls | Portable button and axis bindings | Portable button and axis bindings |
 | Engine.TwoD, Engine.ThreeD | Geometry and simulation | Geometry and simulation |
 | Engine.Physics2D | Rigid bodies, joints and queries | Rigid bodies, joints and queries |
 | Engine.Windows | Window, XInput, UI, PNG | Unavailable |
@@ -92,6 +93,10 @@ Draw sorts by ascending layer and keeps submission order within each layer. Cons
 
 Use SceneSet.Load between ticks. It builds the incoming world before unloading the previous worlds. Pass additive to retain them. Persistent survives scene changes. Keep serializable per-room flags in a game-owned SaveSlot. Prefab.Spawn calls your component factory for each instance. Own acquired resources with Scene.Own to release them in reverse order. AcquireAsync shares simultaneous loads for an ID and releases the asset after its last lease. Use thread-safe data for asynchronous loading. Upload GPU resources on the renderer thread.
 
-ActionMap combines keyboard and XInput buttons. Sample Gamepad.Read once per input tick. Stick Y increases downwards. Set GameWindow.CloseKey and RestartKey to null to handle those keys yourself. Stop vibration on deactivation and shutdown. MenuList keeps the selected row visible. Use Canvas2D.Clip to limit scrolling content.
+Start with `data/input.json`. Run `dotnet run -- input --keys D,Pad.A` or `dotnet run -- input --stick Pad.LeftX=0.7` to see the game input. Use `describe` for the allowed names and `validate` to check the file. Edit the on-screen hints separately if you change controls.
+
+Register an `InputProfile<T>` on `GameCli.Controls`. List the required button and axis names and supply one conversion from `ControlState` to your simulation input. Pass that profile to `GameWindow.WithControls` with `restart` and `close` buttons. Use `Down`, `Pressed` and `Released` for actions, `Axis` for analog values and `Direction` for a signed direction with a 0.5 threshold. The host samples XInput once per tick. Stick Y increases downwards.
+
+The original `ActionMap` and `GameWindow` constructor remain available for custom input. Sample Gamepad.Read once per input tick. Set GameWindow.CloseKey and RestartKey to null to handle those keys yourself. Stop vibration on deactivation and shutdown. MenuList keeps the selected row visible. Use Canvas2D.Clip to limit scrolling content.
 
 AudioMixer streams mono or stereo WAV and Ogg Vorbis files. Call StartOutput on the host thread once or consume Read for offline tests. Play returns a voice ID for Stop. Delay is in stereo frames at 48 kHz. SetGain controls a named bus. Dispose the mixer on the host thread before exit. File decoding happens during mixing, so measure latency under load.

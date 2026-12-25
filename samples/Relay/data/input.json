@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "buttons": {
+    "restart": ["R", "Pad.Y"],
+    "close": ["Escape", "Pad.Back"],
+    "mute": ["M", "Pad.X"]
+  },
+  "axes": {
+    "moveX": {"negative": ["A", "Left", "Pad.Left"], "positive": ["D", "Right", "Pad.Right"], "stick": "Pad.LeftX"},
+    "moveY": {"negative": ["W", "Up", "Pad.Up"], "positive": ["S", "Down", "Pad.Down"], "stick": "Pad.LeftY"}
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "buttons": {
+    "jump": ["Space", "Up", "Pad.A"],
+    "restart": ["R", "Pad.Y"],
+    "close": ["Escape", "Pad.Back"],
+    "mute": ["M", "Pad.X"],
+    "pause": ["P", "Pad.Start"],
+    "save": ["F5", "Pad.LeftShoulder"],
+    "load": ["F9", "Pad.RightShoulder"]
+  },
+  "axes": {
+    "move": {"negative": ["A", "Left", "Pad.Left"], "positive": ["D", "Right", "Pad.Right"], "stick": "Pad.LeftX"}
+  }
+}
