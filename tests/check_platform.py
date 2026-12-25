@@ -117,6 +117,9 @@ def check_guide(project, template, extra):
     if extra:
         limit += len("\nSee ACTION2D.md for physics on both systems and Windows-only audio and D3D11.")
     require(len(guide) <= limit, (template, len(guide), limit))
+    require("dotnet publish -c Release -o ../game-build" in guide, "Missing publish command")
+    for phrase in ("World", "Load", "static", "files", "--case ", "leak"):
+        require(phrase in guide, f"{template} needs case isolation guidance: {phrase}")
     linux, heading, windows = guide.partition("## Windows")
     commands = [shlex.split(line.strip()) for line in linux.splitlines() if line.startswith("    dotnet ")]
     require(heading and "EngineHeadless=false" in windows and "mktemp" not in linux, template)
