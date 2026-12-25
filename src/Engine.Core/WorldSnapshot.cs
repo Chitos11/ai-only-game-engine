@@ -16,7 +16,11 @@ public sealed partial class ComponentRegistry
 
     private static readonly JsonSerializerOptions SnapshotJson = GameJson.CopyOptions();
 
-    private sealed record SnapshotChecks(string? RestoreError, string? SaveError, bool CheckRuntimeTypes);
+    private static readonly JsonSerializerOptions OrderedJson = CreateOptions(ordered: true);
+    // Format 1 nests a component in entities[] / entity / components, and a resource in resources.
+    private const int ComponentLimit = 64 - 4, ResourceLimit = 64 - 2;
+    private sealed record SnapshotChecks(string? RestoreError, string? SaveError, bool CheckRuntimeTypes,
+        JsonTypeInfo? Ordered = null);
 
     private static SnapshotChecks GetSnapshotChecks(Type type, string name)
     {
@@ -39,7 +43,33 @@ public sealed partial class ComponentRegistry
             }
         }
         // Even sealed arrays can be covariant. Fully sealed value graphs need no extra walk.
-        return new(restoreError, saveError, declared.Any(t => !t.IsSealed || t.IsArray));
+        return new(restoreError, saveError, declared.Any(t => !t.IsSealed || t.IsArray),
+            saveError == null && OrderedDepth(type, []) <= ComponentLimit ? OrderedJson.GetTypeInfo(type) : null);
+    }
+
+    // Only fixed member names and ordinary scalar encodings can bypass the JSON tree.
+    // Dynamic keys, converters and recursive contracts need the original ordering and depth checks.
+    private static int OrderedDepth(Type type, Dictionary<Type, int> depths)
+    {
+        const int fallback = ComponentLimit + 1;
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        if (depths.TryGetValue(type, out int depth)) return depth;
+        if (type.IsDefined(typeof(JsonConverterAttribute))) return fallback;
+        if (type.IsPrimitive || type.IsEnum || type == typeof(string) || type == typeof(decimal)) return 0;
+        // Memoize shared subgraphs and treat a back edge as unbounded.
+        depths[type] = fallback;
+        var info = Json.GetTypeInfo(type);
+        if (info.Kind == JsonTypeInfoKind.Enumerable)
+            return depths[type] = 1 + OrderedDepth(info.ElementType!, depths);
+        if (info.Kind != JsonTypeInfoKind.Object || info.PolymorphismOptions != null ||
+            info.OnSerializing != null || info.OnSerialized != null) return fallback;
+        foreach (var property in info.Properties)
+        {
+            if (property.Get == null) continue;
+            if (property.IsExtensionData || property.CustomConverter != null) return fallback;
+            depth = Math.Max(depth, OrderedDepth(property.PropertyType, depths));
+        }
+        return depths[type] = depth + 1;
     }
 
     private static bool UnsupportedCollection(Type type)
@@ -154,11 +184,12 @@ public sealed partial class ComponentRegistry
     {
         var types = new Dictionary<string, int>(StringComparer.Ordinal);
         var errors = new List<string>();
-        void Check(Dictionary<Type, Entry> entries, Type type, object value, string owner)
+        void Check(Dictionary<Type, Entry> entries, Type type, object value, string? id)
         {
+            string Owner() => id == null ? "resource" : $"entity '{id}' component";
             if (!entries.TryGetValue(type, out var entry))
             {
-                errors.Add($"Unregistered {owner} '{type.Name}'.");
+                errors.Add($"Unregistered {Owner()} '{type.Name}'.");
                 return;
             }
             if (entry.Checks.CheckRuntimeTypes)
@@ -166,33 +197,123 @@ public sealed partial class ComponentRegistry
                 try { CheckRuntimeType(type, value, "value"); }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
-                    errors.Add($"{owner} '{entry.Name}': {ex.Message}");
+                    errors.Add($"{Owner()} '{entry.Name}': {ex.Message}");
                     return;
                 }
             }
             if (types.TryAdd(entry.Name, entry.Version) && entry.Checks.SaveError != null)
-                errors.Add($"{owner}: {entry.Checks.SaveError}");
+                errors.Add($"{Owner()}: {entry.Checks.SaveError}");
         }
         foreach (var entity in world.Entities)
             foreach (var (type, value) in world.Attached(entity))
-                Check(_components, type, value, $"entity '{entity.Id}' component");
+                Check(_components, type, value, entity.Id);
         foreach (var (type, value) in world.Resources)
-            Check(_resources, type, value, "resource");
+            Check(_resources, type, value, null);
         if (errors.Count != 0) throw new InvalidDataException(string.Join(" ", errors));
 
-        var state = Inspect(world);
-        var entities = state.Entities.Select((e, i) =>
-            new SnapshotEntity(e.Id, world.Entities[i].Order, e.Components)).ToArray();
-        var snapshot = new Snapshot(1, tick, world.NextOrder, types, entities, state.Resources);
-        var bytes = new ArrayBufferWriter<byte>();
-        using (var writer = new Utf8JsonWriter(bytes))
-            WriteOrdered(writer, JsonSerializer.SerializeToElement(snapshot, SnapshotJson));
+        var bytes = new ArrayBufferWriter<byte>(Math.Clamp(world.Entities.Count, 4, 8192) * 128);
+        using var writer = new Utf8JsonWriter(bytes);
+        using var values = new SnapshotValues();
+        writer.WriteStartObject();
+        writer.WriteStartArray("entities");
+        foreach (var entity in world.Entities)
+        {
+            writer.WriteStartObject();
+            writer.WriteStartObject("components");
+            foreach (var (type, value) in world.Attached(entity))
+                values.Add(_components[type], value, entity.Id);
+            values.WriteTo(writer);
+            writer.WriteEndObject();
+            writer.WriteString("id", entity.Id);
+            writer.WriteNumber("order", entity.Order);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+        writer.WriteNumber("format", 1);
+        writer.WriteNumber("nextOrder", world.NextOrder);
+        writer.WriteStartObject("resources");
+        foreach (var (type, value) in world.Resources)
+            values.Add(_resources[type], value, null);
+        values.WriteTo(writer);
+        writer.WriteEndObject();
+        writer.WriteNumber("tick", tick);
+        writer.WriteStartObject("types");
+        foreach (var name in types.Keys.Order(StringComparer.Ordinal)) writer.WriteNumber(name, types[name]);
+        writer.WriteEndObject();
+        writer.WriteEndObject();
+        writer.Flush();
+        values.CheckDepth();
         return bytes.WrittenSpan.ToArray();
     }
 
-    // Sort object keys at every depth, including dictionaries inside components. Arrays keep their order.
-    private static void WriteOrdered(Utf8JsonWriter writer, JsonElement value)
+    // Keep one entity's UTF-8 fragments. Serialize in attachment order (first failure wins),
+    // then emit them in name order. All scratch state belongs to this save.
+    private sealed class SnapshotValues : IDisposable
     {
+        private readonly ArrayBufferWriter<byte> _buffer = new();
+        private readonly Utf8JsonWriter _writer;
+        private readonly List<(string Name, int Start, int Length)> _parts = [];
+        private Snapshot? _overflow;
+
+        public SnapshotValues() => _writer = new(_buffer);
+        public void Dispose() => _writer.Dispose();
+
+        public void Add(Entry entry, object value, string? id)
+        {
+            int start = _buffer.WrittenCount;
+            _writer.Reset(_buffer);
+            if (entry.Checks.Ordered is { } info)
+            {
+                try { JsonSerializer.Serialize(_writer, value, info); }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    string owner = id == null ? "resource" : $"entity '{id}' component";
+                    // Sorting members can change which invalid field the serializer encounters first.
+                    // Reproduce the original diagnostic on the failing value only.
+                    Serialize(entry, value, owner);
+                    throw new InvalidDataException($"Cannot serialize {owner} '{entry.Name}': {ex.Message}", ex);
+                }
+            }
+            else
+            {
+                var data = Serialize(entry, value, id == null ? "resource" : $"entity '{id}' component");
+                int depth = WriteOrdered(_writer, data);
+                _writer.Flush();
+                // The original envelope was serialized after *all* values. Defer its error
+                // and let the same serializer supply the localized message and JSON path.
+                if (_overflow == null && depth > (id == null ? ResourceLimit : ComponentLimit))
+                {
+                    var map = new Dictionary<string, JsonElement> { [entry.Name] = data };
+                    _overflow = new(1, 0, 0, new Dictionary<string, int>(),
+                        id == null ? [] : [new(id, 0, map)], id == null ? map : new Dictionary<string, JsonElement>());
+                }
+            }
+            _parts.Add((entry.Name, start, _buffer.WrittenCount - start));
+        }
+
+        public void CheckDepth()
+        {
+            if (_overflow != null) JsonSerializer.SerializeToElement(_overflow, SnapshotJson);
+        }
+
+        public void WriteTo(Utf8JsonWriter writer)
+        {
+            _parts.Sort(static (a, b) => string.CompareOrdinal(a.Name, b.Name));
+            foreach (var part in _parts)
+            {
+                writer.WritePropertyName(part.Name);
+                // The serializer or WriteOrdered just wrote exactly one complete value.
+                writer.WriteRawValue(_buffer.WrittenSpan.Slice(part.Start, part.Length), skipInputValidation: true);
+            }
+            _parts.Clear();
+            _buffer.ResetWrittenCount();
+        }
+    }
+
+    // Sort object keys at every depth, including dictionaries inside components. Arrays keep their order.
+    private static int WriteOrdered(Utf8JsonWriter writer, JsonElement value)
+    {
+        int depth = 0;
         switch (value.ValueKind)
         {
             case JsonValueKind.Object:
@@ -200,18 +321,18 @@ public sealed partial class ComponentRegistry
                 foreach (var property in value.EnumerateObject().OrderBy(p => p.Name, StringComparer.Ordinal))
                 {
                     writer.WritePropertyName(property.Name);
-                    WriteOrdered(writer, property.Value);
+                    depth = Math.Max(depth, WriteOrdered(writer, property.Value));
                 }
                 writer.WriteEndObject();
-                break;
+                return depth + 1;
             case JsonValueKind.Array:
                 writer.WriteStartArray();
-                foreach (var item in value.EnumerateArray()) WriteOrdered(writer, item);
+                foreach (var item in value.EnumerateArray()) depth = Math.Max(depth, WriteOrdered(writer, item));
                 writer.WriteEndArray();
-                break;
+                return depth + 1;
             default:
                 value.WriteTo(writer);
-                break;
+                return 0;
         }
     }
 

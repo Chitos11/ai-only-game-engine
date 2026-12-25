@@ -131,15 +131,19 @@ def check_guide(project, template, extra):
     require("data/input.json" in guide and "input --keys" in guide, "Missing input guidance")
     linux, heading, windows = guide.partition("## Windows")
     commands = [shlex.split(line.strip()) for line in linux.splitlines() if line.startswith("    dotnet ")]
+    require("dotnet run -c Release -- perf --replay data/win.json".split() in commands, "Missing Release CPU example")
     require(heading and "EngineHeadless=false" in windows and "mktemp" not in linux, template)
     require(commands and commands[0] == "dotnet run -- verify --cases data/cases.json".split(), commands)
     expected = COMMANDS | ({"sound"} if template != "starter" else set())
-    require({cmd[3] for cmd in commands if cmd[:3] == ["dotnet", "run", "--"]} == expected, commands)
+    def game_command(cmd):
+        return cmd[:3] == ["dotnet", "run", "--"] or cmd[:5] == ["dotnet", "run", "-c", "Release", "--"]
+
+    require({cmd[cmd.index("--") + 1] for cmd in commands if game_command(cmd)} == expected, commands)
     if not WINDOWS and not extra:
         for cmd in commands:
             run = subprocess.run(cmd, cwd=project, capture_output=True, encoding="utf-8", timeout=120)
             require(run.returncode == 0, (template, cmd, run.stderr[-500:]))
-            if cmd[:3] == ["dotnet", "run", "--"]:
+            if game_command(cmd):
                 require(json.loads(run.stdout.splitlines()[-1])["ok"], (template, cmd))
 
 

@@ -152,7 +152,7 @@ internal static class Program
         """;
 
     private const string SoundInstructions = """
-        Check playback requests for names in data/sounds.json.
+        Check sound requests in data/sounds.json.
 
             dotnet run -- sound --replay data/win.json
 
@@ -161,7 +161,7 @@ internal static class Program
     private static string Instructions(bool hasSounds) => $$"""
         # Developing this game
 
-        After edits, check with .NET 10 from the project directory.
+        Test edits here with .NET 10.
 
             dotnet run -- verify --cases data/cases.json
 
@@ -176,11 +176,11 @@ internal static class Program
 
         ## Linux and Windows
 
-        Find keys, components and schemas.
+        List keys and schemas.
 
             dotnet run -- describe
 
-        Edit data/input.json and update control hints in the view.
+        Edit data/input.json and update control hints.
 
             dotnet run -- input --keys D,Space
 
@@ -192,7 +192,7 @@ internal static class Program
 
             dotnet run -- run --replay data/win.json
 
-        Inspect components. Add --entity ID to focus.
+        Filter with --entity ID.
 
             dotnet run -- inspect --replay data/win.json --ticks 15
 
@@ -201,16 +201,19 @@ internal static class Program
 
             dotnet run -- frame --replay data/win.json --ticks 15 --groups true
 
-        Inspect the full state.
+        Hash the state.
 
             dotnet run -- snapshot --replay data/win.json --ticks 15
 
-        This project may have no Git history. Use fresh filenames inside the project for all outputs.
-        Before editing, record a local trace. It can contain private scene data, inputs and seeds.
+        Compare CPU costs in Release on the same machine. Bytes vary less than time.
+
+            dotnet run -c Release -- perf --replay data/win.json
+
+        Use new filenames. Before edits, record a trace. Keep scene data, inputs and seeds private.
 
             dotnet run -- trace --replay data/win.json --out before.jsonl
 
-        After editing, find the first changed tick and field. Exit 0 means the traces match.
+        Find the first change after editing. Exit 0 means a match.
 
             dotnet run -- diff --before before.jsonl --replay data/win.json
 

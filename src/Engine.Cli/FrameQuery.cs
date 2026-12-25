@@ -69,10 +69,18 @@ internal static class FrameQuery
     public static Frame2D Record<TGame, TInput>(TGame game, Action<TGame, Frame2D> draw, out bool hashChecked)
         where TGame : Simulation<TInput> where TInput : struct
     {
-        long tick = game.Tick;
         string? before;
         try { before = game.StateHash(); }
         catch (InvalidDataException) { before = null; } // Legacy games can have unregistered state.
+        hashChecked = before != null;
+        return Record<TGame, TInput>(game, draw, before);
+    }
+
+    // perf has already measured this hash, so it can also be used for the mutation check.
+    internal static Frame2D Record<TGame, TInput>(TGame game, Action<TGame, Frame2D> draw, string? before)
+        where TGame : Simulation<TInput> where TInput : struct
+    {
+        long tick = game.Tick;
         var frame = new Frame2D();
         try
         {
@@ -85,7 +93,6 @@ internal static class FrameQuery
         {
             throw new GameFailure(ex, tick, "frame");
         }
-        hashChecked = before != null;
         return frame;
     }
 

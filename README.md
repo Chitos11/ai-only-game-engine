@@ -16,6 +16,7 @@ dotnet run -- describe
 dotnet run -- validate --scene data/level.json
 dotnet run -- inspect --ticks 100 --replay data/win.json
 dotnet run -- snapshot --ticks 100 --replay data/win.json
+dotnet run -c Release -- perf --replay data/win.json
 dotnet run -- verify --replay data/win.json --checks data/checks.json
 dotnet publish -c Release -o ../Courier-build
 ```
@@ -24,7 +25,7 @@ Edit `data/input.json` in any template and run `dotnet run -- input --keys D,Spa
 
 All four templates support [headless screen queries](docs/platforms.md#query-a-frame). Start with `frame --groups true`, then use `--entity ID` or `--name NAME` with `--detail true` for geometry and styles. Add [screen checks](docs/platforms.md#verify-a-frame) to `verify` to catch UI regressions. SKYWAY presents its 3D scene as one image.
 
-Both systems support `describe`, `validate`, `run`, `verify`, `inspect`, `snapshot`, `trace`, `diff` and `report`. Only the Windows desktop build supports `play`, `capture` and audio output. Without arguments the desktop build starts play and the headless build prints help. See [build selection and cross-platform replay checks](docs/platforms.md).
+Both systems support `describe`, `validate`, `run`, `verify`, `inspect`, `snapshot`, `perf`, `trace`, `diff` and `report`. Only the Windows desktop build supports `play`, `capture` and audio output. Without arguments the desktop build starts play and the headless build prints help. See [build selection and cross-platform replay checks](docs/platforms.md).
 
 On Windows use `dotnet run -- play --record round.json` to save a new v2 recording. Replay it on either system with `dotnet run -- run --replay round.json`. Keep the original scene. The bundled v1 input arrays also work. See [recording and replay](docs/hybrid.md#recording-and-replay) for the file format, compatibility checks and seed support.
 
@@ -169,6 +170,14 @@ dotnet run -- verify --replay data/win.json --checks data/checks.json
 ```
 
 `{"tick":410,"sound":[{"name":"letter","count":8}]}`은 410틱까지 누적 요청이 8번인지 검사한다. 음소거, 장치 없음, 다음 소리에 의한 중단 때문에 실제 들리는 횟수는 다를 수 있다. `data/sounds.json`에 이름과 PCM WAV의 상대 경로를 등록한다. starter에는 소리가 없다.
+
+### CPU 비용 비교하기
+
+```sh
+dotnet run -c Release -- perf --replay data/win.json
+```
+
+`perf`는 같은 입력으로 한 번 예열하고 게임을 새로 불러온다. `step`은 갱신 한 번, `snapshot`은 저장과 해시 계산, `draw`는 CPU에서 화면 목록을 기록하는 비용이다. 창을 열거나 GPU 시간을 재지 않는다. 마지막 `tick`과 `hash`가 같은지 먼저 확인하고, 같은 컴퓨터에서 수정 전후를 번갈아 여러 번 비교한다. 1회 평균 할당량 `allocatedBytes`가 시간보다 안정적이다. [측정 간격과 결과 읽기](docs/platforms.md#measure-cpu-cost)
 
 ### 여러 재생을 한 번에 검사하기
 

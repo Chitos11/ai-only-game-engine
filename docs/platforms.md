@@ -7,7 +7,7 @@ Use the .NET 10 SDK. Each sample or generated game targets one framework per bui
 | Operation | Windows desktop | Headless |
 | --- | --- | --- |
 | Startup without arguments | Start play | Print help |
-| `describe`, `validate`, `run`, `verify`, `inspect`, `snapshot`, `trace`, `diff`, `report` | Yes | Yes |
+| `describe`, `validate`, `run`, `verify`, `inspect`, `snapshot`, `perf`, `trace`, `diff`, `report` | Yes | Yes |
 | `frame`, `input` (all four templates) | Yes | Yes |
 | `sound` (RELAY, SUNPOST, SKYWAY) | Yes | Yes |
 | `play`, `play --record`, `capture` | Yes | Hidden from help, exit 2 if requested |
@@ -27,6 +27,24 @@ dotnet build samples/Relay -p:EngineHeadless=false
 ```
 
 The generator runs on `net10.0` everywhere. It carries desktop assemblies as template data under `windows/`. Keep the generated source, `Directory.Build.props`, `lib/` and `data/` together when switching systems. Rebuild from source on the destination. Use `*.Windows.cs` for presentation code and `#if WINDOWS` at the binding site. A headless game leaves `lib/windows/` out of its output. With `--modules action2d`, physics runs on either OS. See [module support](action2d.md).
+
+## Measure CPU cost
+
+Run `perf [--scene FILE] [--replay FILE] [--ticks N]` on either platform. To profile SUNPOST, run this command from the repository root.
+
+```sh
+dotnet run --project samples/Sunpost -c Release -- perf --replay samples/Sunpost/data/win.json
+```
+
+The game warms up once and reloads with the same inputs for measurement. As with `run`, the default length is the replay length, or zero without a replay. Inputs after the recording are neutral. Use at most 10,000 ticks per pass. For longer recordings select a prefix with `--ticks`. A finished game stops early.
+
+The single JSON line includes the final `tick`, entity count, state `hash`, OS, process architecture, .NET version, engine commit (`unknown` when unavailable) and optimization flag. A Debug build adds a warning. Compare matching scenes, seeds, ticks and hashes on the same machine. Alternate several Release runs before and after each change.
+
+* `step` measures each simulation step, excluding input lookup.
+* `snapshot` measures saving and hashing every 10 ticks and once at the final tick, including tick zero for an empty run. Unsaveable games give a `snapshotReason` instead. A missing final hash means the final state could not be saved.
+* `draw` measures only the optional `DrawFrame` callback at those same ticks. It records a CPU command list. The state guard and validation run outside the sample. No window, GPU rendering or audio playback is involved.
+
+Each metric gives the sample `count`, `medianUs`, nearest-rank `p95Us`, `maxUs` (elapsed microseconds) and `allocatedBytes` (mean managed bytes allocated on the calling thread). Empty metrics use zeros. Allocations are usually more stable than timings. Scheduling, JIT compilation and garbage collection affect elapsed time. These measurements have no timing thresholds and are independent of `verify`.
 
 ## Query input
 

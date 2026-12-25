@@ -54,12 +54,13 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     {
         output ??= Console.Out;
         error ??= Console.Error;
-        var diagnostics = new ReplayDiagnostics();
+        bool perf = args.FirstOrDefault() == "perf";
+        var diagnostics = new ReplayDiagnostics(hideVersions: perf);
         try
         {
             var result = Execute(args, diagnostics);
             string json = diagnostics.Serialize(result);
-            if (args.FirstOrDefault() is "frame" or "input" or "sound") output.Write(json + "\n");
+            if (perf || args.FirstOrDefault() is "frame" or "input" or "sound") output.Write(json + "\n");
             else output.WriteLine(json);
             if (result is VerificationSummary summary) return summary.ExitCode;
             return result is Mismatch or TraceComparison { Ok: false } ? 1 : 0;
@@ -67,6 +68,13 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         catch (GameFailure failure)
         {
             var ex = failure.Error;
+            if (perf)
+            {
+                // Measurements can be shared. Do not include game messages or source paths.
+                error.WriteLine(GameJson.Write(new { ok = false, error = "CPU measurement failed.",
+                    exception = ex.GetType().Name, failure.Tick, failure.Phase }));
+                return 3;
+            }
             var body = new
             {
                 ok = false, error = ex.Message, exception = ex.GetType().Name, failure.Tick, failure.Phase,
@@ -80,6 +88,18 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             }
             else error.WriteLine(diagnostics.Serialize(body));
             return 3;
+        }
+        catch (Exception ex) when (perf && IsInputError(ex))
+        {
+            string message = ex switch
+            {
+                ReplayMismatch mismatch => $"Replay mismatch in {mismatch.Field}.",
+                SceneLoadException => "Invalid scene.",
+                IOException or UnauthorizedAccessException => "Could not read the scene or replay.",
+                _ => PerfQuery.InputError
+            };
+            error.WriteLine(GameJson.Write(new { ok = false, error = message }));
+            return 2;
         }
         catch (SceneLoadException ex)
         {
@@ -134,6 +154,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             ["report"] = ["--out", "--scene", "--replay", "--checks", "--entity", "--ticks"],
             ["verify"] = ["--scene", "--replay", "--checks", "--entity", "--cases", "--case"],
             ["validate"] = ["--scene", "--replay"],
+            ["perf"] = ["--scene", "--replay", "--ticks"],
             ["run"] = ["--scene", "--replay", "--ticks", "--entity"]
         };
         ComponentRegistry? registry = null;
@@ -168,6 +189,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         }
         if (args.Length == 0 || args[0] is "help" or "--help")
             return new { ok = true, commands, support = IssueReport.Support, defaultScene = DefaultScene,
+                perf = PerfQuery.Description,
                 cases = "verify --cases FILE [--case NAME] checks and observes independent replays in one invocation.",
                 workflow = commands.ContainsKey("trace")
                     ? "Before editing, run trace --replay FILE --out before.jsonl. " +
@@ -199,6 +221,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         if (command == "describe")
         {
             var description = new { ok = true, commands, Renderers, support = IssueReport.Support, input = GameJson.Schema(typeof(TInput)),
+                perf = PerfQuery.Description,
                 components = registry?.Describe() ?? [], resources = registry?.DescribeResources() ?? [],
                 scene = SceneType == null ? registry?.DescribeScene() : GameJson.Schema(SceneType),
                 replay = Replay<TInput>.Schema(), checks = Checks.Schema(Sounds?.Names),
@@ -248,6 +271,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             }
             return StartGame(command, options, diagnostics, requested == null ? null : seed, before);
         }
+        // Warm the same code and inputs in a separate game with its own replay cursor.
+        if (command == "perf") StartGame(command, options, new ReplayDiagnostics(), requested == null ? null : seed);
         return StartGame(command, options, diagnostics, requested == null ? null : seed);
     }
 
@@ -403,6 +428,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             }
             return index < replay.Length ? replay[index].Input : default;
         }
+        if (command == "perf")
+            return PerfQuery.Measure<TGame, TInput>(game, NextInput, ticks, DrawFrame, diagnostics);
         if (command is "trace" or "diff")
         {
             var selection = before?.Header.Selection ?? TraceSelection.Parse(options, ticks);

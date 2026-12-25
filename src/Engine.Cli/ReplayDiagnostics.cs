@@ -9,7 +9,7 @@ internal sealed class ReplayMismatch(string fieldName, string message) : Argumen
     public string Field => fieldName;
 }
 
-internal sealed class ReplayDiagnostics
+internal sealed class ReplayDiagnostics(bool hideVersions = false)
 {
     private readonly List<(string Field, string Message)> _warnings = [];
 
@@ -44,7 +44,8 @@ internal sealed class ReplayDiagnostics
     private void CheckVersion(string field, string recorded, string current)
     {
         if (recorded.Split('+')[0] != current.Split('+')[0])
-            _warnings.Add((field, $"Replay {field} '{recorded}' differs from current {field} '{current}'."));
+            _warnings.Add((field, hideVersions ? $"Replay {field} differs from the current version." :
+                $"Replay {field} '{recorded}' differs from current {field} '{current}'."));
     }
 
     public string Serialize(object result)

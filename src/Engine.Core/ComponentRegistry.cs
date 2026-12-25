@@ -118,7 +118,7 @@ public sealed partial class ComponentRegistry
         return new(entities, unregistered) { Resources = resources };
     }
 
-    private static JsonSerializerOptions CreateOptions(bool scene = false)
+    private static JsonSerializerOptions CreateOptions(bool scene = false, bool ordered = false)
     {
         var options = GameJson.CopyOptions();
         options.IncludeFields = true;
@@ -141,6 +141,12 @@ public sealed partial class ComponentRegistry
                 if (property.AttributeProvider is PropertyInfo { SetMethod: null, GetMethod: { } getter }
                     && !getter.IsDefined(typeof(CompilerGeneratedAttribute)))
                     info.Properties.RemoveAt(i);
+            }
+            if (ordered)
+            {
+                int order = 0;
+                foreach (var property in info.Properties.OrderBy(p => p.Name, StringComparer.Ordinal))
+                    property.Order = order++;
             }
         });
         options.TypeInfoResolver = resolver;
