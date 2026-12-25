@@ -140,6 +140,41 @@ public sealed class SnapshotParityTests
     private class Parent;
     private sealed class Child : Parent;
     private class Link { public Link? Next { get; set; } }
+    private sealed class Chain { public Chain? Next { get; set; } }
+
+    [Theory]
+    [InlineData(false, 60)]
+    [InlineData(true, 62)]
+    public void DepthIncludesTheFormatEnvelopeAndPreservesSerializerErrors(bool resource, int limit)
+    {
+        var game = new Probe();
+        var node = new Chain();
+        if (resource)
+        {
+            game.Components.RegisterResource<Chain>("test.chain");
+            game.World.AddResource(node);
+        }
+        else
+        {
+            game.Components.Register<Chain>("test.chain");
+            game.World.Spawn("chain").Add(node);
+        }
+        var old = new ReferenceSnapshot(game.Components);
+        for (int i = 1; i < limit; i++) node = node.Next = new Chain();
+        var last = node;
+        Assert.Equal(old.Save(game), game.SaveSnapshot());
+        for (int i = limit; i < 65; i++)
+        {
+            node = node.Next = new Chain();
+            var expected = Record.Exception(() => old.Save(game));
+            var actual = Record.Exception(() => game.SaveSnapshot());
+            Assert.NotNull(expected);
+            Assert.Equal(expected.GetType(), actual?.GetType());
+            Assert.Equal(expected.Message, actual!.Message);
+        }
+        last.Next = null;
+        Assert.Equal(old.Save(game), game.SaveSnapshot());
+    }
 
     [Fact]
     public void PreflightPreservesMessagesAndOrderAndRecoversAfterFailure()
