@@ -54,6 +54,22 @@ public class PresentationTests
     }
 
     [Fact]
+    public void EmptyCommandsLeaveTheTargetUntouched()
+    {
+        var frame = new Frame2D();
+        frame.Begin(32, 32);
+        EmptyShapes.Record(frame, 0);
+        EmptyShapes.Record(frame, 1);
+        frame.End();
+        using var bitmap = new Bitmap(32, 32);
+        using (var g = Graphics.FromImage(bitmap))
+            FrameRenderer.Draw(g, frame, _ => throw new InvalidOperationException("Empty sprite resolved"));
+        for (int y = 0; y < bitmap.Height; y++)
+            for (int x = 0; x < bitmap.Width; x++)
+                Assert.Equal(0, bitmap.GetPixel(x, y).A);
+    }
+
+    [Fact]
     public void FramebufferDrawsArgbRowsWithoutFlipping()
     {
         using var surface = new PixelSurface(2, 2);
