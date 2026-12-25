@@ -104,6 +104,31 @@ public class PerfTests
     }
 
     [Fact]
+    public void AReplayAndSeedAreRestartedAndExtendedWithNeutralInput()
+    {
+        var seeds = new List<long>();
+        var cli = new GameCli<Probe, int>
+        {
+            DefaultScene = "private-scene",
+            Load = _ => throw new Exception("Expected a seed"),
+            LoadWithSeed = (_, seed) => { seeds.Add(seed); return new Probe(); },
+            Inspect = (game, _) => game.World.GetResource<int>()
+        };
+        string file = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(file, """[{"ticks":2,"input":3},{"ticks":1,"input":4}]""");
+            var row = Call(cli, 0, "perf", "--replay", file, "--seed", "7", "--ticks", "4");
+            Assert.Equal([7L, 7], seeds);
+            var expected = new Probe();
+            foreach (int input in new[] { 3, 3, 4, 0 }) expected.Step(input);
+            Assert.Equal(expected.StateHash(), (string?)row["hash"]);
+            Assert.DoesNotContain(file, row.ToJsonString());
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Fact]
     public void OptionsAndGameFailuresKeepTheirExitCodesAndTicks()
     {
         var cli = Game(_ => new Probe { Fail = true });

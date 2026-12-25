@@ -83,6 +83,19 @@ public sealed class SnapshotParityTests
     }
 
     private enum Mode { FirstChoice, SecondChoice }
+    private sealed record Pair(Mode Z, Mode A);
+
+    [Fact]
+    public void AFailureWithinOneObjectNamesTheOriginalFirstMember()
+    {
+        var game = new Probe();
+        game.Components.RegisterResource<Pair>("test.pair");
+        game.World.AddResource(new Pair((Mode)42, (Mode)43));
+        var old = new ReferenceSnapshot(game.Components);
+        string expected = Assert.Throws<InvalidDataException>(() => old.Save(game)).Message;
+        Assert.Equal(expected, Assert.Throws<InvalidDataException>(() => game.SaveSnapshot()).Message);
+    }
+
     private sealed record State([property: JsonPropertyName("한\"\\글"), JsonPropertyOrder(-5)] string? Text,
         Vector2 Z, Mode A, double[] Numbers, Stats? Optional);
     private sealed record Mixed(Dictionary<string, State?[]> Values, Token Extra);
@@ -209,6 +222,43 @@ public sealed class SnapshotParityTests
         game.World.Remove("bad");
         game.World.Spawn("good").Add(0.1f).Add(double.Epsilon);
         Assert.Equal(old.Save(game), game.SaveSnapshot());
+    }
+
+    [Fact]
+    public void SerializationFailsInAttachmentOrderBeforeResourcesAndRecovers()
+    {
+        foreach (bool zFirst in new[] { true, false })
+        {
+            var game = new Probe();
+            game.Components.Register<double>("test.a");
+            game.Components.Register<float>("test.z");
+            game.Components.RegisterResource<double>("test.resource");
+            game.World.AddResource(double.NaN);
+            var first = game.World.Spawn("first");
+            if (zFirst) first.Add(float.NaN).Add(double.NaN);
+            else first.Add(double.NaN).Add(float.NaN);
+            game.World.Spawn("second").Add(double.NaN);
+            var old = new ReferenceSnapshot(game.Components);
+
+            void Check(string owner)
+            {
+                string expected = Assert.Throws<InvalidDataException>(() => old.Save(game)).Message;
+                Assert.Contains(owner, expected);
+                Assert.Equal(expected, Assert.Throws<InvalidDataException>(() => game.SaveSnapshot()).Message);
+                Assert.Equal(expected, Assert.Throws<InvalidDataException>(() => game.StateHash()).Message);
+            }
+
+            Check(zFirst ? "'first' component 'test.z'" : "'first' component 'test.a'");
+            game.World.ForEach<float>((Entity _, ref float x) => x = 1);
+            game.World.ForEach<double>((Entity e, ref double x) => { if (e == first) x = 2; });
+            Check("'second' component 'test.a'");
+            game.World.ForEach<double>((Entity _, ref double x) => x = 3);
+            Check("resource 'test.resource'");
+            game.World.SetResource(4d);
+            var bytes = old.Save(game);
+            Assert.Equal(bytes, game.SaveSnapshot());
+            Assert.Equal(Simulation<int>.HashSnapshot(bytes), game.StateHash());
+        }
     }
 
     [Fact]
