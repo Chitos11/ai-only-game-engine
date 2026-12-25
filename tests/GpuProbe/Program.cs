@@ -47,6 +47,7 @@ using (var device = new FrameDevice())
     Fails<InvalidOperationException>(() => device.Render(Scenes.List(f =>
         f.Sprite("tile", new(2, 2, 3, 3), new(0, 0, 10, 10)))), "command 0", "tile");
 
+    Pitch.Check(device);
     foreach (var scene in Scenes.All())
     {
         var list = Scenes.WithoutText(scene.Frame);
