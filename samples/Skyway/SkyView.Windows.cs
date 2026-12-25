@@ -2,20 +2,17 @@ using System.Numerics;
 using Engine.Cli;
 using Engine.Core;
 using Engine.Direct3D11;
+using Engine.Rendering;
 using Engine.ThreeD;
 using Engine.Windows;
-using Engine.Rendering;
 
 namespace Skyway;
 
 internal sealed class SkyView : IGameView<SkyGame, Drive>
 {
-    private const int Width = 1024, Height = 576;
-    public static readonly Size Size = new(Width, Height + 60);
-    public static readonly RectangleF Pause = new(878, 21, 124, 40);
-    private static readonly Color Ink = Color.FromArgb(22, 29, 59);
-    private static readonly Color Mint = Color.FromArgb(92, 255, 228);
-    private static readonly Color Honey = Color.FromArgb(255, 218, 91);
+    private const int Width = SkyFrame.Width, Height = SkyFrame.Height;
+    public static readonly Size Size = SkyFrame.Size;
+    public static readonly RectangleF Pause = SkyFrame.Pause;
     private static readonly Mesh3D Cylinder = Mesh3D.Column(16);
     private static readonly Mesh3D Cliff = Mesh3D.Column(7, 2.3f);
     private static readonly Mesh3D Pine = Mesh3D.Column(7, 0);
@@ -105,13 +102,6 @@ internal sealed class SkyView : IGameView<SkyGame, Drive>
         foreach (var core in game.World.Read<PowerCore>())
             if (!core.Taken) DrawCore(core.Position, game.Tick);
         DrawPilot(game.Player, game.Tick);
-    }
-
-    private void DrawBaseline(Graphics g, SkyGame game, bool paused, PointF? pointer, bool muted)
-    {
-        RenderScene(game);
-        _surface.Draw(g, _renderer.Pixels, new(0, 0, Width, Height));
-        DrawHud(new Canvas2D(g), game, paused, pointer, muted);
     }
 
     private void Shape(Mesh3D mesh, Vector3 at, Vector3 size, int color, float yaw = 0, bool lit = true)
@@ -261,30 +251,6 @@ internal sealed class SkyView : IGameView<SkyGame, Drive>
             Box(p + new Vector3(i * .155f, .99f, .35f), new(.07f, .115f, .02f), 0x65ffee, false);
         Box(p + new Vector3(.24f, 1.41f, 0), new(.038f, .32f, .038f), 0x1c2c55);
         Shape(Mesh3D.Diamond, p + new Vector3(.24f, 1.6f, 0), new(.17f, .22f, .17f), 0xff633f);
-    }
-
-    private void DrawHud(Canvas2D ui, SkyGame game, bool paused, PointF? pointer, bool muted)
-    {
-        ui.Fill(new(22, 21, 188, 40), Ink);
-        ui.Fill(new(22, 21, 6, 40), Mint);
-        ui.Label("SKYWAY", new(29, 20, 132, 40), _title, Color.White);
-        ui.Label("01", new(157, 21, 44, 40), _digits, Mint);
-        ui.Fill(new(706, 21, 164, 40), Ink);
-        ui.Label($"CORE  {game.Collected} / {game.Total}", new(706, 21, 164, 40), _digits, Honey);
-        ui.Button(game.Finished ? "다시 시작" : paused ? "계속하기" : "일시정지  P", Pause, _label, Mint, Ink, pointer);
-        ui.Fill(new(0, Height, Width, 60), Ink);
-        ui.Bar(new(0, Height - 4, Width, 4), (float)game.Collected / game.Total, Mint, Color.FromArgb(54, 65, 106));
-        ui.Label(game.Collected == game.Total ? "관문이 열렸습니다. 결승선으로 이동하세요." : "황금 코어를 모두 모아 관문에 도착하세요.",
-            new(24, Height, 450, 60), _label, Color.White, StringAlignment.Near);
-        ui.Label($"WASD / 방향키   이동      R   재시작      M   소리 {(muted ? "꺼짐" : "켜짐")}      ESC   종료",
-            new(430, Height, Width - 456, 60), _label, Mint, StringAlignment.Far);
-        if (!paused && !game.Finished) return;
-        ui.Fill(new(0, 0, Width, Height), Color.FromArgb(92, 12, 15, 38));
-        ui.Fill(new(306, 223, 412, 130), Ink);
-        ui.Fill(new(306, 223, 412, 5), game.Status == Flight.Fell ? Color.Coral : Mint);
-        ui.Label(game.Status switch { Flight.Won => "FLIGHT COMPLETE", Flight.Fell => "OFF COURSE", _ => "PAUSED" },
-            new(306, 241, 412, 50), _title, Honey);
-        ui.Label(paused ? "P 키를 눌러 계속하기" : "R 키를 눌러 다시 시작", new(306, 288, 412, 42), _label, Color.White);
     }
 
     public void Dispose()
