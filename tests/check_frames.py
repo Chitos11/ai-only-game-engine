@@ -60,17 +60,101 @@ def check_queries(apps):
         def select(*filters):
             return json.loads(run(app, "frame", *args, *filters))["commands"]
         if name == "sunpost":
-            player = select("--entity", "player")
+            player = select("--entity", "courier")
             if len(player) != 1 or player[0]["entity"] != "courier" or player[0]["kind"] != "sprite":
-                raise ValueError("SUNPOST player should identify only the courier")
-            if player != select("--entity", "courier") or select("--at", "840,40")[0]["name"] != "pause":
-                raise ValueError("SUNPOST player alias or button order")
+                raise ValueError("SUNPOST courier should identify only the player")
+            if player != select("--name", "player") or select("--at", "840,40")[0]["name"] != "pause":
+                raise ValueError("SUNPOST player role or button order")
             if not select("--entity", "postbox") or not select("--entity", "letter-1"):
                 raise ValueError("Missing scene tags")
         if name == "skyway":
             at = select("--at", "512,300")
             if len(at) != 1 or at[0]["image"] != "scene3d" or "3D" not in page.get("spritePicking", ""):
                 raise ValueError("Expected one flat SKYWAY sprite")
+
+
+def check_summaries(apps, out):
+    for name in ("starter", "relay", "sunpost", "skyway"):
+        app = apps[name]
+        data = app.parent / "data"
+        if not any(c.get("frame") for c in json.loads((data / "checks.json").read_bytes())):
+            raise ValueError(f"No example frame check in {name}")
+        raw = run(app, "frame", "--replay", data / "win.json", "--ticks", "15", "--groups", "true")
+        page = json.loads(raw)
+        groups = page["groups"]
+        print(f"{name} groups: {len(raw)} bytes, {len(groups)} groups", flush=True)
+        if "commands" in page or page["remaining"] or page["total"] != len(groups):
+            raise ValueError(f"Incomplete group page for {name}")
+        if name == "sunpost":
+            keys = {(g["entity"], g["name"]) for g in groups}
+            expected = {("courier", "player"), ("postbox", "postbox"), (None, "score"), (None, "pause")}
+            expected.update((f"letter-{i}", "letter") for i in range(1, 9))
+            if len(raw) > 5000 or not expected <= keys or len(keys) != len(groups):
+                raise ValueError("Missing SUNPOST targets, duplicate group or oversized summary")
+        (out / f"groups-{name}.jsonl").write_bytes(raw)
+
+
+def check_broken_views(work, out):
+    # Change only the generated copy. Each regression must pass the same state checks.
+    project = work / "test-sunpost"
+    run(work / "after-sdk" / "engine.dll", "new", "--name", "TestGame", "--template", "sunpost", "--out", project)
+    app = project / "bin/Release" / TFM / "TestGame.dll"
+    view = project / "CityFrame.cs"
+    source = view.read_text(encoding="utf-8")
+    replay = project / "data/win.json"
+    state = [{"tick": 15, "expect": {"status": "running", "taken": 0}}]
+    conditions = [
+        {"name": "pause", "inside": {"x": 0, "y": 0, "width": 960, "height": 640}},
+        {"name": "score", "text": "✉  0 / 8"},
+        {"name": "pause", "topAt": {"x": 840, "y": 40}},
+        {"entity": "courier", "visible": True}]
+    checks = work / "view.json"
+    checks.write_text(json.dumps([dict(state[0], frame=conditions)]), encoding="utf-8")
+    original = work / "state.json"
+    original.write_text(json.dumps(state), encoding="utf-8")
+    changes = [
+        ("new(807, 24, 128, 40)", "new(1000, 24, 128, 40)", "inside"),
+        ("✉  {game.Taken}", "✉  999", "text"),
+        ("DrawHud(ui, game, paused, pointer, note);",
+         "DrawHud(ui, game, paused, pointer, note); ui.Rectangle(Pause, Color.Red);", "topAt"),
+        ('ui.Sprite("courier",', 'if (game.Tick != 15) ui.Sprite("courier",', "visible")]
+    results = []
+    for index, (before, after, field) in enumerate(changes):
+        if source.count(before) != 1:
+            raise ValueError(f"Missing SUNPOST mutation point for {field}")
+        view.write_text(source.replace(before, after), encoding="utf-8")
+        run("build", project, "-c", "Release")
+        args = [app, "verify", "--replay", replay, "--checks"]
+        if not json.loads(run(*args, original))["ok"]:
+            raise ValueError(f"State changed for {field}")
+        result = subprocess.run(["dotnet", *args, checks], capture_output=True, timeout=120)
+        if result.returncode != 1 or result.stderr:
+            raise ValueError(f"Expected a mismatch for {field}, got exit {result.returncode}")
+        row = json.loads(result.stdout)
+        if row["path"] != f"frame[{index}].{field}" or row["tick"] != 15:
+            raise ValueError(f"Wrong mismatch for {field}")
+        print(f"SUNPOST {field}: state passed, frame caught regression", flush=True)
+        results.append(result.stdout.rstrip(b"\r\n"))
+
+    # Rebuild the original view and verify the very same file before renaming its entity.
+    view.write_text(source, encoding="utf-8")
+    run("build", project, "-c", "Release")
+    passed = run(app, "verify", "--replay", replay, "--checks", checks)
+    if not json.loads(passed)["ok"]:
+        raise ValueError("Unmodified SUNPOST view failed")
+    results.append(passed.rstrip(b"\r\n"))
+    (out / "verify-frame.jsonl").write_bytes(b"\n".join(results) + b"\n")
+
+    scene = project / "data/level.json"
+    level = json.loads(scene.read_bytes())
+    next(e for e in level["entities"] if e["id"] == "courier")["id"] = "player"
+    scene.write_text(json.dumps(level), encoding="utf-8")
+    run("build", project, "-c", "Release")
+    entities = json.loads(run(app, "inspect", "--entity", "player"))["entities"]
+    commands = json.loads(run(app, "frame", "--entity", "player"))["commands"]
+    if [e["id"] for e in entities] != ["player"] or [c["entity"] for c in commands] != ["player"]:
+        raise ValueError("SUNPOST must keep the actual player ID")
+    print("SUNPOST renamed player: inspect and frame passed", flush=True)
 
 
 def overlay_captures(work, label, apps):
@@ -91,6 +175,8 @@ def record(out, work):
     out.mkdir(parents=True, exist_ok=True)
     current = build(Path("."), work, "after", ["relay", "starter", "sunpost", "skyway"])
     check_queries(current)
+    check_summaries(current, out)
+    check_broken_views(work, out)
     if WINDOWS:
         base = build(Path(sys.argv[3]), work, "original", ["relay", "starter"])
         base.update(build(Path(sys.argv[4]), work, "before", ["sunpost", "skyway"]))
@@ -168,6 +254,11 @@ def first_difference(left, right, field="frame"):
 
 
 def compare(root):
+    for name in ("groups-starter", "groups-relay", "groups-sunpost", "groups-skyway", "verify-frame"):
+        a, b = [(root / f"{system}-traces" / f"{name}.jsonl").read_bytes() for system in ("windows", "linux")]
+        if a != b:
+            raise ValueError(f"{name} differs between platforms")
+        print(f"{name} matched ({len(a)} bytes)")
     for case, ticks in CASES.items():
         for tick in ticks:
             name = f"frame-{case}-{tick}.jsonl"

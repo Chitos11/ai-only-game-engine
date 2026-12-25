@@ -121,7 +121,8 @@ def check_guide(project, template, extra):
     for phrase in ("World", "Load", "static", "files", "--case ", "leak"):
         require(phrase in guide, f"{template} needs case isolation guidance: {phrase}")
     require("Only starter and RELAY" not in guide, "Stale frame guidance")
-    require("dotnet run -- frame --replay data/win.json --ticks 15" in guide, "Missing frame example")
+    require("dotnet run -- frame --replay data/win.json --ticks 15 --groups true" in guide, "Missing group example")
+    require("--entity" in guide and "--name" in guide, "Missing group selectors")
     require((project / "lib/Engine.Rendering.dll").is_file(), "Missing portable drawing library")
     linux, heading, windows = guide.partition("## Windows")
     commands = [shlex.split(line.strip()) for line in linux.splitlines() if line.startswith("    dotnet ")]
