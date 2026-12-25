@@ -3,6 +3,9 @@ param([Parameter(Mandatory)][string]$Directory)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $folder = (Resolve-Path -LiteralPath $Directory).Path
+if (Get-ChildItem -LiteralPath $folder -Recurse -File | Where-Object { $_.Name -match '^(lib)?SDL3|^Engine\.Gpu\.' }) {
+    throw 'Offscreen GPU dependencies leaked into the distribution'
+}
 $manifest = Get-Content -LiteralPath (Join-Path $folder 'manifest.json') -Raw | ConvertFrom-Json
 foreach ($name in 'LICENSE', 'REPORTING.md', 'START.md', 'SDK/engine.exe') {
     if (!(Test-Path -LiteralPath (Join-Path $folder $name) -PathType Leaf)) { throw "Missing $name" }

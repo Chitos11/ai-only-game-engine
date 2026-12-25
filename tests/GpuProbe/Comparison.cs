@@ -67,12 +67,14 @@ static class Comparison
             var reference = Load("windows", "gdi");
             var win = Load("windows", "gpu");
             var linux = Load("linux", "gpu");
+            Png.Save(Path.Combine(output, $"{s.Name}-gdi.png"), s, reference);
             var limits = s.Name == "order" ? new Limits(1.5, 3, .01) : new Limits(3, 45, .4);
             foreach (var (system, candidate) in new[] { ("windows", win), ("linux", linux) })
             {
                 var diff = new byte[win.Length];
                 var stats = Measure(s, reference, candidate, diff);
-                Record(output, s, system, diff);
+                Png.Save(Path.Combine(output, $"{s.Name}-{system}.png"), s, candidate);
+                Png.Save(Path.Combine(output, $"{s.Name}-{system}-diff.png"), s, diff);
                 Console.WriteLine($"GDI {s.Name} {system} {stats.Inside:F4} {stats.Edge:F4} {stats.Outliers:F4}%");
                 if (!stats.Within(limits)) errors.Add(s.Name + "-" + system);
                 if (s.Name != "order") continue;
