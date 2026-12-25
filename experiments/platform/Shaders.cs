@@ -22,6 +22,30 @@ static class Shaders
 
     public static (byte[] Vertex, byte[] Fragment, double Ms) Compile(string driver, string variant)
     {
+#if WINDOWS
+        if (driver == "dxbc")
+        {
+            var source = System.Text.Encoding.UTF8.GetBytes("#define SDL_GPU 1\n#line 1\n" + Source(variant));
+            byte[] Stage(string entry, string profile)
+            {
+                var result = Vortice.D3DCompiler.Compiler.Compile(source, [], null!, entry, "Sprite.hlsl", profile,
+                    Vortice.D3DCompiler.ShaderFlags.EnableStrictness | Vortice.D3DCompiler.ShaderFlags.OptimizationLevel3,
+                    Vortice.D3DCompiler.EffectFlags.None, out var shader, out var log);
+                using (log)
+                using (shader)
+                {
+                    if (result.Failure) throw new InvalidDataException(log?.AsString() ?? "DXBC compilation failed");
+                    var bytes = new byte[checked((int)(nuint)shader.BufferSize)];
+                    System.Runtime.InteropServices.Marshal.Copy(shader.BufferPointer, bytes, 0, bytes.Length);
+                    return bytes;
+                }
+            }
+            var clock = Stopwatch.StartNew();
+            var vs = Stage("VSMain", "vs_5_1");
+            var ps = Stage("PSMain", "ps_5_1");
+            return (vs, ps, clock.Elapsed.TotalMilliseconds);
+        }
+#endif
         var temp = Directory.CreateTempSubdirectory("shader-");
         try
         {

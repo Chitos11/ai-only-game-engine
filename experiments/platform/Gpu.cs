@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using SDL;
@@ -10,7 +11,10 @@ sealed unsafe class Gpu : IRenderer
 {
     [StructLayout(LayoutKind.Sequential)]
     readonly record struct Vertex(Vector2 Position, Vector2 Uv, uint Tint);
-    const int W = Scene.Width, H = Scene.Height, Size = Scene.Size;
+    readonly int W, H;
+    const int Size = Scene.Size;
+    public long WaitTicks { get; private set; }
+    public string? DriverVersion => SDL_GetStringProperty(SDL_GetGPUDeviceProperties(device), "SDL.gpu.device.driver_version", "");
     const SDL_GPUTextureFormat Format = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
     readonly SDL_GPUDevice* device;
     readonly SDL_Window* window;
@@ -26,12 +30,14 @@ sealed unsafe class Gpu : IRenderer
     public int DrawCalls { get; private set; }
     public double CompileMs { get; }
 
-    public Gpu(string driver, string variant, int count, SDL_Window* display, bool vsync)
+    public Gpu(string driver, string variant, int count, SDL_Window* display, bool vsync,
+        int width, int height, bool dxbc)
     {
-        var code = Shaders.Compile(driver, variant);
+        (W, H) = (width, height);
+        var code = Shaders.Compile(dxbc ? "dxbc" : driver, variant);
         CompileMs = code.Ms;
         sorted = new Sprite[count];
-        device = Device(driver);
+        device = Device(driver, dxbc);
         try
         {
             if (SDL_GetGPUDeviceDriver(device) != driver) throw new InvalidDataException("GPU driver mismatch");
@@ -44,8 +50,8 @@ sealed unsafe class Gpu : IRenderer
                     throw new InvalidOperationException($"Unsupported present mode {mode}");
                 Check(SDL_SetGPUSwapchainParameters(device, window, SDL_GPUSwapchainComposition.SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode));
             }
-            pipeline = Pipeline(code.Vertex, code.Fragment, driver, variant == "blend");
-            target = Texture(W, H, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET |
+            pipeline = Pipeline(code.Vertex, code.Fragment, dxbc ? "dxbc" : driver, variant == "blend");
+            target = Texture((uint)W, (uint)H, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET |
                                    SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
             var clamp = SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
             var info = new SDL_GPUSamplerCreateInfo { address_mode_u = clamp, address_mode_v = clamp, address_mode_w = clamp };
@@ -82,7 +88,8 @@ sealed unsafe class Gpu : IRenderer
             {
                 code = data, code_size = (nuint)code.Length, entrypoint = entry,
                 stage = pixel ? SDL_GPUShaderStage.SDL_GPU_SHADERSTAGE_FRAGMENT : SDL_GPUShaderStage.SDL_GPU_SHADERSTAGE_VERTEX,
-                format = driver == "vulkan" ? SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV : SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL,
+                format = driver == "vulkan" ? SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV :
+                    driver == "dxbc" ? SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXBC : SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL,
                 num_samplers = pixel ? 1u : 0
             };
             return (SDL_GPUShader*)Need(SDL_CreateGPUShader(device, &info));
@@ -182,7 +189,10 @@ sealed unsafe class Gpu : IRenderer
         uint sw = 0, sh = 0;
         if (window != null)
         {
-            Check(SDL_WaitAndAcquireGPUSwapchainTexture(cmd, window, &swap, &sw, &sh));
+            long start = Stopwatch.GetTimestamp();
+            bool acquired = SDL_WaitAndAcquireGPUSwapchainTexture(cmd, window, &swap, &sw, &sh);
+            WaitTicks = Stopwatch.GetTimestamp() - start;
+            Check(acquired);
             if (swap == null) { Check(SDL_SubmitGPUCommandBuffer(cmd)); return false; }
         }
         var copy = Copy(cmd);
@@ -214,7 +224,7 @@ sealed unsafe class Gpu : IRenderer
         SDL_EndGPURenderPass(pass);
         if (swap != null)
         {
-            var blit = new SDL_GPUBlitInfo { source = new() { texture = target, w = W, h = H },
+            var blit = new SDL_GPUBlitInfo { source = new() { texture = target, w = (uint)W, h = (uint)H },
                 destination = new() { texture = swap, w = sw, h = sh }, load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE };
             SDL_BlitGPUTexture(cmd, &blit);
         }
@@ -224,12 +234,12 @@ sealed unsafe class Gpu : IRenderer
 
     public byte[] Read()
     {
-        var download = Transfer(W * H * 4, true);
+        var download = Transfer((uint)(W * H * 4), true);
         try
         {
             var cmd = Commands();
             var pass = Copy(cmd);
-            var from = new SDL_GPUTextureRegion { texture = target, w = W, h = H, d = 1 };
+            var from = new SDL_GPUTextureRegion { texture = target, w = (uint)W, h = (uint)H, d = 1 };
             var to = new SDL_GPUTextureTransferInfo { transfer_buffer = download };
             SDL_DownloadFromGPUTexture(pass, &from, &to);
             SDL_EndGPUCopyPass(pass);

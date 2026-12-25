@@ -4,9 +4,10 @@ using Engine.Direct3D11;
 using SDL;
 using static SDL.SDL3;
 
-sealed unsafe class Warp : IRenderer
+sealed unsafe class D3D11Renderer : IRenderer
 {
-    readonly SpriteRenderer2D renderer = new(Scene.Width, Scene.Height, ShaderDriver.Warp);
+    readonly SpriteRenderer2D renderer;
+    public long WaitTicks { get; private set; }
     readonly SpriteTexture[] images;
     readonly bool vsync;
     readonly nint handle;
@@ -15,8 +16,9 @@ sealed unsafe class Warp : IRenderer
     public int DrawCalls => renderer.DrawCalls;
     public double CompileMs { get; }
 
-    public Warp(string variant, SDL_Window* window, bool sync)
+    public D3D11Renderer(string variant, SDL_Window* window, bool sync, int width, int height, bool hardware)
     {
+        renderer = new(width, height, hardware ? ShaderDriver.Hardware : ShaderDriver.Warp);
         try
         {
             string source = Shaders.Source(variant);
@@ -41,7 +43,12 @@ sealed unsafe class Warp : IRenderer
         foreach (var s in scene.Sprites)
             renderer.Draw(images[s.Texture], s.Model, layer: s.Layer, blend: blend);
         renderer.End();
-        if (handle != 0) renderer.Present(handle, vsync);
+        if (handle != 0)
+        {
+            long start = Stopwatch.GetTimestamp();
+            renderer.Present(handle, vsync);
+            WaitTicks = Stopwatch.GetTimestamp() - start;
+        }
         return true;
     }
 

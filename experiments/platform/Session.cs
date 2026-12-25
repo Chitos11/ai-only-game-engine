@@ -16,9 +16,9 @@ static unsafe class Session
         return pointer;
     }
 
-    public static SDL_Window* Window()
+    public static SDL_Window* Window(int width = Scene.Width, int height = Scene.Height)
     {
-        var window = SDL_CreateWindow("Platform experiment", Scene.Width, Scene.Height,
+        var window = SDL_CreateWindow("Platform experiment", width, height,
             SDL_WindowFlags.SDL_WINDOW_RESIZABLE);
         Need(window);
         return window;
@@ -32,7 +32,7 @@ static unsafe class Session
         return true;
     }
 
-    public static SDL_GPUDevice* Device(string driver)
+    public static SDL_GPUDevice* Device(string driver, bool dxbc = false)
     {
         var props = SDL_CreateProperties();
         Check(props != 0);
@@ -40,7 +40,8 @@ static unsafe class Session
         {
             Check(SDL_SetStringProperty(props, "SDL.gpu.device.create.name", driver));
             Check(SDL_SetBooleanProperty(props, driver == "vulkan"
-                ? "SDL.gpu.device.create.shaders.spirv" : "SDL.gpu.device.create.shaders.dxil", true));
+                ? "SDL.gpu.device.create.shaders.spirv" :
+                dxbc ? "SDL.gpu.device.create.shaders.dxbc" : "SDL.gpu.device.create.shaders.dxil", true));
             if (driver == "direct3d12")
                 Check(SDL_SetBooleanProperty(props, "SDL.gpu.device.create.d3d12.allowtier1resourcebinding", true));
             var device = SDL_CreateGPUDeviceWithProperties(props);

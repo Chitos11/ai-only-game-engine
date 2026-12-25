@@ -22,7 +22,7 @@ sealed class Scene
         return pixels;
     }
 
-    public Scene(int count, bool reverse)
+    public Scene(int count, bool reverse, int width = Width, int height = Height)
     {
         var random = new Random(271828);
         Sprites = new Sprite[count];
@@ -32,8 +32,8 @@ sealed class Scene
             int layer = i < 2 ? 1 - i : random.Next(2, 6);
             float scale = i < 2 ? 1.7f : count > 1000 ? 0.0625f : 0.25f;
             float angle = i < 2 ? (i == 0 ? 0.34f : -0.19f) : random.NextSingle() * 3;
-            var center = i < 2 ? new Vector2(150 + i * 24, 98) :
-                new Vector2(random.Next(12, Width - 12), random.Next(12, Height - 12));
+            var center = i < 2 ? new Vector2(width / 2 - 10 + i * 24, height / 2 + 2) :
+                new Vector2(random.Next(12, width - 12), random.Next(12, height - 12));
             var model = Matrix3x2.CreateTranslation(-Size / 2, -Size / 2)
                 * Matrix3x2.CreateScale((i & 1) == 0 ? -scale : scale, scale)
                 * Matrix3x2.CreateRotation(angle) * Matrix3x2.CreateTranslation(center);
@@ -50,6 +50,8 @@ interface IRenderer : IDisposable
     string DeviceName { get; }
     int DrawCalls { get; }
     double CompileMs { get; }
+    long WaitTicks { get; }
+    string? DriverVersion => null;
     bool Frame(Scene scene, int frame);
     byte[] Read();
 }
