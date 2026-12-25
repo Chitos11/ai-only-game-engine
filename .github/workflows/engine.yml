@@ -81,6 +81,13 @@ jobs:
         run: python -X utf8 bench/check_desktop.py
       - name: Trace Windows games and probes
         run: python tests/check_platform.py record artifacts/traces
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 10de1aeaa4578de7cdbba49bb34f2ff1e1076e04
+          path: artifacts/frame-baseline
+      - name: Compare Windows frames with the pre-migration captures
+        run: python -X utf8 tests/check_frames.py record artifacts/traces artifacts/frame-baseline
       - name: Compare SDL GPU with D3D11 WARP and exercise input, audio and replay
         run: python experiments/platform/run.py check artifacts/traces
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -113,6 +120,10 @@ jobs:
         run: python3 tests/check_platform.py projects
       - name: Trace Linux games and probes
         run: python3 tests/check_platform.py record artifacts/traces
+      - name: Record portable frames and measure sprite recording
+        run: |
+          python3 tests/check_frames.py record artifacts/traces
+          dotnet run --project tests/PlatformProbe -c Release -- frame-cost
       - name: Test SDL GPU with lavapipe and exercise input, audio and replay
         run: |
           if ! command -v xvfb-run || ! command -v xauth || ! compgen -G '/usr/share/vulkan/icd.d/lvp_icd*.json'; then
@@ -270,6 +281,8 @@ jobs:
         run: |
           dotnet build samples/Relay -c Release
           python3 tests/check_platform.py compare artifacts/windows-traces artifacts/linux-traces
+      - name: Compare frame JSON byte for byte
+        run: python3 tests/check_frames.py compare artifacts
       - name: Compare sprite captures across drivers
         run: python3 experiments/platform/check.py compare artifacts
       - name: Compare generated paths and file content

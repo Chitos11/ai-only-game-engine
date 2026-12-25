@@ -123,6 +123,26 @@ public sealed class FrameTests
     }
 
     [Fact]
+    public void ClipCoordinatesRemainFixedWhenTheChildTransformChanges()
+    {
+        var cli = Game((_, f) =>
+        {
+            using var translated = f.Translate(40, 40);
+            using var rotated = f.Rotate(45);
+            using var clip = f.Clip(new(-5, -5, 10, 10));
+            using var mirrored = f.Transform(Matrix3x2.CreateScale(-1, 1));
+            f.Rectangle(new(-20, -20, 40, 40), Color.Red);
+            using (f.Translate(40, 40))
+                f.Sprite("sheet", new(0, 0, 4, 4), new(0, 0, 4, 4));
+        });
+        var commands = Call(cli, 0, "frame").GetProperty("commands");
+        Assert.True(commands[0].GetProperty("visible").GetBoolean());
+        Assert.False(commands[1].GetProperty("visible").GetBoolean());
+        Assert.Equal(1, Call(cli, 0, "frame", "--at", "46,40").GetProperty("matched").GetInt32());
+        Assert.Equal(0, Call(cli, 0, "frame", "--at", "46,46").GetProperty("matched").GetInt32());
+    }
+
+    [Fact]
     public void DrawCannotChangeSimulation()
     {
         var failure = Call(Game((game, _) => game.World.Read<Position>()[0].X++), 3, "frame");
@@ -174,6 +194,9 @@ public sealed class FrameTests
         });
         Reject("transform", f => f.Transform(Matrix3x2.CreateTranslation(float.NaN, 0)));
         Reject("transform", f => f.Translate(4, 5));
+        Reject("size", f => f.Text("test", new(0, 0, 4, 4), "Arial", float.NaN, Color.White));
+        Reject("dashes", f => f.Lines(Color.Blue, 1, [new(0, 1), new(3, 4)], [1, float.NaN]));
+        Reject("sweep", f => f.Arc(new(0, 0, 4, 4), 0, float.PositiveInfinity, Color.Red, 1));
         Reject("clip", f => f.Clip(new(0, 0, 1, 1)));
     }
 

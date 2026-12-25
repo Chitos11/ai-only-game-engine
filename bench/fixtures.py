@@ -100,6 +100,10 @@ def create_game(session, directory, seed, task):
     if task in GAMES:
         configure_game(seed, task)
         return
+    if task != "engine-save":
+        # These games replace both Demo and its Windows view with a different scene and controls.
+        (seed / "DemoFrame.cs").unlink()
+        replace(seed / "Program.cs", "        DrawFrame = DemoFrame.Draw,\n", "")
     if task in HARBOR + RIDGE:
         add_game(seed, task, "engine")
         return

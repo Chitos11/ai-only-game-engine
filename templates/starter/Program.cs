@@ -13,6 +13,7 @@ internal static partial class Program
         RegisterComponents = Demo.RegisterComponents,
         Load = file => new Demo(File.ReadAllText(file)),
         Inspect = (game, id) => game.Snapshot(id),
+        DrawFrame = DemoFrame.Draw,
 #if WINDOWS
         Play = Play,
         Capture = (game, path) => GameWindow.SavePng(Size, path, g => Draw(g, game))

@@ -20,6 +20,8 @@ dotnet run -- verify --replay data/win.json --checks data/checks.json
 dotnet publish -c Release -o ../Courier-build
 ```
 
+RELAY and starter also expose `frame` on both systems. [Query a draw list](docs/platforms.md#query-a-frame) by point, entity or name without opening a window.
+
 Both systems support `describe`, `validate`, `run`, `verify`, `inspect`, `snapshot`, `trace`, `diff` and `report`. Only the Windows desktop build supports `play`, `capture` and audio output. Without arguments the desktop build starts play and the headless build prints help. See [build selection and cross-platform replay checks](docs/platforms.md).
 
 On Windows use `dotnet run -- play --record round.json` to save a new v2 recording. Replay it on either system with `dotnet run -- run --replay round.json`. Keep the original scene. The bundled v1 input arrays also work. See [recording and replay](docs/hybrid.md#recording-and-replay) for the file format, compatibility checks and seed support.
@@ -51,6 +53,7 @@ Windows와 Linux에서 같은 명령으로 **RELAY**, **SUNPOST**, **SKYWAY**를
 dotnet run --project samples/Relay -- --help
 dotnet run --project samples/Relay -- run --replay samples/Relay/data/win.json
 dotnet run --project samples/Relay -- inspect --replay samples/Relay/data/hit.json --ticks 55 --entity player
+dotnet run --project samples/Relay -- frame --replay samples/Relay/data/win.json --ticks 15 --entity player
 dotnet test tests/Engine.Tests -c Release
 ```
 

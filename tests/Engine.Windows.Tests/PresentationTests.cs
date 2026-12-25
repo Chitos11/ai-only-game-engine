@@ -1,4 +1,5 @@
 using System.Drawing.Imaging;
+using Engine.Rendering;
 
 namespace Engine.Windows.Tests;
 
@@ -25,6 +26,31 @@ public class PresentationTests
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromSeconds(10)));
         Assert.Equal("callback", Assert.IsType<InvalidOperationException>(failure).Message);
+    }
+
+    [Fact]
+    public void DisplayListSpritesRespectSourceFlipTintAndHostState()
+    {
+        using var sheet = new Bitmap(24, 16);
+        using (var paint = Graphics.FromImage(sheet))
+        {
+            paint.Clear(Color.Red);
+            paint.FillRectangle(Brushes.White, 16, 8, 8, 8);
+        }
+        var frame = new Frame2D();
+        frame.Begin(16, 16);
+        using (frame.Clip(new(0, 0, 12, 16)))
+            frame.Sprite("ship", new(8, 0, 16, 16), new(0, 0, 16, 16), flipX: true, flipY: true, tint: Color.Lime);
+        frame.End();
+        using var output = new Bitmap(20, 16);
+        using var g = Graphics.FromImage(output);
+        g.TranslateTransform(2, 0);
+        FrameRenderer.Draw(g, frame, name => name == "ship" ? sheet : throw new InvalidOperationException());
+        Assert.Equal(Color.Lime.ToArgb(), output.GetPixel(5, 3).ToArgb());
+        Assert.Equal(Color.Black.ToArgb(), output.GetPixel(5, 11).ToArgb());
+        Assert.Equal(0, output.GetPixel(16, 11).A);
+        g.FillRectangle(Brushes.Blue, 13, 1, 2, 2);
+        Assert.Equal(Color.Blue.ToArgb(), output.GetPixel(16, 2).ToArgb());
     }
 
     [Fact]

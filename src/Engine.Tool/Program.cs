@@ -77,7 +77,7 @@ internal static class Program
                 File.Copy(Path.Combine(Root, file), Path.Combine(staging, "lib", file));
             }
             string geometry = template == "skyway" ? "ThreeD" : "TwoD";
-            foreach (string module in new[] { "Core", "Cli", geometry }) CopyLibrary($"Engine.{module}");
+            foreach (string module in new[] { "Core", "Cli", "Rendering", geometry }) CopyLibrary($"Engine.{module}");
             CopyLibrary("Engine.Windows", windows: true);
             if (template == "skyway" || action2d)
             {
@@ -111,7 +111,7 @@ internal static class Program
                     Path.Combine(staging, "data", "pickup.wav"));
             File.Copy(Path.Combine(Root, "Game.props"), Path.Combine(staging, "Directory.Build.props"));
             File.WriteAllText(Path.Combine(staging, name + ".csproj"), Project.ReplaceLineEndings("\n"));
-            string guide = Instructions() +
+            string guide = Instructions(template is "starter" or "relay") +
                 (action2d ? "\nSee ACTION2D.md for physics on both systems and Windows-only audio and D3D11." : "") +
                 (template == "skyway" ? "\n" + ShaderInstructions : "");
             File.WriteAllText(Path.Combine(staging, "AGENTS.md"), guide.ReplaceLineEndings("\n"));
@@ -151,7 +151,7 @@ internal static class Program
         Use warp for D3D11 software rendering, or cpu to bypass HLSL. Keep THIRD-PARTY-NOTICES.txt with the game.
         """;
 
-    private static string Instructions() => $$"""
+    private static string Instructions(bool frames) => $$"""
         # Developing this game
 
         After each edit, run this check from the project directory with the .NET 10 SDK.
@@ -184,6 +184,9 @@ internal static class Program
         Inspect components at a tick. Add --entity ID to focus on one entity.
 
             dotnet run -- inspect --replay data/win.json --ticks 15
+
+        {{(frames ? "Query draw commands. Add --at 640,380 for topmost first, or --entity player to filter.\n\n    dotnet run -- frame --replay data/win.json --ticks 15" :
+            "Only starter and RELAY support `dotnet run -- frame --replay data/win.json --ticks 15`.")}}
 
         Save a full state in the JSON response for debugging.
 

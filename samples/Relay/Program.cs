@@ -14,9 +14,10 @@ internal static partial class Program
         RegisterComponents = RelayGame.RegisterComponents,
         Load = RelayGame.Load,
         Inspect = (game, id) => game.Snapshot(id),
+        DrawFrame = RelayFrame.Draw,
 #if WINDOWS
         Play = Play,
-        Capture = (game, path) => GameWindow.SavePng(RelayView.Canvas, path, g => RelayView.Draw(g, game))
+        Capture = (game, path) => GameWindow.SavePng(RelayFrame.Canvas, path, g => Draw(g, game, new()))
 #endif
     }.RunApp(args);
 }

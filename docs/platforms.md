@@ -8,6 +8,7 @@ Use the .NET 10 SDK. Each sample or generated game targets one framework per bui
 | --- | --- | --- |
 | Startup without arguments | Start play | Print help |
 | `describe`, `validate`, `run`, `verify`, `inspect`, `snapshot`, `trace`, `diff`, `report` | Yes | Yes |
+| `frame` (starter and RELAY) | Yes | Yes |
 | `play`, `play --record`, `capture` | Yes | Hidden from help, exit 2 if requested |
 | Windows Forms, audio output and D3D11 | Available | Excluded |
 
@@ -25,6 +26,24 @@ dotnet build samples/Relay -p:EngineHeadless=false
 ```
 
 The generator runs on `net10.0` everywhere. It carries desktop assemblies as template data under `windows/`. Keep the generated source, `Directory.Build.props`, `lib/` and `data/` together when switching systems. Rebuild from source on the destination. Use `*.Windows.cs` for presentation code and `#if WINDOWS` at the binding site. A headless game leaves `lib/windows/` out of its output. With `--modules action2d`, physics runs on either OS. See [module support](action2d.md).
+
+## Query a frame
+
+In a generated starter or RELAY project, run these commands on Windows or Linux.
+
+```sh
+dotnet run -- frame --replay data/win.json --ticks 15
+dotnet run -- frame --replay data/win.json --ticks 15 --entity player
+dotnet run -- frame --replay data/win.json --ticks 15 --at 640,380
+```
+
+The response is a single JSON line. Each command has a zero-based draw index, a color in `#AARRGGBB`, screen-space bounds, optional entity and name, and local geometry. The six transform values are the two columns of the linear transform in row order followed by translation (`M11 M12 M21 M22 M31 M32`). Clip polygons are in screen space. Coordinates are reported to three decimal places. A command entirely outside the viewport or its clips has `visible: false`. Later commands may cover a visible command.
+
+Without `--at` commands appear in draw order. Supply a point in logical screen pixels to get covering shapes from the top down. Text uses its reference box (`referenceBoxOnly`). Sprites use the destination rectangle including transparent pixels (`ignoresTransparentPixels`). Combine `--entity`, `--name` and `--at` to narrow the results. Paging applies after filtering. The default limit is 100. Keep the filters and use the `next` value as the new `--from` and `--limit` options until `remaining` reaches zero.
+
+To expose the command, set `GameCli.DrawFrame` to a callback that calls `frame.Begin(width, height)`, records the drawing and disposes its scopes. The CLI calls `End`, checks entity IDs and compares simulation hashes. A change exits with code 3. If the game cannot save a snapshot the response includes `hashChecked: false`. For Windows playback reuse a `Frame2D`, call the same callback and `End`, then call `FrameRenderer.Draw`. The optional image resolver supplies caller-owned sprite images. See `RelayFrame.cs` and `DemoFrame.cs`.
+
+CI compares seven JSON responses byte for byte and checks Windows pixels against commit `10de1aeaa4578de7cdbba49bb34f2ff1e1076e04`. Run `dotnet run --project tests/PlatformProbe -c Release -- frame-cost` to measure 10,000 sprite commands after warm-up. The probe reports median time per frame and total allocations across the measured iterations.
 
 ## What matched
 

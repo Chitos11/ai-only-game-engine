@@ -1,0 +1,293 @@
+using System.Drawing;
+using System.Numerics;
+
+namespace Engine.Rendering;
+
+/// <summary>Query geometry in logical pixels. Earlier commands are never culled by later ones.</summary>
+public static class FrameGeometry
+{
+    private const float Rad = MathF.PI / 180;
+
+    private static Vector2[] Corners(RectangleF b) =>
+        [new(b.Left, b.Top), new(b.Right, b.Top), new(b.Right, b.Bottom), new(b.Left, b.Bottom)];
+
+    private static Vector2[] Map(Vector2[] points, Matrix3x2 m)
+    {
+        for (int i = 0; i < points.Length; ++i) points[i] = Vector2.Transform(points[i], m);
+        return points;
+    }
+
+    public static IEnumerable<Vector2[]> Clips(this DrawCommand command)
+    {
+        for (var layer = command.Layer; layer != null; layer = layer.Parent)
+            if (layer.Clip is { } box) yield return Map(Corners(box), layer.World);
+    }
+
+    public static RectangleF Bounds(this DrawCommand command)
+    {
+        var m = command.World;
+        Vector2 min = new(float.PositiveInfinity), max = new(float.NegativeInfinity);
+        void Include(Vector2 p)
+        {
+            var point = Vector2.Transform(p, m);
+            min = Vector2.Min(min, point);
+            max = Vector2.Max(max, point);
+        }
+        if (command.Kind is Shape.Ellipse or Shape.RadialGradient or Shape.Arc)
+        {
+            var b = command.Box;
+            var radius = new Vector2(b.Width, b.Height) * .5f;
+            var center = new Vector2(b.X, b.Y) + radius;
+            void At(float angle) => Include(center + radius * new Vector2(MathF.Cos(angle), MathF.Sin(angle)));
+            At(command.Start * Rad);
+            At((command.Start + command.Sweep) * Rad);
+            // Extrema of a transformed ellipse in each screen direction.
+            foreach (var angle in new[] { MathF.Atan2(m.M21 * radius.Y, m.M11 * radius.X),
+                                         MathF.Atan2(m.M22 * radius.Y, m.M12 * radius.X) })
+                foreach (float a in new[] { angle, angle + MathF.PI })
+                    if (InSweep(command, a)) At(a);
+        }
+        else if (!command.Points.IsEmpty)
+        {
+            foreach (var point in command.Points.Span) Include(point.ToVector2());
+        }
+        else
+        {
+            var box = command.Box;
+            box.Inflate(command.Stroke / 2, command.Stroke / 2);
+            foreach (var p in Corners(box)) Include(p);
+        }
+        if (command.Stroke > 0 && command.Kind != Shape.Rectangle)
+        {
+            var padding = new Vector2(new Vector2(m.M11, m.M21).Length(), new Vector2(m.M12, m.M22).Length())
+                * (command.Stroke / 2);
+            min -= padding;
+            max += padding;
+        }
+        return RectangleF.FromLTRB(min.X, min.Y, max.X, max.Y);
+    }
+
+    private static bool InSweep(DrawCommand c, float angle)
+    {
+        if (c.Kind != Shape.Arc || MathF.Abs(c.Sweep) >= 360) return true;
+        float delta = (angle / Rad - c.Start % 360) * MathF.Sign(c.Sweep);
+        return c.Sweep != 0 && (delta % 360 + 360) % 360 <= MathF.Abs(c.Sweep);
+    }
+
+    public static bool Covers(this DrawCommand command, Vector2 screen)
+    {
+        if (!Matrix3x2.Invert(command.World, out var inverse)) return false;
+        for (var layer = command.Layer; layer != null; layer = layer.Parent)
+            if (layer.Clip is { } box)
+            {
+                if (!Matrix3x2.Invert(layer.World, out var clipInverse)) return false;
+                var p = Vector2.Transform(screen, clipInverse);
+                if (!box.Contains(p.X, p.Y)) return false;
+            }
+        return Intersects(command, [Vector2.Transform(screen, inverse)]);
+    }
+
+    public static bool Visible(this DrawCommand command, int width, int height)
+    {
+        if (!Matrix3x2.Invert(command.World, out var inverse)) return false;
+        var viewport = Corners(new(0, 0, width, height));
+        foreach (var clip in command.Clips())
+        {
+            viewport = IntersectConvex(viewport, clip);
+            if (viewport.Length < 3) return false;
+        }
+        return Intersects(command, Map(viewport, inverse));
+    }
+
+    // Work in local space, with either a single query point or the clipped viewport.
+    private static bool Intersects(DrawCommand c, Vector2[] region)
+    {
+        if (c.Kind == Shape.Polygon)
+        {
+            var points = c.Points.ToArray().Select(p => p.ToVector2()).ToArray();
+            return region.Length == 1 ? Inside(points, region[0]) : IntersectConvex(points, region).Length >= 3;
+        }
+        if (c.Kind == Shape.Lines)
+        {
+            var points = c.Points.Span;
+            float distance = 0;
+            for (int i = 1; i < points.Length; ++i)
+            {
+                Vector2 a = points[i - 1].ToVector2(), b = points[i].ToVector2();
+                if (Segment(c, region, a, b, distance)) return true;
+                distance += Vector2.Distance(a, b);
+            }
+            return false;
+        }
+        if (c.Kind is Shape.Ellipse or Shape.Arc or Shape.RadialGradient) return Oval(c, region);
+
+        var outer = c.Box;
+        outer.Inflate(c.Stroke / 2, c.Stroke / 2);
+        if (outer.Width <= 0 || outer.Height <= 0) return false;
+        if (region.Length == 1)
+        {
+            if (!outer.Contains(region[0].X, region[0].Y)) return false;
+        }
+        else
+        {
+            region = IntersectConvex(region, Corners(outer));
+            if (region.Length < 3) return false;
+        }
+        if (c.Stroke == 0) return true;
+        var inner = c.Box;
+        inner.Inflate(-c.Stroke / 2, -c.Stroke / 2);
+        return region.Any(p => !inner.Contains(p.X, p.Y));
+    }
+
+    private static bool Segment(DrawCommand c, Vector2[] region, Vector2 a, Vector2 b, float distance)
+    {
+        float length = Vector2.Distance(a, b);
+        if (length == 0) return false;
+        var along = (b - a) / length;
+        var normal = new Vector2(-along.Y, along.X);
+        float half = c.Stroke / 2;
+        if (region.Length == 1)
+        {
+            var point = region[0] - a;
+            float t = Vector2.Dot(point, along);
+            return t >= 0 && t <= length && MathF.Abs(Vector2.Dot(point, normal)) <= half &&
+                Ink(c, distance + t, 0);
+        }
+        var n = normal * half;
+        var overlap = IntersectConvex(region, [a - n, b - n, b + n, a + n]);
+        if (overlap.Length < 3) return false;
+        float first = overlap.Min(p => Vector2.Dot(p - a, along));
+        return Ink(c, distance + first, overlap.Max(p => Vector2.Dot(p - a, along)) - first);
+    }
+
+    // Dash lengths are in pen widths. Odd patterns reverse ink/gap on alternate repetitions.
+    private static bool Ink(DrawCommand c, float distance, float span)
+    {
+        var pattern = c.Dashes.Span;
+        if (pattern.IsEmpty) return true;
+        float period = 0;
+        foreach (float part in pattern) period += part;
+        int n = pattern.Length % 2 == 0 ? pattern.Length : pattern.Length * 2;
+        if (n != pattern.Length) period *= 2;
+        float offset = MathF.Max(0, distance) / c.Stroke % period;
+        for (int i = 0; i < n; ++i)
+        {
+            offset -= pattern[i % pattern.Length];
+            if (offset < 0) return i % 2 == 0 || span / c.Stroke > -offset;
+        }
+        return true;
+    }
+
+    private static bool Oval(DrawCommand c, Vector2[] region)
+    {
+        var radii = new Vector2(c.Box.Width, c.Box.Height) * .5f;
+        if (radii.X == 0 || radii.Y == 0) return false;
+        var center = new Vector2(c.Box.X, c.Box.Y) + radii;
+        var half = new Vector2(c.Stroke / 2);
+        var outer = radii + half;
+        var inner = radii - half;
+        bool Hole(Vector2 v) => c.Stroke > 0 && inner.X > 0 && inner.Y > 0 && (v / inner).LengthSquared() < 1;
+        foreach (var p in region)
+        {
+            var delta = p - center;
+            if ((delta / outer).LengthSquared() > 1 || Hole(delta)) continue;
+            float angle = MathF.Atan2(delta.Y / radii.Y, delta.X / radii.X);
+            if (InSweep(c, angle) && (c.Dashes.IsEmpty || Ink(c, ArcLength(radii, angle), 0))) return true;
+        }
+        if (region.Length == 1 || region.All(p => Hole(p - center))) return false;
+        if (c.Kind != Shape.Arc && c.Dashes.IsEmpty)
+        {
+            // Normalize the ellipse to a unit circle. Check containment and the nearest edge.
+            if (Inside(region, center)) return true;
+            for (int i = 0; i < region.Length; i++)
+            {
+                var a = (region[i] - center) / outer;
+                var ab = (region[(i + 1) % region.Length] - region[i]) / outer;
+                float t = Math.Clamp(-Vector2.Dot(a, ab) / ab.LengthSquared(), 0, 1);
+                if ((a + ab * t).LengthSquared() < 1) return true;
+            }
+            return false;
+        }
+        // Walk a stroked curve only when the clipped area crosses the arc with no vertex inside.
+        float start = c.Start * Rad;
+        float sweep = c.Kind == Shape.Arc ? Math.Clamp(c.Sweep, -360, 360) * Rad : MathF.Tau;
+        int steps = (int)MathF.Ceiling(MathF.Abs(sweep) / Rad);
+        Vector2 At(float angle) => center + radii * new Vector2(MathF.Cos(angle), MathF.Sin(angle));
+        var previous = At(start);
+        float length = 0;
+        for (int i = 1; i <= steps; i++)
+        {
+            var next = At(start + sweep * i / steps);
+            if (Segment(c, region, previous, next, length)) return true;
+            length += Vector2.Distance(previous, next);
+            previous = next;
+        }
+        return false;
+    }
+
+    private static float ArcLength(Vector2 radii, float angle)
+    {
+        if (angle < 0) angle += MathF.Tau;
+        if (radii.X == radii.Y) return radii.X * angle;
+        int steps = (int)MathF.Ceiling(angle / Rad);
+        float length = 0;
+        var previous = new Vector2(radii.X, 0);
+        for (int i = 1; i <= steps; ++i)
+        {
+            float t = i * angle / steps;
+            var next = radii * new Vector2(MathF.Cos(t), MathF.Sin(t));
+            length += Vector2.Distance(previous, next);
+            previous = next;
+        }
+        return length;
+    }
+
+    private static float Cross(Vector2 a, Vector2 b) => a.X * b.Y - a.Y * b.X;
+
+    private static bool Inside(Vector2[] polygon, Vector2 p)
+    {
+        bool inside = false;
+        var a = polygon[^1];
+        foreach (var b in polygon)
+        {
+            if (Cross(b - a, p - a) == 0 && Vector2.Dot(p - a, p - b) <= 0) return true;
+            if ((a.Y > p.Y) != (b.Y > p.Y) && p.X < (b.X - a.X) * (p.Y - a.Y) / (b.Y - a.Y) + a.X)
+                inside = !inside;
+            a = b;
+        }
+        return inside;
+    }
+
+    // Sutherland-Hodgman clipping, also valid for mirrored (opposite winding) clips.
+    private static Vector2[] IntersectConvex(Vector2[] polygon, Vector2[] clip)
+    {
+        float area = Area(clip);
+        if (area == 0) return [];
+        var a = clip[^1];
+        foreach (var b in clip)
+        {
+            if (polygon.Length < 3) return [];
+            List<Vector2> result = [];
+            var previous = polygon[^1];
+            float from = Cross(b - a, previous - a) * MathF.Sign(area);
+            foreach (var point in polygon)
+            {
+                float to = Cross(b - a, point - a) * MathF.Sign(area);
+                if ((from < 0) != (to < 0)) result.Add(Vector2.Lerp(previous, point, from / (from - to)));
+                if (to >= 0) result.Add(point);
+                previous = point;
+                from = to;
+            }
+            polygon = result.ToArray();
+            a = b;
+        }
+        return Area(polygon) == 0 ? [] : polygon;
+    }
+
+    private static float Area(Vector2[] p)
+    {
+        float area = 0;
+        for (int i = 2; i < p.Length; ++i) area += Cross(p[i - 1] - p[0], p[i] - p[0]);
+        return area;
+    }
+}
