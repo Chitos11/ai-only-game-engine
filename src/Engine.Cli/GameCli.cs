@@ -428,7 +428,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             while (game.Tick < target && !game.Finished)
             {
                 game.Step(NextInput());
-                if (track != null) log!.Record(game.Tick, track.Collect(game.Tick == target));
+                // A rule can corrupt state between requested ticks. Check every CLI update.
+                if (track != null) log!.Record(game.Tick, track.Collect(checkpoint: true));
             }
         }
         JsonElement State() => GameJson.ToElement(Inspect(game, options.GetValueOrDefault("--entity")));

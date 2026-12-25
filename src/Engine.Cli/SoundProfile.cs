@@ -69,6 +69,7 @@ public sealed class SoundProfile<TGame, TInput> where TGame : Simulation<TInput>
         }
 
         /// <summary>Call after each Step. Consume the list before the next call.</summary>
+        /// <param name="checkpoint">Check registered state on this tick even between periodic window checks.</param>
         public IReadOnlyList<string> Collect(bool checkpoint = false)
         {
             long tick = _game.Tick;

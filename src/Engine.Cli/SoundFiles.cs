@@ -12,7 +12,7 @@ internal static class SoundFiles
     {
         var files = new JsonObject();
         foreach (string name in names)
-            files[name] = new JsonObject { ["type"] = "string", ["description"] = "Relative path to a PCM WAV." };
+            files[name] = new JsonObject { ["type"] = "string", ["description"] = "Case-sensitive relative path to a PCM WAV." };
         return new JsonObject
         {
             ["description"] = Description,
@@ -94,6 +94,9 @@ internal static class SoundFiles
             if (segment == ".") continue;
             if (segment is "" or ".." || segment.Contains(':') || segment.EndsWith(' ') || segment.EndsWith('.'))
                 throw new InvalidDataException("Use a relative path inside the sound directory.");
+            // A successful open on a case-insensitive volume does not verify the spelling on disk.
+            if (!Directory.EnumerateFileSystemEntries(path).Select(Path.GetFileName).Contains(segment, StringComparer.Ordinal))
+                throw new InvalidDataException("WAV path not found. Match file and directory names exactly, including case.");
             path = Path.Combine(path, segment);
             if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
                 throw new InvalidDataException("Sound paths cannot traverse symbolic links.");
