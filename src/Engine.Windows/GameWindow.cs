@@ -36,6 +36,9 @@ public sealed class GameWindow : Form
         Action<ControlState, T> step, Action<Graphics> draw, Action reset) where T : struct
     {
         var state = profile.Load();
+        // The host uses these buttons even if the game didn't declare them in its profile.
+        _ = state.Down("restart");
+        _ = state.Down("close");
         return new GameWindow(title, canvas, tickRate, _ => step(state, profile.Resolve(state)), draw, reset)
         {
             CloseKey = null, RestartKey = null, _controls = new WindowsControls(state)
@@ -118,7 +121,7 @@ public sealed class GameWindow : Form
         {
             if (_controls != null)
             {
-                _controls.Update(_keys, _pressed, Gamepad.Read());
+                _controls.Poll(_keys, _pressed, Environment.TickCount64, static () => Gamepad.Read());
                 if (_controls.State.Pressed("close")) { Close(); return; }
                 if (_controls.State.Pressed("restart")) { Restart(); return; }
             }
@@ -131,8 +134,17 @@ public sealed class GameWindow : Form
     // Mapped keys (including Tab, Enter, Alt and F10) belong to the game, not dialog navigation.
     private bool IsMappedKey(Keys data) => _controls != null && WindowsControls.Supports(data);
 
-    protected override bool ProcessCmdKey(ref Message msg, Keys keyData) =>
-        !IsMappedKey(keyData) && base.ProcessCmdKey(ref msg, keyData);
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        // Reserve Alt+F4 before mapped keys consume it. Posted Alt messages only update our key set.
+        if (_controls != null && (keyData & Keys.KeyCode) == Keys.F4 &&
+            ((keyData & Keys.Alt) != 0 || _keys.Contains(Keys.Menu)))
+        {
+            Close();
+            return true;
+        }
+        return !IsMappedKey(keyData) && base.ProcessCmdKey(ref msg, keyData);
+    }
 
     protected override bool IsInputKey(Keys keyData) => IsMappedKey(keyData) ||
         (keyData & Keys.KeyCode) is Keys.Left or Keys.Right or Keys.Up or Keys.Down || base.IsInputKey(keyData);

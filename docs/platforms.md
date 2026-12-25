@@ -55,6 +55,10 @@ Each tick uses held keys plus presses since the last tick, so a short tap lasts 
 
 `validate` and `play` check the default file and required action names. Invalid settings produce exit 2 before a window opens. Use `input --input FILE` for a temporary alternative. The resolved simulation input is recorded in replays. Binding edits leave scene and state hashes unchanged. Games without a registered input profile retain their original command set.
 
+Each profile load also runs the conversion with no keys held and all axes at zero. This catches a missing `dash` in `state.Down("jump") || state.Down("dash")`, even for `input --keys Space`. A neutral sample cannot reach every conditional branch. For example, `state.Down("jump") && state.Down("dash")` only checks `dash` when jumping. Declare every required action in the profile, including names used only in window callbacks, and keep the conversion free of side effects.
+
+On Windows, `GameWindow.WithControls` checks `restart` and `close` before creating the window. Alt+F4 always closes it, even if Alt or F4 has a game binding. The window reads a connected pad every tick. On disconnect it clears pad input immediately and checks for reconnection every two seconds of host time. Keyboard input continues every tick.
+
 ## Query a frame
 
 Run the same command in any generated project on either OS.

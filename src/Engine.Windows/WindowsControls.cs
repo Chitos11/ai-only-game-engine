@@ -29,8 +29,21 @@ public sealed class WindowsControls(ControlState state)
     public ControlState State => state;
     private readonly HashSet<string> _held = [], _pressed = [];
     private readonly Dictionary<string, float> _sticks = [];
+    private long _nextPadProbe;
 
     internal static bool Supports(Keys keyData) => Names.ContainsKey(keyData & Keys.KeyCode);
+
+    internal void Poll(IReadOnlySet<Keys> held, IReadOnlySet<Keys> pressed, long nowMs, Func<PadState> readPad)
+    {
+        // Retry an empty XInput slot on the host's monotonic clock. Keep sampling keys every tick.
+        PadState pad = default;
+        if (nowMs >= _nextPadProbe)
+        {
+            pad = readPad();
+            _nextPadProbe = pad.Connected ? 0 : nowMs + 2_000;
+        }
+        Update(held, pressed, pad);
+    }
 
     public void Update(IReadOnlySet<Keys> held, IReadOnlySet<Keys> pressed, PadState pad)
     {

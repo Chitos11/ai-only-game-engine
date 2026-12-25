@@ -13,7 +13,10 @@ public sealed class InputProfile<T>(string file, string[] buttons, string[] axes
         foreach (string name in axes)
             if (!bindings.Axes.ContainsKey(name))
                 throw new InvalidDataException($"$.axes.{name}: Missing required axis.");
-        return new(bindings);
+        // Check names used by the conversion even when they were left out of the required lists.
+        var state = new ControlState(bindings);
+        Resolve(state);
+        return state;
     }
 
     public T Resolve(ControlState state) => resolve(state);

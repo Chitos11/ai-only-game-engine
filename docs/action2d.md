@@ -95,7 +95,9 @@ Use SceneSet.Load between ticks. It builds the incoming world before unloading t
 
 Start with `data/input.json`. Run `dotnet run -- input --keys D,Pad.A` or `dotnet run -- input --stick Pad.LeftX=0.7` to see the game input. Use `describe` for the allowed names and `validate` to check the file. Edit the on-screen hints separately if you change controls.
 
-Register an `InputProfile<T>` on `GameCli.Controls`. List the required button and axis names and supply one conversion from `ControlState` to your simulation input. Pass that profile to `GameWindow.WithControls` with `restart` and `close` buttons. Use `Down`, `Pressed` and `Released` for actions, `Axis` for analog values and `Direction` for a signed direction with a 0.5 threshold. The host samples XInput once per tick. Stick Y increases downwards.
+Register an `InputProfile<T>` on `GameCli.Controls`. List all required buttons and axes and supply a side-effect-free conversion from `ControlState` to simulation input. Loading the profile runs it with neutral input, which can miss names used only in conditional branches. Pass that profile to `GameWindow.WithControls` with `restart` and `close` buttons. Alt+F4 always closes the window.
+
+Use `Down`, `Pressed` and `Released` for actions, `Axis` for analog values and `Direction` for a signed direction with a 0.5 threshold. The host samples a connected pad every tick and checks an empty slot every two seconds. Stick Y increases downwards.
 
 The original `ActionMap` and `GameWindow` constructor remain available for custom input. Sample Gamepad.Read once per input tick. Set GameWindow.CloseKey and RestartKey to null to handle those keys yourself. Stop vibration on deactivation and shutdown. MenuList keeps the selected row visible. Use Canvas2D.Clip to limit scrolling content.
 
