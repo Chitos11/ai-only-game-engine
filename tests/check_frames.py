@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import check_input
+import check_sound
 
 WINDOWS = os.name == "nt"
 TFM = "net10.0-windows" if WINDOWS else "net10.0"
@@ -177,6 +178,8 @@ def record(out, work):
     current = build(Path("."), work, "after", ["relay", "starter", "sunpost", "skyway"])
     check_queries(current)
     check_input.record(current, out)
+    check_sound.record(current, out)
+    check_sound.regressions(work, TFM, run)
     check_summaries(current, out)
     check_broken_views(work, out)
     if WINDOWS:
@@ -257,6 +260,7 @@ def first_difference(left, right, field="frame"):
 
 def compare(root):
     check_input.compare(root)
+    check_sound.compare(root)
     for name in ("groups-starter", "groups-relay", "groups-sunpost", "groups-skyway", "verify-frame"):
         a, b = [(root / f"{system}-traces" / f"{name}.jsonl").read_bytes() for system in ("windows", "linux")]
         if a != b:

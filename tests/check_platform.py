@@ -40,7 +40,7 @@ def binary(project, name, desktop=WINDOWS):
     return project / "bin/Release" / ("net10.0-windows" if desktop else "net10.0") / f"{name}.dll"
 
 
-def check_portable(app, tool=False):
+def check_portable(app, tool=False, sounds=True):
     require(app.exists(), f"Missing portable build of {app.name}")
     config = app.with_suffix(".runtimeconfig.json").read_text(encoding="utf-8")
     deps = app.with_suffix(".deps.json").read_text(encoding="utf-8")
@@ -52,7 +52,10 @@ def check_portable(app, tool=False):
     if tool:
         return
     help_text = cli(app, "--help")
-    require(set(help_text["commands"]) == COMMANDS and not help_text["renderers"], help_text)
+    expected = COMMANDS | ({"sound"} if sounds else set())
+    require(set(help_text["commands"]) == expected and not help_text["renderers"], help_text)
+    require((app.parent / "data/pickup.wav").is_file() == sounds, "Unexpected WAV inventory")
+    require(not list(app.parent.rglob("*.hlsl")), "Headless games must exclude shaders")
     require(cli(app) == help_text, "Headless startup must show help")
     for name in ("play", "capture"):
         error = cli(app, name, codes=(2,))
@@ -130,7 +133,7 @@ def check_guide(project, template, extra):
     commands = [shlex.split(line.strip()) for line in linux.splitlines() if line.startswith("    dotnet ")]
     require(heading and "EngineHeadless=false" in windows and "mktemp" not in linux, template)
     require(commands and commands[0] == "dotnet run -- verify --cases data/cases.json".split(), commands)
-    expected = COMMANDS
+    expected = COMMANDS | ({"sound"} if template != "starter" else set())
     require({cmd[3] for cmd in commands if cmd[:3] == ["dotnet", "run", "--"]} == expected, commands)
     if not WINDOWS and not extra:
         for cmd in commands:
@@ -152,7 +155,7 @@ def samples():
         build(project, "--no-restore")
         app = binary(project, name)
         help_text = cli("run", "--project", project, "-c", "Release", "--no-build", "--", "--help")
-        expected = COMMANDS | ({"play", "capture"} if WINDOWS else set())
+        expected = COMMANDS | {"sound"} | ({"play", "capture"} if WINDOWS else set())
         require(set(help_text["commands"]) == expected, help_text)
         cli(app, "describe")
         cli(app, "validate", "--scene", data / "level.json")
@@ -229,7 +232,7 @@ def projects():
             # Use the native Linux default and exercise the override on Windows.
             build(project, *(["-p:EngineHeadless=true"] if WINDOWS else []))
             app = binary(project, "TestGame", False)
-            check_portable(app)
+            check_portable(app, sounds=template != "starter")
             data = project / "data"
             replay = data / "win.json"
             cli(app, "validate")
