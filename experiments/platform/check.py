@@ -97,7 +97,19 @@ def check_windows_comparison(binary, call):
                     require(r["device"] and r["driverVersion"] and "refreshHz" in r, "Missing metadata")
                     if driver == "direct3d12":
                         require(r["shader"] == "DXBC", "Expected system D3DCompiler")
-        require(data["valid"], "WARP comparison must use the same adapter")
+        # Software adapters on the runner can share a name but have distinct LUIDs.
+        direct = [r for r in rows if r["driver"] in ("warp", "direct3d12")]
+        require(all(r["luid"] for r in direct), "Missing DXGI identity")
+        reference = next(r for r in direct if r["driver"] == "warp")
+        for result in data["comparisons"]:
+            group = [r for r in rows if r["driver"] in ("warp", result["driver"])]
+            same = len(group) == 8 and all(
+                not r["ambiguous"] and r["luid"] == reference["luid"] and
+                r["device"].casefold() == reference["device"].casefold() for r in group)
+            require(result["valid"] == same and (same or result["reason"]), "Wrong adapter verdict")
+        measured = {r["driver"] for r in rows}
+        require(data["valid"] == all(c["valid"] for c in data["comparisons"] if c["driver"] in measured),
+                "Wrong overall adapter verdict")
         order = [(r["driver"], r["vsync"]) for r in rows]
         require(order[:len(rows)//2] != order[len(rows)//2:], "Identical run order")
         require(run.stderr.strip(), "Missing progress")

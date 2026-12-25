@@ -101,7 +101,7 @@ static unsafe class Program
                 Png.Save(output, pixels);
                 return new { ok = true, backend, driver, device = renderer.DeviceName, renderer.DrawCalls, renderer.CompileMs };
             }
-            var device = Adapter.Identify(renderer.DeviceName, renderer.DriverVersion);
+            var device = Adapter.Identify(driver, renderer.DeviceName, renderer.DriverVersion);
             if (driver == "hardware" && device.Software)
                 throw new Unavailable("No hardware D3D11 adapter. Only a software device was returned.");
             var mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));

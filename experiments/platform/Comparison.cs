@@ -10,26 +10,50 @@ sealed class Unavailable(string reason) : Exception(reason);
 
 readonly record struct Adapter(string Name, string? Luid, string? Version, bool Software, bool Ambiguous)
 {
-    // Neither SpriteRenderer2D nor SDL exposes a device LUID. A unique DXGI name can resolve one.
-    public static Adapter Identify(string name, string? version)
+    // Neither public API exposes a LUID. Resolve the same DXGI choice and verify its name.
+    public static Adapter Identify(string driver, string name, string? version)
     {
         bool software = name.Contains("Microsoft Basic Render", StringComparison.OrdinalIgnoreCase) ||
             name.Contains("llvmpipe", StringComparison.OrdinalIgnoreCase);
 #if WINDOWS
-        using var factory = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
+        using var factory = DXGI.CreateDXGIFactory1<IDXGIFactory4>();
+        bool Named(IDXGIAdapter1 a) => string.Equals(a.Description1.Description.TrimEnd('\0'), name,
+            StringComparison.OrdinalIgnoreCase);
+        Adapter Resolve(IDXGIAdapter1 a)
+        {
+            var desc = a.Description1;
+            if (string.IsNullOrWhiteSpace(version) &&
+                a.CheckInterfaceSupport(typeof(IDXGIDevice).GUID, out long v).Success)
+                version = $"{(ushort)(v >> 48)}.{(ushort)(v >> 32)}.{(ushort)(v >> 16)}.{(ushort)v}";
+            string id = $"{desc.Luid.HighPart:X8}{desc.Luid.LowPart:X8}";
+            return new(name, id, version, software || desc.Flags.HasFlag(AdapterFlags.Software), !Named(a));
+        }
+        if (driver == "warp")
+        {
+            using var warp = factory.EnumWarpAdapter<IDXGIAdapter1>();
+            return Resolve(warp);
+        }
+        if (driver == "direct3d12")
+        {
+            // SDL b733aef, D3D12_CreateDevice: preference index zero, or adapter zero on older DXGI.
+            using var six = factory.QueryInterfaceOrNull<IDXGIFactory6>();
+            if (six != null)
+            {
+                using var preferred = six.EnumAdapterByGpuPreference<IDXGIAdapter1>(0, GpuPreference.HighPerformance);
+                return Resolve(preferred);
+            }
+            if (factory.EnumAdapters1(0, out var first).Success)
+                using (first) return Resolve(first);
+        }
         Adapter? match = null;
         for (uint i = 0; factory.EnumAdapters1(i, out var adapter).Success; i++)
         {
             using (adapter)
             {
-                var desc = adapter.Description1;
-                if (!string.Equals(desc.Description.TrimEnd('\0'), name, StringComparison.OrdinalIgnoreCase)) continue;
-                if (match.HasValue) return new(name, null, version, software, true);
-                if (string.IsNullOrWhiteSpace(version) &&
-                    adapter.CheckInterfaceSupport(typeof(IDXGIDevice).GUID, out long v).Success)
-                    version = $"{(ushort)(v >> 48)}.{(ushort)(v >> 32)}.{(ushort)(v >> 16)}.{(ushort)v}";
-                string id = $"{desc.Luid.HighPart:X8}{desc.Luid.LowPart:X8}";
-                match = new(name, id, version, software || desc.Flags.HasFlag(AdapterFlags.Software), false);
+                if (!Named(adapter)) continue;
+                var item = Resolve(adapter);
+                if (match.HasValue && match.Value.Luid != item.Luid) return new(name, null, version, software, true);
+                match = item;
             }
         }
         if (match.HasValue) return match.Value;
