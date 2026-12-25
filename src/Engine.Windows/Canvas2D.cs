@@ -6,6 +6,8 @@ namespace Engine.Windows;
 public sealed class SpriteSheet : IDisposable
 {
     internal Bitmap Pixels { get; }
+    /// <summary>Borrowed atlas for frame rendering. The sheet owns the image.</summary>
+    public Image Image => Pixels;
     private readonly int _width, _height, _columns;
     public int Count { get; }
 

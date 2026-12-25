@@ -8,6 +8,11 @@ namespace Engine.Cli;
 
 internal static class FrameQuery
 {
+    private const string SpritePicking = "Sprites use the destination box. Transparent pixels and individual 3D objects cannot be queried.";
+    public const string Description = "Omitted visible means true. Missing entity, name, text or image means unset. " +
+        "Bounds use screen coordinates and text uses its reference box. Use --detail true for local geometry, " +
+        "transforms, clips and styles. " + SpritePicking;
+
     public static object Read<TGame, TInput>(TGame game, Action<TGame, Frame2D> draw,
         Dictionary<string, string> options) where TGame : Simulation<TInput> where TInput : struct
     {
@@ -19,6 +24,8 @@ internal static class FrameQuery
         }
         int from = Number("--from", 0), limit = Number("--limit", 100);
         if (limit == 0) throw new ArgumentException("--limit must be positive.");
+        if (!bool.TryParse(options.GetValueOrDefault("--detail", "false"), out bool detail))
+            throw new ArgumentException("--detail requires true or false.");
         Vector2? at = null;
         if (options.TryGetValue("--at", out var point))
         {
@@ -50,6 +57,7 @@ internal static class FrameQuery
 
         int matched = 0;
         List<object> commands = [];
+        bool sprites = false;
         for (int position = 0; position < frame.Count; ++position)
         {
             int index = at.HasValue ? frame.Count - 1 - position : position;
@@ -58,14 +66,15 @@ internal static class FrameQuery
             if (at is { } p && (p.X < 0 || p.Y < 0 || p.X >= frame.Width || p.Y >= frame.Height ||
                 !command.Covers(p))) continue;
             if (matched++ < from || commands.Count >= limit) continue;
-            commands.Add(Describe(index, command, at.HasValue || command.Visible(frame.Width, frame.Height)));
+            sprites |= command.Kind == Shape.Sprite;
+            commands.Add(Describe(index, command, at.HasValue || command.Visible(frame.Width, frame.Height), detail));
         }
         int remaining = Math.Max(0, matched - from - commands.Count);
         return new
         {
             ok = true, tick, frame.Width, frame.Height, total = frame.Count, matched, from, limit, remaining,
             next = remaining > 0 ? $"--from {from + commands.Count} --limit {limit}" : null,
-            hashChecked = before != null, commands
+            hashChecked = before != null, spritePicking = sprites ? SpritePicking : null, commands
         };
     }
 
@@ -76,16 +85,24 @@ internal static class FrameQuery
         new { x = Pixel(box.X), y = Pixel(box.Y), width = Pixel(box.Width), height = Pixel(box.Height) };
     private static string Argb(Color color) => $"#{color.ToArgb():X8}";
 
-    private static object Describe(int index, DrawCommand c, bool visible)
+    private static object Describe(int index, DrawCommand c, bool visible, bool detail)
     {
-        var m = c.World;
         var row = new Dictionary<string, object?>
         {
-            ["index"] = index, ["kind"] = c.Kind, ["bounds"] = Box(c.Bounds()), ["color"] = Argb(c.Color),
-            ["entity"] = c.Entity, ["name"] = c.Name, ["visible"] = visible,
-            ["transform"] = new[] { Pixel(m.M11), Pixel(m.M12), Pixel(m.M21), Pixel(m.M22), Pixel(m.M31), Pixel(m.M32) },
-            ["clips"] = c.Clips().Select(points => points.Select(Point))
+            ["index"] = index, ["kind"] = c.Kind, ["bounds"] = Box(c.Bounds()), ["color"] = Argb(c.Color)
         };
+        if (detail || c.Entity != null) row["entity"] = c.Entity;
+        if (detail || c.Name != null) row["name"] = c.Name;
+        if (detail || !visible) row["visible"] = visible;
+        if (c.Text != null) row["text"] = c.Text.Value;
+        if (c.Image != null) row["image"] = c.Image;
+        if (!detail) return row;
+
+        var m = c.World;
+        row["transform"] = new[] { Pixel(m.M11), Pixel(m.M12), Pixel(m.M21), Pixel(m.M22), Pixel(m.M31), Pixel(m.M32) };
+        row["clips"] = c.Clips().Select(points => points.Select(Point));
+        if (c.Layer?.Smooth is { } smooth) row["smooth"] = smooth;
+        if (c.Layer?.Pixelated is { } pixelated) row["pixelated"] = pixelated;
         if (c.Points.IsEmpty) row["box"] = Box(c.Box);
         else row["points"] = c.Points.ToArray().Select(p => Point(p.ToVector2()));
         if (c.Stroke > 0) row["stroke"] = c.Stroke;
@@ -98,6 +115,8 @@ internal static class FrameQuery
         if (c.Gradient is { } gradient)
         {
             row["endColor"] = Argb(gradient.EndColor);
+            if (!gradient.Stops.IsEmpty)
+                row["stops"] = gradient.Stops.ToArray().Select(s => new { s.Position, color = Argb(s.Color) });
             if (gradient.Start is { } a && gradient.End is { } b)
             {
                 row["from"] = Point(a.ToVector2());
@@ -108,7 +127,6 @@ internal static class FrameQuery
         }
         if (c.Text is { } text)
         {
-            row["text"] = text.Value;
             row["font"] = text.Font;
             row["size"] = text.Size;
             row["bold"] = text.Bold;
@@ -118,7 +136,6 @@ internal static class FrameQuery
         }
         if (c.Kind == Shape.Sprite)
         {
-            row["image"] = c.Image;
             row["source"] = Box(c.Source);
             row["flipX"] = c.FlipX;
             row["flipY"] = c.FlipY;

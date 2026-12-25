@@ -148,7 +148,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             }
         }
         if (DrawFrame != null)
-            commands["frame"] = ["--scene", "--replay", "--ticks", "--entity", "--name", "--at", "--from", "--limit"];
+            commands["frame"] = ["--scene", "--replay", "--ticks", "--entity", "--name", "--at", "--from", "--limit", "--detail"];
         if (Play != null) commands["play"] = ["--scene", "--record"];
         if (Capture != null) commands["capture"] = ["--scene", "--replay", "--ticks", "--out"];
         if (OpenView != null)
@@ -192,11 +192,17 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         }
 
         if (command == "describe")
-            return new { ok = true, commands, Renderers, support = IssueReport.Support, input = GameJson.Schema(typeof(TInput)),
+        {
+            var description = new { ok = true, commands, Renderers, support = IssueReport.Support, input = GameJson.Schema(typeof(TInput)),
                 components = registry?.Describe() ?? [], resources = registry?.DescribeResources() ?? [],
                 scene = SceneType == null ? registry?.DescribeScene() : GameJson.Schema(SceneType),
                 replay = Replay<TInput>.Schema(), checks = GameJson.Schema(typeof(Checkpoint[])),
                 cases = VerificationCase<TInput>.Schema(LoadWithSeed != null) };
+            if (DrawFrame == null) return description;
+            var result = JsonObject.Create(GameJson.ToElement(description))!;
+            result["frame"] = FrameQuery.Description;
+            return result;
+        }
 
         if (options.TryGetValue("--cases", out var suite))
         {

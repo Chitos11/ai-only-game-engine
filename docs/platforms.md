@@ -8,7 +8,7 @@ Use the .NET 10 SDK. Each sample or generated game targets one framework per bui
 | --- | --- | --- |
 | Startup without arguments | Start play | Print help |
 | `describe`, `validate`, `run`, `verify`, `inspect`, `snapshot`, `trace`, `diff`, `report` | Yes | Yes |
-| `frame` (starter and RELAY) | Yes | Yes |
+| `frame` (all four templates) | Yes | Yes |
 | `play`, `play --record`, `capture` | Yes | Hidden from help, exit 2 if requested |
 | Windows Forms, audio output and D3D11 | Available | Excluded |
 
@@ -29,21 +29,27 @@ The generator runs on `net10.0` everywhere. It carries desktop assemblies as tem
 
 ## Query a frame
 
-In a generated starter or RELAY project, run these commands on Windows or Linux.
+Run the same command in any generated project on either OS.
 
 ```sh
 dotnet run -- frame --replay data/win.json --ticks 15
-dotnet run -- frame --replay data/win.json --ticks 15 --entity player
 dotnet run -- frame --replay data/win.json --ticks 15 --at 640,380
+dotnet run -- frame --replay data/win.json --ticks 15 --detail true
 ```
 
-The response is a single JSON line. Each command has a zero-based draw index, a color in `#AARRGGBB`, screen-space bounds, optional entity and name, and local geometry. The six transform values are the two columns of the linear transform in row order followed by translation (`M11 M12 M21 M22 M31 M32`). Clip polygons are in screen space. Coordinates are reported to three decimal places. A command entirely outside the viewport or its clips has `visible: false`. Later commands may cover a visible command.
+The response is a single JSON line. Each command gives its zero-based draw index, kind, screen bounds and `#AARRGGBB` color. An omitted `visible` means true. Missing `entity`, `name`, `text` and `image` fields mean the command has no corresponding value. Zero-sized shapes and shapes fully outside the viewport or clips carry `visible: false`. Visibility ignores occlusion by other commands.
 
-Without `--at` commands appear in draw order. Supply a point in logical screen pixels to get covering shapes from the top down. Text uses its reference box (`referenceBoxOnly`). Sprites use the destination rectangle including transparent pixels (`ignoresTransparentPixels`). Combine `--entity`, `--name` and `--at` to narrow the results. Paging applies after filtering. The default limit is 100. Keep the filters and use the `next` value as the new `--from` and `--limit` options until `remaining` reaches zero.
+Use `--detail true` for local geometry, stroke, dashes, gradient stops, font and sprite data, rendering options and explicit visibility. Coordinates use logical pixels and are rounded to three decimal places for output. The transform lists `M11 M12 M21 M22 M31 M32`. Clips are polygons in screen space. Omitted smoothing and sampling options inherit the host's defaults.
 
-To expose the command, set `GameCli.DrawFrame` to a callback that calls `frame.Begin(width, height)`, records the drawing and disposes its scopes. The CLI calls `End`, checks entity IDs and compares simulation hashes. A change exits with code 3. If the game cannot save a snapshot the response includes `hashChecked: false`. For Windows playback reuse a `Frame2D`, call the same callback and `End`, then call `FrameRenderer.Draw`. The optional image resolver supplies caller-owned sprite images. See `RelayFrame.cs` and `DemoFrame.cs`.
+Commands appear in draw order. With `--at X,Y` the response lists the objects covering that point from the top down. Text uses the reference box and sprites use their entire destination rectangle, including transparent pixels. Combine `--entity`, `--name` and `--at` to filter. Paging applies after filtering. Keep the filters and replace the `--from` and `--limit` options with the values in `next` until `remaining` reaches zero. The default limit is 100.
 
-CI compares seven JSON responses byte for byte and checks Windows pixels against commit `10de1aeaa4578de7cdbba49bb34f2ff1e1076e04`. Run `dotnet run --project tests/PlatformProbe -c Release -- frame-cost` to measure 10,000 sprite commands after warm-up. The probe reports median time per frame and total allocations across the measured iterations.
+- In SUNPOST, `frame --entity player` selects the bundled scene's `courier`. The response keeps the real entity ID. Use scene IDs for custom `--scene` files, or `--name player` to select the role. Try `frame --at 840,40` for the pause button.
+- In SKYWAY, `frame --at 512,300` selects the single `scene3d` image. No 3D rendering takes place during a query and individual 3D objects cannot be picked. The Windows view supplies the image during play and capture.
+- Headless queries use the unpaused view with no pointer, no user notification and sound enabled. Game-driven instructions and results still appear.
+
+Set `GameCli.DrawFrame` to a callback that calls `frame.Begin(width, height)`, records commands and disposes its scopes. The CLI calls `End`, checks entity IDs and compares simulation hashes. A change exits with code 3. If the game cannot save a snapshot the response includes `hashChecked: false`. For Windows playback reuse a `Frame2D`, call the same callback and `End`, then call `FrameRenderer.Draw`. Resolved images and fonts remain caller-owned. See `CityFrame.cs` for grouped styles and `SkyFrame.cs` for the flat scene image.
+
+CI compares 15 detailed JSON responses byte for byte. Windows compares seven RELAY and starter captures against `10de1aeaa4578de7cdbba49bb34f2ff1e1076e04`, and SUNPOST and SKYWAY captures including transient UI against `69ae2b33469d6cb8a09e1e024b89afe4c1e8ac02`. Run `dotnet run --project tests/PlatformProbe -c Release -- frame-cost` to measure 10,000 sprite commands after warm-up. The probe reports median time per frame and total allocations across the measured iterations.
 
 ## What matched
 

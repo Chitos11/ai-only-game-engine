@@ -4,6 +4,7 @@ using Engine.Core;
 using Engine.Direct3D11;
 using Engine.ThreeD;
 using Engine.Windows;
+using Engine.Rendering;
 
 namespace Skyway;
 
@@ -67,7 +68,27 @@ internal sealed class SkyView : IGameView<SkyGame, Drive>
 
     public void Capture(SkyGame game, string path) => GameWindow.SavePng(Size, path, g => Draw(g, game));
 
+    private readonly Frame2D _frame = new();
+
     public void Draw(Graphics g, SkyGame game, bool paused = false, PointF? pointer = null, bool muted = false)
+    {
+        SkyFrame.Draw(game, _frame, paused, pointer, muted);
+        _frame.End();
+        FrameRenderer.Draw(g, _frame, name =>
+        {
+            if (name != "scene3d") throw new InvalidOperationException($"Unknown sprite '{name}'.");
+            RenderScene(game);
+            return _surface.Upload(_renderer.Pixels);
+        }, text => text.Font switch
+        {
+            SkyFrame.TitleFace => _title,
+            "Malgun Gothic" => _label,
+            "Consolas" => _digits,
+            _ => null
+        });
+    }
+
+    private void RenderScene(SkyGame game)
     {
         var camera = game.Camera;
         if (_renderer is ShaderRenderer3D gpu) gpu.TimeSeconds = (float)game.Tick / game.TickRate;
@@ -84,6 +105,11 @@ internal sealed class SkyView : IGameView<SkyGame, Drive>
         foreach (var core in game.World.Read<PowerCore>())
             if (!core.Taken) DrawCore(core.Position, game.Tick);
         DrawPilot(game.Player, game.Tick);
+    }
+
+    private void DrawBaseline(Graphics g, SkyGame game, bool paused, PointF? pointer, bool muted)
+    {
+        RenderScene(game);
         _surface.Draw(g, _renderer.Pixels, new(0, 0, Width, Height));
         DrawHud(new Canvas2D(g), game, paused, pointer, muted);
     }

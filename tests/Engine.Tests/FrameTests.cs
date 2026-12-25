@@ -266,6 +266,34 @@ public sealed class FrameTests
     }
 
     [Fact]
+    public void DetailedStylesAreInheritedLocallyAndGradientStopsAreOwned()
+    {
+        var cli = Game((_, f) =>
+        {
+            using (f.Group(smooth: false, pixelated: true))
+            {
+                GradientStop[] stops = [new(0, Color.Green), new(.35f, Color.Red), new(1, Color.Blue)];
+                using (f.Translate(2, 3))
+                using (f.Group(smooth: true))
+                    f.LinearGradient(new(0, 0, 10, 10), 20, stops);
+                stops[1] = new(.7f, Color.Black);
+                f.Sprite("art", new(0, 0, 5, 5), new(1, 1, 10, 10));
+            }
+            f.Rectangle(new(1, 1, 2, 2), Color.White);
+        });
+        var rows = Call(cli, 0, "frame", "--detail", "true").GetProperty("commands");
+        Assert.True(rows[0].GetProperty("smooth").GetBoolean());
+        Assert.True(rows[0].GetProperty("pixelated").GetBoolean());
+        Assert.Equal(.35f, rows[0].GetProperty("stops")[1].GetProperty("position").GetSingle());
+        Assert.Equal("#FFFF0000", rows[0].GetProperty("stops")[1].GetProperty("color").GetString());
+        Assert.False(rows[1].GetProperty("smooth").GetBoolean());
+        Assert.False(rows[2].TryGetProperty("smooth", out _));
+        Assert.False(rows[2].TryGetProperty("pixelated", out _));
+        Call(Game((_, f) => f.LinearGradient(new(0, 0, 1, 1), 0,
+            new(0, Color.Red), new(float.NaN, Color.Black), new(1, Color.Red))), 3, "frame");
+    }
+
+    [Fact]
     public void DrawCannotChangeSimulation()
     {
         var failure = Call(Game((game, _) => game.World.Read<Position>()[0].X++), 3, "frame");

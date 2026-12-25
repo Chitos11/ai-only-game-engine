@@ -86,8 +86,13 @@ jobs:
           persist-credentials: false
           ref: 10de1aeaa4578de7cdbba49bb34f2ff1e1076e04
           path: artifacts/frame-baseline
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 69ae2b33469d6cb8a09e1e024b89afe4c1e8ac02
+          path: artifacts/frame-m2-2
       - name: Compare Windows frames with the pre-migration captures
-        run: python -X utf8 tests/check_frames.py record artifacts/traces artifacts/frame-baseline
+        run: python -X utf8 tests/check_frames.py record artifacts/traces artifacts/frame-baseline artifacts/frame-m2-2
       - name: Compare SDL GPU with D3D11 WARP and exercise input, audio and replay
         run: python experiments/platform/run.py check artifacts/traces
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

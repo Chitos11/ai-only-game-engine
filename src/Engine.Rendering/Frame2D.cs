@@ -7,12 +7,18 @@ public enum Shape { Rectangle, Polygon, Lines, Ellipse, Arc, Sprite, Text, Linea
 public enum Alignment { Near, Center, Far }
 
 public sealed record Lettering(string Value, string Font, float Size, bool Bold, Alignment Align, bool PointAnchor);
-public sealed record Gradient(Color EndColor, float Angle, PointF? Start, PointF? End);
+public readonly record struct GradientStop(float Position, Color Color);
+public sealed record Gradient(Color EndColor, float Angle, PointF? Start, PointF? End)
+{
+    public ReadOnlyMemory<GradientStop> Stops { get; init; }
+}
 
 /// <summary>Each layer is relative to its parent. A clip stays in the space in which it was set.</summary>
 public sealed record Layer(Layer? Parent, Matrix3x2 Local, RectangleF? Clip, float? Degrees)
 {
     public Matrix3x2 World { get; } = Local * (Parent?.World ?? Matrix3x2.Identity);
+    public bool? Smooth { get; init; } = Parent?.Smooth;
+    public bool? Pixelated { get; init; } = Parent?.Pixelated;
 }
 
 /// <summary>Local logical pixels, clockwise degrees and a stroke width of zero for filled shapes.</summary>
@@ -95,7 +101,17 @@ public sealed class Frame2D
         return _scope = new(this, _scope, field, layer, entity, name);
     }
 
-    public IDisposable Group(string? entity = null, string? name = null) => Push("group", null, entity, name);
+    public IDisposable Group(string? entity = null, string? name = null, bool? smooth = null, bool? pixelated = null)
+    {
+        var parent = _scope?.Layer;
+        Layer? style = smooth == null && pixelated == null ? null :
+            new Layer(parent, Matrix3x2.Identity, null, null)
+            {
+                Smooth = smooth ?? parent?.Smooth,
+                Pixelated = pixelated ?? parent?.Pixelated
+            };
+        return Push("group", style, entity, name);
+    }
 
     public IDisposable Clip(RectangleF box)
     {
@@ -145,6 +161,18 @@ public sealed class Frame2D
     {
         if (!float.IsFinite(angle)) throw Error("angle");
         Add(new(Shape.LinearGradient, box, start) { Gradient = new(end, angle, null, null) });
+    }
+
+    public void LinearGradient(RectangleF box, float angle, params GradientStop[] stops)
+    {
+        if (!float.IsFinite(angle)) throw Error("angle");
+        if (stops == null || stops.Length < 2 || stops[0].Position != 0 || stops[^1].Position != 1)
+            throw Error("stops", "expected positions from 0 to 1");
+        for (int i = 1; i < stops.Length; ++i)
+            if (!float.IsFinite(stops[i].Position) || stops[i].Position <= stops[i - 1].Position)
+                throw Error($"stops[{i}].position", "expected increasing positions");
+        var gradient = new Gradient(stops[^1].Color, angle, null, null) { Stops = (GradientStop[])stops.Clone() };
+        Add(new(Shape.LinearGradient, box, stops[0].Color) { Gradient = gradient });
     }
 
     public void LinearGradient(RectangleF box, Color start, Color end, PointF from, PointF to)

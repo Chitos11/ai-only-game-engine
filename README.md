@@ -20,7 +20,7 @@ dotnet run -- verify --replay data/win.json --checks data/checks.json
 dotnet publish -c Release -o ../Courier-build
 ```
 
-RELAY and starter also expose `frame` on both systems. [Query a draw list](docs/platforms.md#query-a-frame) by point, entity or name without opening a window.
+All four templates expose `frame` on both systems. [Query a draw list](docs/platforms.md#query-a-frame) by point, entity or name without opening a window. Use `--detail true` for geometry and styles. SKYWAY presents its 3D scene as one image.
 
 Both systems support `describe`, `validate`, `run`, `verify`, `inspect`, `snapshot`, `trace`, `diff` and `report`. Only the Windows desktop build supports `play`, `capture` and audio output. Without arguments the desktop build starts play and the headless build prints help. See [build selection and cross-platform replay checks](docs/platforms.md).
 
@@ -54,6 +54,8 @@ dotnet run --project samples/Relay -- --help
 dotnet run --project samples/Relay -- run --replay samples/Relay/data/win.json
 dotnet run --project samples/Relay -- inspect --replay samples/Relay/data/hit.json --ticks 55 --entity player
 dotnet run --project samples/Relay -- frame --replay samples/Relay/data/win.json --ticks 15 --entity player
+dotnet run --project samples/Sunpost -- frame --at 840,40 --ticks 15
+dotnet run --project samples/Skyway -- frame --at 512,300 --detail true
 dotnet test tests/Engine.Tests -c Release
 ```
 
@@ -268,6 +270,6 @@ dotnet run --project samples/Relay -- inspect --scene artifacts/health.json --co
 
 2D와 3D는 공통 코어의 고정 틱과 입력 기록을 재사용한다. 코어가 2D와 3D 모듈이나 Windows에 의존하지 않는지 [테스트](tests/Engine.Tests/CoreTests.cs)에서 검사한다.
 
-2D 모듈에서 카메라, 타일맵, 프레임 애니메이션과 사각 충돌을 처리한다. Windows의 `Canvas2D`로 스프라이트와 UI를 그리고 `SoundBank`로 짧은 WAV 효과음을 한 채널로 재생한다. RELAY의 수집 효과음은 Sound로 제작했다.
+2D 모듈에서 카메라, 타일맵, 프레임 애니메이션과 사각 충돌을 처리한다. 두 OS에서 `Frame2D`로 그리기 명령을 기록하고 Windows에서 `FrameRenderer`로 표시한다. Windows의 `Canvas2D`도 계속 쓸 수 있다. `SoundBank`로 짧은 WAV 효과음을 한 채널로 재생한다. RELAY의 수집 효과음은 Sound로 제작했다.
 
 새 2D 프로젝트에서 물리 시뮬레이션, D3D11 스프라이트 배치, 오디오 믹서를 함께 사용하려면 `dotnet run --project src/Engine.Tool -- new --template sunpost --modules action2d --name Journey --out ../Journey`로 생성한다. 기존 게임의 그리기와 물리 코드는 그대로 유지된다. [모듈 사용법](docs/action2d.md)을 참고한다.

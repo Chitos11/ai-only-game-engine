@@ -11,6 +11,7 @@ internal static partial class Program
         DefaultScene = Path.Combine(AppContext.BaseDirectory, "data", "level.json"),
         Load = SkyGame.Load,
         Inspect = (game, id) => game.Snapshot(id),
+        DrawFrame = (game, frame) => SkyFrame.Draw(game, frame),
 #if WINDOWS
         Renderers = ["auto", "gpu", "warp", "cpu"],
         OpenView = SkyView.Open
