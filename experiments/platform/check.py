@@ -65,6 +65,44 @@ def compare(folder):
         require(matches(difference(a, b)), "Driver comparison failed")
 
 
+def check_time(row):
+    require(row["resolution"] == "1920x1080" and row["sprites"] == 10000, "Wrong measurement scene")
+    require(row["waitMs"] >= 0 and row["otherMs"] > 0, "Missing frame breakdown")
+    require(abs(row["waitMs"] + row["otherMs"] - row["meanMs"]) < 1e-6, "Inconsistent timing")
+
+
+def check_windows_comparison(binary, call):
+    trial = call("measure", "--backend", "d3d11", "--driver", "hardware", "--seconds", "1",
+                 "--resolution", "1920x1080")
+    if trial.get("skipped"):
+        require(trial["reason"], "No reason for skipping hardware")
+    else:
+        require(not trial["software"], "Hardware silently fell back to WARP")
+        check_time(trial)
+    with tempfile.TemporaryDirectory() as temp:
+        path = Path(temp) / "comparison.json"
+        run = subprocess.run(["dotnet", binary, "compare", "--driver", "warp", "--out", path],
+                             timeout=180, capture_output=True, encoding="utf-8")
+        require(run.returncode == 0 and "VSync" in run.stdout and "D3D" in run.stdout, "Missing table")
+        data = json.loads(path.read_text(encoding="utf-8"))
+        require(data["elapsedSeconds"] < 180 and data["cpu"], "No hardware data or too slow")
+        print("COMPARISON", json.dumps(data), flush=True)
+        rows = data["results"]
+        for driver in ("warp", "direct3d12"):
+            for mode in ("on", "off"):
+                group = [r for r in rows if r["driver"] == driver and r["vsync"] == mode]
+                require(len(group) >= 2, "Missing repeated trial")
+                for r in group:
+                    check_time(r)
+                    require(r["device"] and r["driverVersion"] and "refreshHz" in r, "Missing metadata")
+                    if driver == "direct3d12":
+                        require(r["shader"] == "DXBC", "Expected system D3DCompiler")
+        require(data["valid"], "WARP comparison must use the same adapter")
+        order = [(r["driver"], r["vsync"]) for r in rows]
+        require(order[:len(rows)//2] != order[len(rows)//2:], "Identical run order")
+        require(run.stderr.strip(), "Missing progress")
+
+
 def check(out):
     out.mkdir(parents=True, exist_ok=True)
     subprocess.run(["dotnet", "build", PROJECT, "-c", "Release", "-v:q"], check=True)
@@ -79,6 +117,9 @@ def check(out):
         require(run.returncode == expected and record["ok"] == (expected == 0), args[0])
         return record
 
+    comparison = call("verify-comparison")
+    require(comparison["same"] and not comparison["differentName"] and
+            not comparison["differentId"] and not comparison["ambiguous"], "Adapter validation")
     probe = call("probe")
     require(all(k in probe for k in ("os", "sdl", "gpu", "audio", "gamepads")), "Incomplete probe")
     for driver in ("vulkan", "direct3d12"):
@@ -111,9 +152,13 @@ def check(out):
         require("Sprite.hlsl" in bad["error"] and bad["line"] > 0, "Shader error missing location")
         for mode in ("off", "on"):
             timing = call("measure", *args, "--sprites", "10000", "--seconds", "10", "--vsync", mode)
+            check_time(timing)
             require(timing["vsync"] == mode and timing["frames"] > 0 and timing["drawCalls"] > 0, "No frames")
             require(0 < timing["medianMs"] <= timing["p95Ms"] <= timing["p99Ms"], "Frame times")
             require(timing["memoryBytes"] > 0 and timing["device"], "Missing device or memory")
+
+    if WINDOWS:
+        check_windows_comparison(binary, call)
 
 
 if __name__ == "__main__":
