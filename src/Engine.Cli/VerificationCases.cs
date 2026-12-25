@@ -26,7 +26,7 @@ internal sealed record VerificationCase<TInput>(string Name, Dictionary<string, 
 
     private static JsonException Invalid(string field, string reason) => new(reason, "$." + field, null, null);
 
-    public static VerificationCase<TInput>[] Read(string path, string? selected, bool seeded)
+    public static VerificationCase<TInput>[] Read(string path, string? selected, bool seeded, IReadOnlyList<string>? sounds)
     {
         using var stream = File.OpenRead(path);
         string location = "$";
@@ -41,7 +41,7 @@ internal sealed record VerificationCase<TInput>(string Name, Dictionary<string, 
             foreach (var item in root.EnumerateArray())
             {
                 location = $"$[{cases.Count}]";
-                var test = Parse(item, seeded);
+                var test = Parse(item, seeded, sounds);
                 if (!names.Add(test.Name)) throw Invalid("name", $"Duplicate case name '{test.Name}'.");
                 cases.Add(test);
             }
@@ -58,7 +58,7 @@ internal sealed record VerificationCase<TInput>(string Name, Dictionary<string, 
         }
     }
 
-    private static VerificationCase<TInput> Parse(JsonElement item, bool seeded)
+    private static VerificationCase<TInput> Parse(JsonElement item, bool seeded, IReadOnlyList<string>? sounds)
     {
         if (item.ValueKind != JsonValueKind.Object) throw new InvalidDataException("Expected a case object.");
         foreach (var field in item.EnumerateObject())
@@ -94,7 +94,7 @@ internal sealed record VerificationCase<TInput>(string Name, Dictionary<string, 
                 options.Add("--checks", value.Checks.GetString()!);
                 break;
             case JsonValueKind.Array:
-                checks = Checks.Parse(value.Checks, "$.checks");
+                checks = Checks.Parse(value.Checks, "$.checks", sounds);
                 break;
             case JsonValueKind.Undefined when value.Observe != null:
                 break;
@@ -112,7 +112,7 @@ internal sealed record VerificationCase<TInput>(string Name, Dictionary<string, 
         return new(value.Name, options, value.Seed, value.Inputs, checks, value.Observe ?? []);
     }
 
-    public static JsonObject Schema(bool seeded)
+    public static JsonObject Schema(bool seeded, IReadOnlyList<string>? sounds)
     {
         JsonObject Text() => new() { ["type"] = "string", ["pattern"] = @"\S" };
         JsonObject Required(string key) => new() { ["required"] = new JsonArray(key) };
@@ -121,7 +121,7 @@ internal sealed record VerificationCase<TInput>(string Name, Dictionary<string, 
             ["name"] = Text(), ["scene"] = Text(), ["entity"] = Text(), ["replay"] = Text(),
             ["inputs"] = new JsonObject { ["$ref"] = "#/$defs/segments", ["minItems"] = 1 },
             ["sceneMismatch"] = new JsonObject { ["const"] = "allow" },
-            ["checks"] = new JsonObject { ["oneOf"] = new JsonArray(Text(), Checks.Schema()) },
+            ["checks"] = new JsonObject { ["oneOf"] = new JsonArray(Text(), Checks.Schema(sounds)) },
             ["observe"] = new JsonObject
             {
                 ["type"] = "array", ["minItems"] = 1, ["maxItems"] = MaxObservations,

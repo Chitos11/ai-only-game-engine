@@ -40,6 +40,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     public Action<ComponentRegistry>? RegisterComponents { get; init; }
     public Action<TGame, Recording<TInput>?>? Play { get; init; }
     public InputProfile<TInput>? Controls { get; init; }
+    public SoundProfile<TGame, TInput>? Sounds { get; init; }
     public Action<TGame, Frame2D>? DrawFrame { get; init; }
     public Action<TGame, string>? Capture { get; init; }
     public string[] Renderers { get; init; } = [];
@@ -58,7 +59,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         {
             var result = Execute(args, diagnostics);
             string json = diagnostics.Serialize(result);
-            if (args.FirstOrDefault() is "frame" or "input") output.Write(json + "\n");
+            if (args.FirstOrDefault() is "frame" or "input" or "sound") output.Write(json + "\n");
             else output.WriteLine(json);
             if (result is VerificationSummary summary) return summary.ExitCode;
             return result is Mismatch or TraceComparison { Ok: false } ? 1 : 0;
@@ -152,6 +153,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         if (DrawFrame != null)
             commands["frame"] = ["--scene", "--replay", "--ticks", "--entity", "--name", "--at", "--from", "--limit", "--detail", "--groups"];
         if (Controls != null) commands["input"] = ["--keys", "--stick", "--input"];
+        if (Sounds != null) commands["sound"] = ["--scene", "--replay", "--ticks", "--name", "--from", "--limit"];
         if (Play != null) commands["play"] = ["--scene", "--record"];
         if (Capture != null) commands["capture"] = ["--scene", "--replay", "--ticks", "--out"];
         if (OpenView != null)
@@ -199,17 +201,19 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             var description = new { ok = true, commands, Renderers, support = IssueReport.Support, input = GameJson.Schema(typeof(TInput)),
                 components = registry?.Describe() ?? [], resources = registry?.DescribeResources() ?? [],
                 scene = SceneType == null ? registry?.DescribeScene() : GameJson.Schema(SceneType),
-                replay = Replay<TInput>.Schema(), checks = Checks.Schema(),
-                cases = VerificationCase<TInput>.Schema(LoadWithSeed != null) };
-            if (DrawFrame == null && Controls == null) return description;
+                replay = Replay<TInput>.Schema(), checks = Checks.Schema(Sounds?.Names),
+                cases = VerificationCase<TInput>.Schema(LoadWithSeed != null, Sounds?.Names) };
+            if (DrawFrame == null && Controls == null && Sounds == null) return description;
             var result = JsonObject.Create(GameJson.ToElement(description))!;
             if (DrawFrame != null) result["frame"] = FrameQuery.Description;
             if (Controls != null) result["inputBindings"] = InputQuery.Schema();
+            if (Sounds != null) result["sounds"] = SoundFiles.Schema(Sounds.Names);
             return result;
         }
 
         if (command == "input") return InputQuery.Read(Controls!, options);
         if (command is "validate" or "play") Controls?.Load();
+        if (command is "validate" or "play" or "sound") Sounds?.Load();
 
         if (options.TryGetValue("--cases", out var suite))
         {
@@ -249,7 +253,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
 
     private VerificationSummary VerifyCases(string path, string? selected)
     {
-        var cases = VerificationCase<TInput>.Read(path, selected, LoadWithSeed != null);
+        var cases = VerificationCase<TInput>.Read(path, selected, LoadWithSeed != null, Sounds?.Names);
         var results = new JsonObject[cases.Length];
         int failed = 0, exitCode = 0;
         for (int i = 0; i < cases.Length; i++)
@@ -405,20 +409,36 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             var run = new TraceRun<TInput>(game, NextInput, initial!, selection);
             return before == null ? run.Write(path, diagnostics) : TraceDiff.Compare(before, run);
         }
+        Checkpoint[] checks = [];
+        SoundLog? log = null;
+        if (command == "verify")
+        {
+            checks = options.TryGetValue("--checks", out var checkFile) ? Checks.Read(checkFile, Sounds?.Names) :
+                test == null ? throw new ArgumentException("verify requires --checks FILE.json.") : test.InlineChecks ?? [];
+            if (checks.Any(check => check.Sound != null))
+            {
+                Sounds!.Load();
+                log = new SoundLog(Sounds.Names);
+            }
+        }
+        else if (command == "sound") log = SoundLog.Query(Sounds!.Names, options);
+        var track = log == null ? null : Sounds!.Start(game);
         void Advance(long target)
         {
             while (game.Tick < target && !game.Finished)
+            {
                 game.Step(NextInput());
+                if (track != null) log!.Record(game.Tick, track.Collect(game.Tick == target));
+            }
         }
         JsonElement State() => GameJson.ToElement(Inspect(game, options.GetValueOrDefault("--entity")));
         if (command == "verify")
         {
-            var checks = options.TryGetValue("--checks", out var checkFile) ? Checks.Read(checkFile) :
-                test == null ? throw new ArgumentException("verify requires --checks FILE.json.") : test.InlineChecks ?? [];
             return Checks.Verify(game, Advance, State, checks, test?.Observe ?? [], observations,
-                DrawFrame == null ? null : () => FrameQuery.Record<TGame, TInput>(game, DrawFrame, out _));
+                DrawFrame == null ? null : () => FrameQuery.Record<TGame, TInput>(game, DrawFrame, out _), log);
         }
         Advance(ticks);
+        if (command == "sound") return log!.Result(game.Tick);
         if (command == "frame") return FrameQuery.Read<TGame, TInput>(game, DrawFrame!, options);
         if (command == "inspect")
         {

@@ -24,7 +24,8 @@ internal static partial class Program
     {
         bool started = false;
         var sounds = new SoundBank();
-        sounds.Load("pickup", Path.Combine(AppContext.BaseDirectory, "data", "pickup.wav"));
+        foreach (var (name, file) in Sounds.Load()) sounds.Load(name, file);
+        var track = Sounds.Start(game);
         var frame = new Frame2D();
         var window = GameWindow.WithControls("RELAY", RelayFrame.Canvas, game.TickRate, Controls, (actions, move) =>
         {
@@ -32,12 +33,12 @@ internal static partial class Program
             started |= move != default;
             if (!started || game.Finished) return;
             recording?.Append(move);
-            int before = game.Collected;
             game.Step(move);
-            if (game.Collected > before) sounds.Play("pickup");
+            foreach (string sound in track.Collect()) sounds.Play(sound);
         }, g => Draw(g, game, frame), () =>
         {
             game = game.Restart();
+            track = Sounds.Start(game);
             recording?.Clear();
             started = false;
         });

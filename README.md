@@ -137,7 +137,7 @@ $hit = "samples/Relay/data/hit.json"
 - 틱 수를 생략하면 기록 전체를 재생한다. 기록도 없으면 초기 상태를 반환한다. 기록보다 긴 시간은 무입력으로 처리한다.
 - `--entity ID`는 출력 범위만 좁힌다. `--scene 파일`은 모든 명령에서 기본 레벨을 대체한다. 개발 중 [레벨](samples/Relay/data/level.json)을 편집했다면 `--scene samples/Relay/data/level.json`으로 즉시 검사할 수 있다.
 - 명령 성공 시 표준 출력에 JSON 한 줄과 종료 코드 0을 반환한다. 입력 오류는 표준 오류에 JSON과 코드 2를 반환한다. 승패는 `state.status`로 판정한다.
-- `describe`로 레벨과 입력의 구조를 JSON Schema로 조회한다. 수치 범위 등 게임 규칙은 `validate`로 확인한다. `verify`는 틱마다 `expect`에 지정한 상태 필드와 `frame`의 [화면 조건](docs/platforms.md#verify-a-frame)을 검사한다. 둘 중 하나만 써도 된다. 상태 배열은 길이와 순서도 검사한다. 첫 불일치가 발생하면 표준 출력에 틱, 경로, 기대값, 실제값을 기록하고 코드 1로 종료한다.
+- `describe`로 레벨과 입력의 구조를 JSON Schema로 조회한다. 수치 범위 등 게임 규칙은 `validate`로 확인한다. `verify`는 체크포인트마다 상태(`expect`), [화면](docs/platforms.md#verify-a-frame)(`frame`), [소리](docs/platforms.md#check-sound-requests)(`sound`) 중 하나 이상을 검사한다. 상태 배열은 길이와 순서도 검사한다. 첫 불일치가 발생하면 표준 출력에 틱, 경로, 기대값, 실제값을 기록하고 코드 1로 종료한다.
 - 저장소의 [v1 입력 파일](samples/Relay/data/win.json)은 양의 틱 수와 이동 방향을 담은 구간의 배열이다. 각 축은 -1, 0, 1 중 하나이며 오른쪽과 아래쪽이 양수다. 대각선 이동 속도는 정규화한다.
 
 ### 화면 검사하기
@@ -158,6 +158,17 @@ SUNPOST에서 `dotnet run -- frame --replay data/win.json --ticks 15 --groups tr
 ```
 
 `visible`은 화면과 자르기 영역에 그릴 부분이 있는지 검사한다. 다른 명령에 가려져도 보이는 것으로 센다. 버튼을 다른 도형이 가렸는지 확인하려면 `topAt`으로 그 점의 맨 위 명령을 검사한다. `inside`는 자르기 전 경계 상자를 비교한다. 글자의 실제 폭, 색, 픽셀 일치 여부는 검사하지 않는다.
+
+### 소리 요청 검사하기
+
+RELAY, SUNPOST, SKYWAY는 Linux와 Windows에서 같은 소리 규칙을 쓴다. SUNPOST에서 다음 명령으로 편지를 주운 틱을 순서대로 조회하고 기본 검사 파일로 요청 횟수를 확인한다.
+
+```sh
+dotnet run -- sound --replay data/win.json --name letter
+dotnet run -- verify --replay data/win.json --checks data/checks.json
+```
+
+`{"tick":410,"sound":[{"name":"letter","count":8}]}`은 410틱까지 누적 요청이 8번인지 검사한다. 음소거, 장치 없음, 다음 소리에 의한 중단 때문에 실제 들리는 횟수는 다를 수 있다. `data/sounds.json`에 이름과 PCM WAV의 상대 경로를 등록한다. starter에는 소리가 없다.
 
 ### 여러 재생을 한 번에 검사하기
 

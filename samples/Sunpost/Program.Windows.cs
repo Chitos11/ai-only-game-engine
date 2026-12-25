@@ -12,7 +12,8 @@ internal static partial class Program
         ApplicationConfiguration.Initialize();
         using var city = new CityView();
         using var audio = new SoundBank();
-        audio.Load("letter", Path.Combine(AppContext.BaseDirectory, "data", "pickup.wav"));
+        foreach (var (name, file) in Sounds.Load()) audio.Load(name, file);
+        var track = Sounds.Start(game);
         var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "AIOnlyGameEngine", "Sunpost");
         var slot = new SaveSlot<Journey>(Path.Combine(folder, "journey-v2.json"), Journey.Version);
@@ -25,6 +26,7 @@ internal static partial class Program
         void Restart()
         {
             game = game.Restart();
+            track = Sounds.Start(game);
             tape.Clear();
             paused = false;
             remaining = 0;
@@ -55,6 +57,7 @@ internal static partial class Program
                     else if (slot.Exists)
                     {
                         game = CourierGame.Resume(game.SceneJson, slot.Read(), out var loaded);
+                        track = Sounds.Start(game);
                         tape.Clear();
                         foreach (var segment in loaded.Segments)
                             for (int i = 0; i < segment.Ticks; i++) tape.Append(segment.Input);
@@ -73,10 +76,9 @@ internal static partial class Program
             }
             if (game.Finished || paused) return;
             if (game.Tick == 0 && input == default) return;
-            int before = game.Taken;
             tape.Append(input);
             game.Step(input);
-            if (game.Taken > before) audio.Play("letter");
+            foreach (string sound in track.Collect()) audio.Play(sound);
         }
 
         using var host = GameWindow.WithControls("SUNPOST", CityView.Size, game.TickRate, Controls, Step,

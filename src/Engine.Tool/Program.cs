@@ -111,7 +111,7 @@ internal static class Program
                     Path.Combine(staging, "data", "pickup.wav"));
             File.Copy(Path.Combine(Root, "Game.props"), Path.Combine(staging, "Directory.Build.props"));
             File.WriteAllText(Path.Combine(staging, name + ".csproj"), Project.ReplaceLineEndings("\n"));
-            string guide = Instructions() +
+            string guide = Instructions(template != "starter") +
                 (action2d ? "\nSee ACTION2D.md for physics on both systems and Windows-only audio and D3D11." : "") +
                 (template == "skyway" ? "\n" + ShaderInstructions : "");
             File.WriteAllText(Path.Combine(staging, "AGENTS.md"), guide.ReplaceLineEndings("\n"));
@@ -133,7 +133,7 @@ internal static class Program
             <Reference Include="lib/*.dll" />
             <Reference Include="lib/windows/*.dll" Condition="'$(EngineHeadless)' != 'true'" />
             <None Update="data/**/*;ENGINE-LICENSE.txt;THIRD-PARTY-NOTICES.txt;REPORTING.md;ACTION2D.md;ACTION2D-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
-            <None Update="data/**/*.wav;data/**/*.hlsl" Condition="'$(EngineHeadless)' == 'true'" CopyToOutputDirectory="Never" />
+            <None Update="data/**/*.hlsl" Condition="'$(EngineHeadless)' == 'true'" CopyToOutputDirectory="Never" />
           </ItemGroup>
         </Project>
         """;
@@ -151,7 +151,14 @@ internal static class Program
         Use warp for D3D11 software rendering, or cpu to bypass HLSL. Keep THIRD-PARTY-NOTICES.txt with the game.
         """;
 
-    private static string Instructions() => $$"""
+    private const string SoundInstructions = """
+        Check playback requests for names in data/sounds.json.
+
+            dotnet run -- sound --replay data/win.json
+
+        """;
+
+    private static string Instructions(bool hasSounds) => $$"""
         # Developing this game
 
         After edits, check with .NET 10 from the project directory.
@@ -164,8 +171,8 @@ internal static class Program
 
         Add --case start to isolate it. Use unique names and project-relative paths.
         Supply replay or inline inputs, plus checks (file or array), observe (ticks), or both.
-        Initialize mutable state in Load on the World or game instance and keep it out of static fields
-        and persistent files. If the batch and an individual --case disagree, check for state leaks.
+        Initialize state in Load on the World or game. Avoid static fields and persistent files.
+        Check for leaks if batch and --case results differ.
 
         ## Linux and Windows
 
@@ -173,11 +180,11 @@ internal static class Program
 
             dotnet run -- describe
 
-        Edit data/input.json and update control hints in the view. Check the game input.
+        Edit data/input.json and update control hints in the view.
 
             dotnet run -- input --keys D,Space
 
-        Check the scene after editing data/level.json. Keep entities in spawn order.
+        {{(hasSounds ? SoundInstructions + "\n" : "")}}Check data/level.json. Keep entities in spawn order.
 
             dotnet run -- validate --scene data/level.json
 
@@ -185,7 +192,7 @@ internal static class Program
 
             dotnet run -- run --replay data/win.json
 
-        Inspect components at a tick. Add --entity ID to focus on one entity.
+        Inspect components. Add --entity ID to focus.
 
             dotnet run -- inspect --replay data/win.json --ticks 15
 

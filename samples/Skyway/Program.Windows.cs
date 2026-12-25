@@ -10,12 +10,14 @@ internal static partial class Program
     {
         ApplicationConfiguration.Initialize();
         using var audio = new SoundBank();
-        audio.Load("core", Path.Combine(AppContext.BaseDirectory, "data", "pickup.wav"));
+        foreach (var (name, file) in Sounds.Load()) audio.Load(name, file);
+        var track = Sounds.Start(game);
         bool paused = false;
         GameWindow window = null!;
         void Restart()
         {
             game = game.Restart();
+            track = Sounds.Start(game);
             tape?.Clear();
             paused = false;
         }
@@ -29,10 +31,9 @@ internal static partial class Program
                 return;
             }
             if (paused || game.Finished) return;
-            int before = game.Collected;
             tape?.Append(input);
             game.Step(input);
-            if (game.Collected > before) audio.Play("core");
+            foreach (string sound in track.Collect()) audio.Play(sound);
         }
         using var host = GameWindow.WithControls("SKYWAY", SkyView.Size, game.TickRate, Controls, Step,
             g => view.Draw(g, game, paused, window.Pointer, audio.Muted), Restart);

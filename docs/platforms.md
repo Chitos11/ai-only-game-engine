@@ -9,6 +9,7 @@ Use the .NET 10 SDK. Each sample or generated game targets one framework per bui
 | Startup without arguments | Start play | Print help |
 | `describe`, `validate`, `run`, `verify`, `inspect`, `snapshot`, `trace`, `diff`, `report` | Yes | Yes |
 | `frame`, `input` (all four templates) | Yes | Yes |
+| `sound` (RELAY, SUNPOST, SKYWAY) | Yes | Yes |
 | `play`, `play --record`, `capture` | Yes | Hidden from help, exit 2 if requested |
 | Windows Forms, audio output and D3D11 | Available | Excluded |
 
@@ -84,9 +85,30 @@ Commands appear in draw order. With `--at X,Y` the command list runs from the to
 
 Set `GameCli.DrawFrame` to a callback that calls `frame.Begin(width, height)`, records commands and disposes its scopes. The CLI calls `End`, checks entity IDs and compares simulation hashes. A change exits with code 3. If the game cannot save a snapshot the response includes `hashChecked: false`. For Windows playback reuse a `Frame2D`, call the same callback and `End`, then call `FrameRenderer.Draw`. Resolved images and fonts remain caller-owned. See `CityFrame.cs` for grouped styles and `SkyFrame.cs` for the flat scene image.
 
+## Check sound requests
+
+Run these commands in a SUNPOST project. The first returns the first three requests for a letter pickup. The second checks all eight through tick 410.
+
+```sh
+dotnet run -- sound --scene data/level.json --replay data/win.json --ticks 410 --name letter --from 0 --limit 3
+dotnet run -- verify --replay data/win.json --checks data/checks.json
+```
+
+`sound` prints one JSON line. Each entry in `sounds` has a completed update's `tick` and a `name`. Requests keep their original order, including duplicates within a tick. The `total` and `counts` fields cover the full run. The optional `--name` filter determines `matched` before paging. Start at zero and request up to 100 entries by default. Use the flags in `next` with the same replay and filter to continue.
+
+```json
+[{ "tick": 410, "sound": [{ "name": "letter", "count": 8 }] }]
+```
+
+Each count sums **playback requests** from the start through the given tick. Zero means there were no requests. Muting, a missing device or a later sound interrupting playback can change what you hear. A mismatch exits with code 1 and reports the path (such as `sound[0].count`), expected and actual counts, and `lastTick` if there was a request. An unknown name in a query or check is an input error (2).
+
+Register a `SoundProfile` on `GameCli.Sounds`. Its factory captures the initial counter once per session. In the window start a fresh session on restart or load and play the list returned by `Collect()` after each step. The CLI uses the same rule. Keep state changes out of the rule. Unregistered emissions and detected mutations exit with code 3. The guard checks the tick on every call and hashes registered state at initialization, tick 1, whole seconds, the final update and CLI query or verification targets.
+
+SUNPOST maps names to files in `data/sounds.json` with `{"format":1,"sounds":{"letter":"pickup.wav"}}`. Supply each registered name exactly once. Use relative paths under the manifest directory without parent components or symbolic links. Both builds include WAVs. Only the desktop build includes shaders. The shared validator checks RIFF/WAVE chunks, uncompressed PCM (format 1) and nonempty data containing complete sample frames. Unknown chunks may include padding. Invalid files fail `validate` and desktop `play` with code 2 and a location such as `$.sounds.letter`. Use `describe` to see the manifest and check schemas. The starter has no profile or `sound` command.
+
 ## Verify a frame
 
-Each checkpoint in a `verify --checks` file or a `verify --cases` entry (file or inline array) requires a tick and at least one nonempty `expect` object or `frame` array. See [SUNPOST's example](../samples/Sunpost/data/checks.json). Each frame condition selects an `entity`, a `name`, or both. Both selectors must match when supplied. The case's `entity` and the CLI's `--entity` only narrow the state inspection.
+Each checkpoint in a `verify --checks` file or a `verify --cases` entry (file or inline array) requires a tick and at least one nonempty field from `expect` (object), `frame` (array) and `sound` (array for games with registered sounds). See [SUNPOST's example](../samples/Sunpost/data/checks.json). Each frame condition selects an `entity`, a `name`, or both. Both selectors must match when supplied. The case's `entity` and the CLI's `--entity` only narrow the state inspection.
 
 | Condition | Requirement | Actual value on failure |
 | --- | --- | --- |

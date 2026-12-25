@@ -8,6 +8,6 @@
     <None Update="data/*.hlsl" Condition="'$(EngineHeadless)' != 'true'" CopyToOutputDirectory="PreserveNewest" />
     <None Update="data/*.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../docs/REPORTING.md" Link="REPORTING.md" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../Relay/data/pickup.wav" Condition="'$(EngineHeadless)' != 'true'" Link="data/pickup.wav" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../Relay/data/pickup.wav" Link="data/pickup.wav" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

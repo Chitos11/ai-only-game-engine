@@ -4,5 +4,6 @@
   { "tick": 155, "expect": { "collected": 2 } },
   { "tick": 315, "expect": { "collected": 3, "status": "running" } },
   { "tick": 380, "expect": { "collected": 3, "status": "won" },
-    "frame": [{ "name": "result", "text": "FLIGHT COMPLETE" }] }
+    "frame": [{ "name": "result", "text": "FLIGHT COMPLETE" }],
+    "sound": [{ "name": "core", "count": 3 }] }
 ]

@@ -1,13 +1,18 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Engine.Core;
 using Engine.Rendering;
 
 namespace Engine.Cli;
 
-internal sealed record Checkpoint(long Tick, JsonObject? Expect = null, FrameCondition[]? Frame = null);
+internal sealed record SoundCondition(string? Name = null, long? Count = null);
 
-internal sealed record Mismatch(long Tick, string Path, JsonNode? Expected, JsonNode? Actual, bool Missing = false)
+internal sealed record Checkpoint(long Tick, JsonObject? Expect = null, FrameCondition[]? Frame = null,
+    SoundCondition[]? Sound = null);
+
+internal sealed record Mismatch(long Tick, string Path, JsonNode? Expected, JsonNode? Actual, bool Missing = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? LastTick = null)
 {
     public bool Ok => false;
     public object IssueGuide => IssueReport.Support;
@@ -15,14 +20,14 @@ internal sealed record Mismatch(long Tick, string Path, JsonNode? Expected, Json
 
 internal static class Checks
 {
-    public static Checkpoint[] Read(string path)
+    public static Checkpoint[] Read(string path, IReadOnlyList<string>? sounds)
     {
         var input = GameJson.Read<JsonElement>(path);
-        try { return Parse(input); }
+        try { return Parse(input, "$", sounds); }
         catch (JsonException ex) { throw new InvalidDataException($"{ex.Path}: {ex.Message}", ex); }
     }
 
-    public static Checkpoint[] Parse(JsonElement input, string path = "$")
+    public static Checkpoint[] Parse(JsonElement input, string path, IReadOnlyList<string>? sounds)
     {
         JsonException Invalid(string suffix, string message) => new(message, path + suffix, null, null);
         Checkpoint[] checks;
@@ -55,13 +60,28 @@ internal static class Checks
                     if (condition.InvalidReason() is { } reason) throw Invalid(field, reason);
                 }
             }
-            else if (check.Expect == null) throw Invalid($"[{i}]", rule);
+            if (item.TryGetProperty("sound", out _))
+            {
+                if (sounds == null) throw Invalid($"[{i}].sound", "This game has no registered sounds.");
+                if (check.Sound is not { Length: > 0 }) throw Invalid($"[{i}].sound", "Expected sound checks.");
+                for (int j = 0; j < check.Sound.Length; j++)
+                {
+                    string field = $"[{i}].sound[{j}]";
+                    var condition = check.Sound[j];
+                    if (condition == null) throw Invalid(field, "Expected a sound condition.");
+                    if (condition.Name == null || !sounds.Contains(condition.Name))
+                        throw Invalid(field + ".name", "Expected a registered sound name.");
+                    if (condition.Count is null or < 0)
+                        throw Invalid(field + ".count", "Expected a non-negative sound count.");
+                }
+            }
+            if (check is { Expect: null, Frame: null, Sound: null }) throw Invalid($"[{i}]", rule);
             previous = check.Tick;
         }
         return checks;
     }
 
-    public static JsonObject Schema()
+    public static JsonObject Schema(IReadOnlyList<string>? sounds)
     {
         static JsonArray Alternatives(params string[] keys) =>
             new(keys.Select(key => new JsonObject { ["required"] = new JsonArray(key) }).ToArray());
@@ -87,18 +107,34 @@ internal static class Checks
         checks["minItems"] = 1;
         checks["description"] = "Strictly increasing checkpoint ticks.";
         var item = checks["items"]!;
-        item["anyOf"] = Alternatives("expect", "frame");
+        item["anyOf"] = sounds == null ? Alternatives("expect", "frame") : Alternatives("expect", "frame", "sound");
         var fields = item["properties"]!;
         fields["tick"]!["minimum"] = 0;
         fields["tick"]!["maximum"] = long.MaxValue;
         fields["expect"] = new JsonObject { ["type"] = "object", ["minProperties"] = 1 };
         fields["frame"] = new JsonObject { ["type"] = "array", ["minItems"] = 1, ["items"] = condition };
+        if (sounds == null) fields.AsObject().Remove("sound");
+        else fields["sound"] = new JsonObject
+        {
+            ["type"] = "array", ["minItems"] = 1,
+            ["description"] = "Cumulative through this tick. " + SoundFiles.Description,
+            ["items"] = new JsonObject
+            {
+                ["type"] = "object", ["additionalProperties"] = false,
+                ["required"] = new JsonArray("name", "count"),
+                ["properties"] = new JsonObject
+                {
+                    ["name"] = new JsonObject { ["enum"] = new JsonArray(sounds.Select(n => (JsonNode)n).ToArray()) },
+                    ["count"] = new JsonObject { ["type"] = "integer", ["minimum"] = 0, ["maximum"] = long.MaxValue }
+                }
+            }
+        };
         return checks;
     }
 
     // A checkpoint and observation at the same tick must see one snapshot of the game.
     public static object Verify<T>(Simulation<T> game, Action<long> advance, Func<JsonElement> inspect,
-        Checkpoint[] checks, long[] observe, JsonArray? observations, Func<Frame2D>? draw) where T : struct
+        Checkpoint[] checks, long[] observe, JsonArray? observations, Func<Frame2D>? draw, SoundLog? sounds) where T : struct
     {
         if (draw == null && checks.Any(check => check.Frame != null))
             throw new ArgumentException("Frame checks require a game with DrawFrame.");
@@ -125,6 +161,15 @@ internal static class Checks
                 for (int k = 0; k < conditions.Length; k++)
                     if (conditions[k].Compare(frame, tick, k) is { } failure) return failure;
             }
+            if (check.Sound is { } requests)
+                for (int k = 0; k < requests.Length; k++)
+                {
+                    string name = requests[k].Name!;
+                    long actual = sounds!.Count(name);
+                    if (requests[k].Count != actual)
+                        return new Mismatch(tick, $"sound[{k}].count", requests[k].Count, actual,
+                            LastTick: sounds.LastTick(name));
+                }
             i++;
         }
         return new { ok = true, game.Tick, checks = checks.Length, game.Finished };
