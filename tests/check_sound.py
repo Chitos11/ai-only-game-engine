@@ -4,6 +4,7 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
 from check_input import invoke
 
@@ -55,6 +56,29 @@ def wav_checks(app):
     return results
 
 
+def path_checks(app):
+    manifest = app.parent / "data/sounds.json"
+    original = manifest.read_bytes()
+    results = []
+    try:
+        with TemporaryDirectory(dir=manifest.parent, prefix="Effects") as directory:
+            folder = Path(directory)
+            (folder / "pickup.wav").write_bytes((manifest.parent / "pickup.wav").read_bytes())
+            for path in ("Pickup.wav", f"{folder.name}/Pickup.wav", f"{folder.name.lower()}/pickup.wav"):
+                manifest.write_text(json.dumps({"format": 1, "sounds": {"letter": path}}), encoding="utf-8")
+                error = invoke(app, "validate", code=2)
+                if not json.loads(error)["error"].startswith("$.sounds.letter:"):
+                    raise ValueError("Wrong location for a case mismatch")
+                results.append(error.rstrip(b"\r\n"))
+            exact = f"{folder.name}/pickup.wav"
+            manifest.write_text(json.dumps({"format": 1, "sounds": {"letter": exact}}), encoding="utf-8")
+            results.append(invoke(app, "validate").rstrip(b"\r\n"))
+    finally:
+        manifest.write_bytes(original)
+    print("SUNPOST sound: file and folder case mismatches rejected, exact path accepted", flush=True)
+    return results
+
+
 def record(apps, out):
     data = []
     for key in ("starter", *SAMPLES):
@@ -67,6 +91,7 @@ def record(apps, out):
         data.extend([query(app, "win", name, total), query(app, loss, name, lost)])
         if key == "sunpost":
             data.extend(wav_checks(app))
+            data.extend(path_checks(app))
         wav = app.parent / "data/pickup.wav"
         hidden = wav.with_suffix(".hidden")
         wav.rename(hidden)
@@ -112,10 +137,45 @@ def regressions(work, tfm, run):
             raise ValueError(f"Incorrect sound mismatch for count {actual}")
         print(f"SUNPOST sound: state and frame passed, verify caught count {actual} instead of 8", flush=True)
 
+    # The first pickup at tick 18 falls between the old periodic guards and the tick 60 check.
+    game = project / "CourierGame.cs"
+    text = game.read_text(encoding="utf-8")
+    original = guard + ' emit("letter");'
+    if text.count("private CourierProgress Progress") != 1 or source.count(original) != 1:
+        raise ValueError("Missing SUNPOST mutation point")
+    game.write_text(text.replace("private CourierProgress Progress", "internal CourierProgress Progress"),
+                    encoding="utf-8")
+    rule.write_text(source.replace(original, guard + ' { emit("letter"); game.Progress.Taken++; }'),
+                    encoding="utf-8")
+    run("build", project, "-c", "Release")
+    if json.loads(invoke(app, "run", "--replay", replay))["tick"] != 410:
+        raise ValueError("Ordinary playback changed")
+    state = work / "state-only.json"
+    state.write_text('[{"tick":60,"expect":{"taken":2}}]', encoding="utf-8")
+    invoke(app, "verify", "--replay", replay, "--checks", state)
+    # Both checks used to pass despite the state changing from two to four letters.
+    conditions = [{"tick": 60, "expect": {"taken": 4}, "sound": [{"name": "letter", "count": 2}]}]
+    single = work / "with-sound.json"
+    single.write_text(json.dumps(conditions), encoding="utf-8")
+    suite = work / "with-sound-cases.json"
+    suite.write_text(json.dumps([{"name": "pickup", "replay": str(replay), "checks": conditions}]), encoding="utf-8")
+    for args in (["sound", "--replay", replay], ["verify", "--replay", replay, "--checks", single],
+                 ["verify", "--cases", suite]):
+        p = subprocess.run(["dotnet", app, *args], capture_output=True, timeout=90)
+        batch = "--cases" in args
+        if p.returncode != 3 or (p.stderr if batch else p.stdout):
+            raise ValueError(f"Expected game error at pickup for {args[0]}, got exit {p.returncode}")
+        row = json.loads(p.stdout if batch else p.stderr)
+        if batch:
+            row = row["results"][0]
+        if (row["tick"], row["phase"]) != (18, "sound"):
+            raise ValueError("Wrong tick or phase for the first pickup mutation")
+    print("SUNPOST sound: sound and both verify modes caught the mutation at tick 18", flush=True)
+
 
 def compare(root):
     files = [(root / f"{system}-traces/sound-results.jsonl").read_bytes() for system in ("windows", "linux")]
-    if files[0] != files[1] or len(files[0].splitlines()) != 20:
+    if files[0] != files[1] or len(files[0].splitlines()) != 24:
         raise ValueError("Sound responses or validation results differ")
     print(f"sound-results matched ({len(files[0])} bytes)")
 

@@ -134,6 +134,7 @@ public sealed class SoundTests : IDisposable
     [InlineData("\"b\":", "\"a\":", "$.sounds.a")]
     [InlineData(",\"b\":\"pickup.wav\"", "", "$.sounds.b")]
     [InlineData("pickup.wav", "missing.wav", "$.sounds.a")]
+    [InlineData("pickup.wav", "Pickup.wav", "$.sounds.a")]
     [InlineData("pickup.wav", "text.wav", "$.sounds.a")]
     [InlineData("pickup.wav", "fake.wav", "$.sounds.a")]
     [InlineData("pickup.wav", "../outside.wav", "$.sounds.a")]
@@ -148,6 +149,31 @@ public sealed class SoundTests : IDisposable
         File.WriteAllText(Manifest, Valid.Replace(before, after));
         foreach (string command in new[] { "validate", "play", "sound" })
             Assert.StartsWith(location + ":", Run(Game(), 2, command)["error"]!.ToString());
+    }
+
+    [Fact]
+    public void CliRejectsAMutationBetweenCheckpointsAtTheEmittingTick()
+    {
+        var cli = Game((game, emit) =>
+        {
+            if (game.Tick != 18) return;
+            emit("a");
+            game.World.Read<Position>()[0].X++;
+        });
+        const string checks = """[{"tick":60,"expect":{"x":1},"sound":[{"name":"a","count":1}]}]""";
+        const string suite = """[{"name":"pickup","inputs":[{"ticks":60,"input":{"right":false}}],"checks":CHECKS}]""";
+
+        static void AssertFailure(JsonNode row)
+        {
+            Assert.Equal(18, (int)row["tick"]!);
+            Assert.Equal("sound", (string?)row["phase"]);
+            Assert.Contains("state", row["error"]!.ToString());
+        }
+
+        AssertFailure(Run(cli, 3, "sound", "--ticks", "60"));
+        AssertFailure(Run(cli, 3, "verify", "--checks", Write(checks)));
+        var batch = Run(cli, 3, "verify", "--cases", Write(suite.Replace("CHECKS", checks)));
+        AssertFailure(batch["results"]![0]!);
     }
 
     [Theory]
