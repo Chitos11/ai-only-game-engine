@@ -1,22 +1,27 @@
 {
   "format": 1,
   "current": {
-    "id": "M0-4",
+    "id": "M2-1",
     "status": "ready",
     "round": 1,
-    "task": "ai/tasks/M0-4.md",
+    "task": "ai/tasks/M2-1.md",
     "review": null,
-    "branch": "engine/M0-4",
-    "base_commit": "d7f4fbccd72b822d806f859391559c808a147e2a",
+    "branch": "engine/M2-1",
+    "base_commit": "aa7175122362757b8f9e7565dad6bc2c97a9d050",
     "question": null
   },
-  "next": ["M2"],
+  "next": [],
   "keep_branches": ["engine/M1-2b"],
   "tags": [
     {
       "name": "m1-complete",
       "commit": "a55d97d865bc974aacea2d208463c6a5397da5cb",
       "message": "M1 complete: common scenes, snapshots, replay v2, trace, diff and Linux headless"
+    },
+    {
+      "name": "m0-complete",
+      "commit": "aa7175122362757b8f9e7565dad6bc2c97a9d050",
+      "message": "M0 complete: AI usability benchmark, baseline results and batch verification"
     }
   ],
   "accepted": [
@@ -87,6 +92,10 @@
     {
       "id": "M0-3",
       "commit": "d7f4fbccd72b822d806f859391559c808a147e2a"
+    },
+    {
+      "id": "M0-4",
+      "commit": "aa7175122362757b8f9e7565dad6bc2c97a9d050"
     }
   ]
 }
