@@ -1,10 +1,11 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Engine.Core;
+using Engine.Rendering;
 
 namespace Engine.Cli;
 
-internal sealed record Checkpoint(long Tick, JsonObject Expect);
+internal sealed record Checkpoint(long Tick, JsonObject? Expect = null, FrameCondition[]? Frame = null);
 
 internal sealed record Mismatch(long Tick, string Path, JsonNode? Expected, JsonNode? Actual, bool Missing = false)
 {
@@ -14,31 +15,88 @@ internal sealed record Mismatch(long Tick, string Path, JsonNode? Expected, Json
 
 internal static class Checks
 {
-    public static Checkpoint[] Read(string path) => Validate(GameJson.Read<Checkpoint[]>(path));
+    public static Checkpoint[] Read(string path) => Parse(GameJson.Read<JsonElement>(path));
 
-    public static Checkpoint[] Validate(Checkpoint[] checks, string? path = null)
+    public static Checkpoint[] Parse(JsonElement input, string path = "$")
     {
-        Exception Invalid(string suffix, string message) => path == null
-            ? new InvalidDataException(message) : new JsonException(message, path + suffix, null, null);
+        JsonException Invalid(string suffix, string message) => new(message, path + suffix, null, null);
+        Checkpoint[] checks;
+        try { checks = GameJson.FromElement<Checkpoint[]>(input) ?? throw new JsonException("Expected checkpoints."); }
+        catch (JsonException ex) { throw Invalid(ex.Path?.TrimStart('$') ?? "", ex.Message); }
 
         if (checks.Length == 0) throw Invalid("", "Expected at least one checkpoint.");
-        const string rule = "Use strictly increasing non-negative ticks and non-empty expect objects.";
+        const string rule = "Use strictly increasing non-negative ticks and non-empty expect objects or frame checks.";
         long previous = -1;
         for (int i = 0; i < checks.Length; i++)
         {
             var check = checks[i];
             if (check is null) throw Invalid($"[{i}]", rule);
             if (check.Tick <= previous) throw Invalid($"[{i}].tick", rule);
-            if (check.Expect is not { Count: > 0 }) throw Invalid($"[{i}].expect", rule);
+            var item = input[i];
+            if (item.TryGetProperty("expect", out _) && check.Expect is not { Count: > 0 })
+                throw Invalid($"[{i}].expect", rule);
+            if (item.TryGetProperty("frame", out var conditions))
+            {
+                if (check.Frame is not { Length: > 0 }) throw Invalid($"[{i}].frame", rule);
+                for (int j = 0; j < check.Frame.Length; j++)
+                {
+                    string field = $"[{i}].frame[{j}]";
+                    var condition = check.Frame[j];
+                    if (condition == null) throw Invalid(field, "Expected a frame condition.");
+                    // Optional fields may be omitted, but explicit null must not silently disable a check.
+                    foreach (var option in conditions[j].EnumerateObject())
+                        if (option.Value.ValueKind == JsonValueKind.Null)
+                            throw Invalid(field + "." + option.Name, "A frame condition cannot contain null.");
+                    if (condition.InvalidReason() is { } reason) throw Invalid(field, reason);
+                }
+            }
+            else if (check.Expect == null) throw Invalid($"[{i}]", rule);
             previous = check.Tick;
         }
         return checks;
     }
 
+    public static JsonObject Schema()
+    {
+        static JsonArray Alternatives(params string[] keys) =>
+            new(keys.Select(key => new JsonObject { ["required"] = new JsonArray(key) }).ToArray());
+        var box = GameJson.Schema(typeof(FrameBox));
+        foreach (string size in new[] { "width", "height" }) box["properties"]![size]!["minimum"] = 0;
+
+        var condition = new JsonObject
+        {
+            ["type"] = "object", ["additionalProperties"] = false,
+            ["allOf"] = new JsonArray(
+                new JsonObject { ["anyOf"] = Alternatives("entity", "name") },
+                new JsonObject { ["anyOf"] = Alternatives("visible", "text", "inside", "topAt") }),
+            ["properties"] = new JsonObject
+            {
+                ["entity"] = new JsonObject { ["type"] = "string", ["pattern"] = @"\S" },
+                ["name"] = new JsonObject { ["type"] = "string", ["pattern"] = @"\S" },
+                ["visible"] = new JsonObject { ["type"] = "boolean" },
+                ["text"] = new JsonObject { ["type"] = "string" },
+                ["inside"] = box, ["topAt"] = GameJson.Schema(typeof(FramePoint))
+            }
+        };
+        var checks = GameJson.Schema(typeof(Checkpoint[])).AsObject();
+        checks["minItems"] = 1;
+        checks["description"] = "Strictly increasing checkpoint ticks.";
+        var item = checks["items"]!;
+        item["anyOf"] = Alternatives("expect", "frame");
+        var fields = item["properties"]!;
+        fields["tick"]!["minimum"] = 0;
+        fields["tick"]!["maximum"] = long.MaxValue;
+        fields["expect"] = new JsonObject { ["type"] = "object", ["minProperties"] = 1 };
+        fields["frame"] = new JsonObject { ["type"] = "array", ["minItems"] = 1, ["items"] = condition };
+        return checks;
+    }
+
     // A checkpoint and observation at the same tick must see one snapshot of the game.
     public static object Verify<T>(Simulation<T> game, Action<long> advance, Func<JsonElement> inspect,
-        Checkpoint[] checks, long[] observe, JsonArray? observations) where T : struct
+        Checkpoint[] checks, long[] observe, JsonArray? observations, Func<Frame2D>? draw) where T : struct
     {
+        if (draw == null && checks.Any(check => check.Frame != null))
+            throw new ArgumentException("Frame checks require a game with DrawFrame.");
         int i = 0, j = 0;
         while (i < checks.Length || j < observe.Length)
         {
@@ -46,17 +104,23 @@ internal static class Checks
                 j < observe.Length ? observe[j] : long.MaxValue);
             advance(tick);
             if (game.Tick != tick) return new Mismatch(game.Tick, "tick", tick, game.Tick);
-            var state = JsonNode.Parse(inspect().GetRawText());
-            if (j < observe.Length && observe[j] == tick)
+            var check = i < checks.Length && checks[i].Tick == tick ? checks[i] : null;
+            bool observing = j < observe.Length && observe[j] == tick;
+            var state = observing || check?.Expect != null ? JsonNode.Parse(inspect().GetRawText()) : null;
+            if (observing)
             {
                 observations!.Add(new JsonObject { ["tick"] = tick, ["state"] = state });
                 j++;
             }
-            if (i < checks.Length && checks[i].Tick == tick)
+            if (check == null) continue;
+            if (check.Expect != null && Compare(tick, check.Expect, state) is { } mismatch) return mismatch;
+            if (check.Frame is { } conditions)
             {
-                if (Compare(tick, checks[i].Expect, state) is { } mismatch) return mismatch;
-                i++;
+                var frame = draw!();
+                for (int k = 0; k < conditions.Length; k++)
+                    if (conditions[k].Compare(frame, tick, k) is { } failure) return failure;
             }
+            i++;
         }
         return new { ok = true, game.Tick, checks = checks.Length, game.Finished };
     }

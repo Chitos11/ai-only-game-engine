@@ -148,7 +148,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             }
         }
         if (DrawFrame != null)
-            commands["frame"] = ["--scene", "--replay", "--ticks", "--entity", "--name", "--at", "--from", "--limit", "--detail"];
+            commands["frame"] = ["--scene", "--replay", "--ticks", "--entity", "--name", "--at", "--from", "--limit", "--detail", "--groups"];
         if (Play != null) commands["play"] = ["--scene", "--record"];
         if (Capture != null) commands["capture"] = ["--scene", "--replay", "--ticks", "--out"];
         if (OpenView != null)
@@ -196,7 +196,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             var description = new { ok = true, commands, Renderers, support = IssueReport.Support, input = GameJson.Schema(typeof(TInput)),
                 components = registry?.Describe() ?? [], resources = registry?.DescribeResources() ?? [],
                 scene = SceneType == null ? registry?.DescribeScene() : GameJson.Schema(SceneType),
-                replay = Replay<TInput>.Schema(), checks = GameJson.Schema(typeof(Checkpoint[])),
+                replay = Replay<TInput>.Schema(), checks = Checks.Schema(),
                 cases = VerificationCase<TInput>.Schema(LoadWithSeed != null) };
             if (DrawFrame == null) return description;
             var result = JsonObject.Create(GameJson.ToElement(description))!;
@@ -408,7 +408,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         {
             var checks = options.TryGetValue("--checks", out var checkFile) ? Checks.Read(checkFile) :
                 test == null ? throw new ArgumentException("verify requires --checks FILE.json.") : test.InlineChecks ?? [];
-            return Checks.Verify(game, Advance, State, checks, test?.Observe ?? [], observations);
+            return Checks.Verify(game, Advance, State, checks, test?.Observe ?? [], observations,
+                DrawFrame == null ? null : () => FrameQuery.Record<TGame, TInput>(game, DrawFrame, out _));
         }
         Advance(ticks);
         if (command == "frame") return FrameQuery.Read<TGame, TInput>(game, DrawFrame!, options);

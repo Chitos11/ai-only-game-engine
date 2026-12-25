@@ -92,6 +92,9 @@ public static class FrameGeometry
 
     public static bool Covers(this DrawCommand command, Vector2 screen)
     {
+        var size = command.Viewport;
+        if (!size.IsEmpty && (screen.X < 0 || screen.Y < 0 || screen.X >= size.Width || screen.Y >= size.Height))
+            return false;
         if (command.IsEmpty() || !Matrix3x2.Invert(command.World, out var inverse)) return false;
         for (var layer = command.Layer; layer != null; layer = layer.Parent)
             if (layer.Clip is { } box)
@@ -100,19 +103,29 @@ public static class FrameGeometry
                 var p = Vector2.Transform(screen, clipInverse);
                 if (!box.Contains(p.X, p.Y)) return false;
             }
-        return Intersects(command, [Vector2.Transform(screen, inverse)]);
+        // A boundary point alone is not a hit if the viewport or clips leave no drawable area.
+        return Intersects(command, [Vector2.Transform(screen, inverse)]) &&
+            (size.IsEmpty || command.Visible(size.Width, size.Height));
     }
 
     public static bool Visible(this DrawCommand command, int width, int height)
     {
         if (command.IsEmpty() || !Matrix3x2.Invert(command.World, out var inverse)) return false;
-        var viewport = Corners(new(0, 0, width, height));
-        foreach (var clip in command.Clips())
+        // Express each clip directly in command space. A shared rotation must not
+        // create a sliver of overlap by transforming a touching edge out and back.
+        var region = Map(Corners(new(0, 0, width, height)), inverse);
+        var toLayer = Matrix3x2.Identity;
+        for (var layer = command.Layer; layer != null; layer = layer.Parent)
         {
-            viewport = IntersectConvex(viewport, clip);
-            if (viewport.Length < 3) return false;
+            if (layer.Clip is { } box)
+            {
+                if (!Matrix3x2.Invert(toLayer, out var toLocal)) return false;
+                region = IntersectConvex(Map(Corners(box), toLocal), region);
+                if (region.Length < 3) return false;
+            }
+            toLayer *= layer.Local;
         }
-        return Intersects(command, Map(viewport, inverse));
+        return Intersects(command, region);
     }
 
     // Work in local space, with either a single query point or the clipped viewport.
@@ -203,11 +216,14 @@ public static class FrameGeometry
         var half = new Vector2(c.Stroke / 2);
         var outer = radii + half;
         var inner = radii - half;
-        bool Hole(Vector2 v) => c.Stroke > 0 && inner.X > 0 && inner.Y > 0 && (v / inner).LengthSquared() < 1;
+        bool point = region.Length == 1;
+        bool Hole(Vector2 v) => c.Stroke > 0 && inner.X > 0 && inner.Y > 0 &&
+            (point ? (v / inner).LengthSquared() < 1 : (v / inner).LengthSquared() <= 1);
         foreach (var p in region)
         {
             var delta = p - center;
-            if ((delta / outer).LengthSquared() > 1 || Hole(delta)) continue;
+            float distance = (delta / outer).LengthSquared();
+            if ((point ? distance > 1 : distance >= 1) || Hole(delta)) continue;
             float angle = MathF.Atan2(delta.Y / radii.Y, delta.X / radii.X);
             if (InSweep(c, angle) && (c.Dashes.IsEmpty || Ink(c, ArcLength(radii, angle), 0))) return true;
         }
@@ -393,8 +409,11 @@ public static class FrameGeometry
         var a = polygon[^1];
         foreach (var b in polygon)
         {
-            if (Cross(b - a, p - a) == 0 && Vector2.Dot(p - a, p - b) <= 0) return true;
-            if ((a.Y > p.Y) != (b.Y > p.Y) && p.X < (b.X - a.X) * (p.Y - a.Y) / (b.Y - a.Y) + a.X)
+            // A half-open ray counts a shared vertex once. Normalize the direction
+            // so adjacent polygons evaluate the same edge with identical arithmetic.
+            var (lo, hi) = a.Y < b.Y ? (a, b) : (b, a);
+            if (lo.Y <= p.Y && p.Y < hi.Y &&
+                p.X < lo.X + ((double)hi.X - lo.X) * (p.Y - (double)lo.Y) / (hi.Y - (double)lo.Y))
                 inside = !inside;
             a = b;
         }

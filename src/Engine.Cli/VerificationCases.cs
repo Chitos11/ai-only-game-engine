@@ -94,9 +94,7 @@ internal sealed record VerificationCase<TInput>(string Name, Dictionary<string, 
                 options.Add("--checks", value.Checks.GetString()!);
                 break;
             case JsonValueKind.Array:
-                try { checks = GameJson.FromElement<Checkpoint[]>(value.Checks)!; }
-                catch (JsonException ex) { throw Invalid("checks" + ex.Path?.TrimStart('$'), ex.Message); }
-                Checks.Validate(checks, "$.checks");
+                checks = Checks.Parse(value.Checks, "$.checks");
                 break;
             case JsonValueKind.Undefined when value.Observe != null:
                 break;
@@ -118,19 +116,12 @@ internal sealed record VerificationCase<TInput>(string Name, Dictionary<string, 
     {
         JsonObject Text() => new() { ["type"] = "string", ["pattern"] = @"\S" };
         JsonObject Required(string key) => new() { ["required"] = new JsonArray(key) };
-        var checks = GameJson.Schema(typeof(Checkpoint[]));
-        checks["minItems"] = 1;
-        checks["description"] = "Strictly increasing checkpoint ticks.";
-        var check = checks["items"]!["properties"]!;
-        check["tick"]!["minimum"] = 0;
-        check["tick"]!["maximum"] = long.MaxValue;
-        check["expect"] = new JsonObject { ["type"] = "object", ["minProperties"] = 1 };
         var fields = new JsonObject
         {
             ["name"] = Text(), ["scene"] = Text(), ["entity"] = Text(), ["replay"] = Text(),
             ["inputs"] = new JsonObject { ["$ref"] = "#/$defs/segments", ["minItems"] = 1 },
             ["sceneMismatch"] = new JsonObject { ["const"] = "allow" },
-            ["checks"] = new JsonObject { ["oneOf"] = new JsonArray(Text(), checks) },
+            ["checks"] = new JsonObject { ["oneOf"] = new JsonArray(Text(), Checks.Schema()) },
             ["observe"] = new JsonObject
             {
                 ["type"] = "array", ["minItems"] = 1, ["maxItems"] = MaxObservations,

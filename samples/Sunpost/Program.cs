@@ -24,16 +24,5 @@ internal static partial class Program
         },
         Play = Play
 #endif
-    }.RunApp(FrameArguments(args));
-
-    // The bundled scene calls its player "courier". Preserve real IDs in output and custom scenes.
-    private static string[] FrameArguments(string[] args)
-    {
-        if (args.FirstOrDefault() != "frame" || args.Contains("--scene")) return args;
-        int option = Array.IndexOf(args, "--entity");
-        if (option < 0 || option + 1 >= args.Length || args[option + 1] != "player") return args;
-        var copy = (string[])args.Clone();
-        copy[option + 1] = "courier";
-        return copy;
-    }
+    }.RunApp(args);
 }

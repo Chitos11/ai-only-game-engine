@@ -1,1 +1,5 @@
-[{"tick":60,"expect":{"x":60,"won":false}},{"tick":120,"expect":{"won":true}}]
+[
+  { "tick": 60, "expect": { "x": 60, "won": false },
+    "frame": [{ "name": "player", "inside": { "x": 0, "y": 0, "width": 800, "height": 450 } }] },
+  { "tick": 120, "expect": { "won": true } }
+]

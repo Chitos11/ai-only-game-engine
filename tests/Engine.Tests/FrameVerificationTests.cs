@@ -156,6 +156,7 @@ public sealed class FrameVerificationTests : IDisposable
     [InlineData("""{"name":"score","visible":true,"colour":"red"}""")]
     [InlineData("""{"name":"score","text":null,"visible":true}""")]
     [InlineData("""{"name":"score","visible":null,"text":"a"}""")]
+    [InlineData("""{"name":"score","text":"a","text":"b"}""")]
     [InlineData("""{"name":"score","topAt":{"x":1}}""")]
     [InlineData("""{"name":"score","topAt":{"x":"NaN","y":0}}""")]
     [InlineData("""{"name":"score","topAt":{"x":NaN,"y":0}}""")]
@@ -195,6 +196,49 @@ public sealed class FrameVerificationTests : IDisposable
         foreach (string input in new[] { """{"tick":0}""", """{"tick":0,"frame":[]}""",
                      """{"tick":0,"frame":null,"expect":{"x":0}}""", """{"tick":0,"expect":{},"frame":[]}""" })
             Run(Game(Draw), 2, "verify", "--checks", Write("[" + input + "]"));
+    }
+
+    [Fact]
+    public void ViewportTangencyAndRotatedClipCornersHaveNoVisibleArea()
+    {
+        var f = new Frame2D();
+        f.Begin(100, 100);
+        f.Ellipse(new(-10, 10, 10, 10), Color.Red);
+        using (f.Translate(50, 10))
+        using (f.Rotate(37))
+        using (f.Clip(new(20, 15, 10, 5)))
+        {
+            Tile(f, 10, true);
+            f.Ellipse(new(10, 10, 10, 10), Color.Red);
+        }
+        f.End();
+        var p = Vector2.Transform(new(20, 15), f[1].World);
+        Assert.False(f[0].Covers(new(0, 15)));
+        for (int i = 0; i < f.Count; i++)
+        {
+            Assert.False(f[i].Visible(100, 100));
+            Assert.False(f[i].Covers(p));
+        }
+    }
+
+    [Fact]
+    public void StackedTilesUseLocalEdgesAfterMirroring()
+    {
+        foreach (bool upper in new[] { false, true })
+        foreach (bool lower in new[] { false, true })
+        {
+            var f = new Frame2D();
+            f.Begin(100, 100);
+            using (f.Translate(50, 50))
+            using (f.Transform(Matrix3x2.CreateScale(-1, -1)))
+            {
+                Tile(f, 10, upper);
+                using (f.Translate(0, 10)) Tile(f, 10, lower);
+            }
+            f.End();
+            Assert.False(f[0].Covers(new(35, 30)));
+            Assert.True(f[1].Covers(new(35, 30)));
+        }
     }
 
     private static void Tile(Frame2D f, int x, bool polygon)

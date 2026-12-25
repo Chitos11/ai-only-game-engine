@@ -24,6 +24,7 @@ public sealed record Layer(Layer? Parent, Matrix3x2 Local, RectangleF? Clip, flo
 /// <summary>Local logical pixels, clockwise degrees and a stroke width of zero for filled shapes.</summary>
 public readonly record struct DrawCommand(Shape Kind, RectangleF Box, Color Color)
 {
+    internal Size Viewport { get; init; }
     public string? Entity { get; internal init; }
     public string? Name { get; internal init; }
     public Layer? Layer { get; internal init; }
@@ -208,7 +209,10 @@ public sealed class Frame2D
         CheckRecording();
         CheckBox(command.Box);
         if (!float.IsFinite(command.Stroke) || command.Stroke < 0) throw Error("stroke");
-        _commands.Add(command with { Layer = _scope?.Layer, Entity = _scope?.Entity, Name = _scope?.Name });
+        _commands.Add(command with
+        {
+            Viewport = new(Width, Height), Layer = _scope?.Layer, Entity = _scope?.Entity, Name = _scope?.Name
+        });
     }
 
     private void CheckRecording()

@@ -32,24 +32,42 @@ The generator runs on `net10.0` everywhere. It carries desktop assemblies as tem
 Run the same command in any generated project on either OS.
 
 ```sh
+dotnet run -- frame --replay data/win.json --ticks 15 --groups true
 dotnet run -- frame --replay data/win.json --ticks 15
 dotnet run -- frame --replay data/win.json --ticks 15 --at 640,380
 dotnet run -- frame --replay data/win.json --ticks 15 --detail true
 ```
 
+Start with `--groups true`. The `groups` array combines commands with the same `entity` and `name` in first-drawn order, including one group for untagged commands. Each row gives `count`, `visibleCount`, the union of visible commands' full `bounds` (null if none), and all `texts` in draw order. `--entity`, `--name` and `--at` filter the members. Paging then counts groups. Replace `--groups true` with `--name NAME` or `--entity ID` and `--detail true` to inspect individual commands. Using `--groups` and `--detail` together is an input error.
+
 The response is a single JSON line. Each command gives its zero-based draw index, kind, screen bounds and `#AARRGGBB` color. An omitted `visible` means true. Missing `entity`, `name`, `text` and `image` fields mean the command has no corresponding value. Zero-sized shapes and shapes fully outside the viewport or clips carry `visible: false`. Visibility ignores occlusion by other commands.
 
 Use `--detail true` for local geometry, stroke, dashes, gradient stops, font and sprite data, rendering options and explicit visibility. Coordinates use logical pixels and are rounded to three decimal places for output. The transform lists `M11 M12 M21 M22 M31 M32`. Clips are polygons in screen space. Omitted smoothing and sampling options inherit the host's defaults.
 
-Commands appear in draw order. With `--at X,Y` the response lists the objects covering that point from the top down. Text uses the reference box and sprites use their entire destination rectangle, including transparent pixels. Combine `--entity`, `--name` and `--at` to filter. Paging applies after filtering. Keep the filters and replace the `--from` and `--limit` options with the values in `next` until `remaining` reaches zero. The default limit is 100.
+Commands appear in draw order. With `--at X,Y` the command list runs from the top down. Point queries and `topAt` ignore contact that leaves zero drawable area after transforms, clipping and viewport intersection. Local rectangles and polygons include left and top edges and exclude right and bottom edges. A shared tile edge selects only one tile. Text uses the reference box and sprites use their entire destination rectangle, including transparent pixels. Combine `--entity`, `--name` and `--at` to filter. Paging applies after filtering. Keep the filters and replace the `--from` and `--limit` options with the values in `next` until `remaining` reaches zero. The default limit is 100.
 
-- In SUNPOST, `frame --entity player` selects the bundled scene's `courier`. The response keeps the real entity ID. Use scene IDs for custom `--scene` files, or `--name player` to select the role. Try `frame --at 840,40` for the pause button.
+- In SUNPOST use `frame --entity courier` for the bundled player or `frame --name player` for the role. Always use the exact entity ID from the scene. Try `frame --at 840,40` for the pause button.
 - In SKYWAY, `frame --at 512,300` selects the single `scene3d` image. No 3D rendering takes place during a query and individual 3D objects cannot be picked. The Windows view supplies the image during play and capture.
 - Headless queries use the unpaused view with no pointer, no user notification and sound enabled. Game-driven instructions and results still appear.
 
 Set `GameCli.DrawFrame` to a callback that calls `frame.Begin(width, height)`, records commands and disposes its scopes. The CLI calls `End`, checks entity IDs and compares simulation hashes. A change exits with code 3. If the game cannot save a snapshot the response includes `hashChecked: false`. For Windows playback reuse a `Frame2D`, call the same callback and `End`, then call `FrameRenderer.Draw`. Resolved images and fonts remain caller-owned. See `CityFrame.cs` for grouped styles and `SkyFrame.cs` for the flat scene image.
 
-CI compares 15 detailed JSON responses byte for byte. Windows compares seven RELAY and starter captures against `10de1aeaa4578de7cdbba49bb34f2ff1e1076e04`, and SUNPOST and SKYWAY captures including transient UI against `69ae2b33469d6cb8a09e1e024b89afe4c1e8ac02`. Run `dotnet run --project tests/PlatformProbe -c Release -- frame-cost` to measure 10,000 sprite commands after warm-up. The probe reports median time per frame and total allocations across the measured iterations.
+## Verify a frame
+
+Each checkpoint in a `verify --checks` file or a `verify --cases` entry (file or inline array) requires a tick and at least one nonempty `expect` object or `frame` array. See [SUNPOST's example](../samples/Sunpost/data/checks.json). Each frame condition selects an `entity`, a `name`, or both. Both selectors must match when supplied. The case's `entity` and the CLI's `--entity` only narrow the state inspection.
+
+| Condition | Requirement | Actual value on failure |
+| --- | --- | --- |
+| `visible` | At least one command is visible for true. None may be visible for false. | Boolean |
+| `text` | One visible text command matches the whole string, including spaces and case. | Visible strings in draw order |
+| `inside` | All nonempty commands' screen bounds before clipping fit in the supplied `x, y, width, height` rectangle. | First offending command index and bounds |
+| `topAt` | The topmost command at `x, y` across the whole frame matches the selectors. | Its index, entity and name, or null if nothing covers that point |
+
+Supply at least one condition per selector. Only `visible: false` succeeds for an absent target. Other checks report `missing: true` in that case. The first mismatch reports the tick, a path such as `frame[1].text`, expected and actual values and exits with code 1. Missing drawing support is an input error (2). The CLI records the frame once per checked tick. A detected state change during drawing is a game error (3). A case-specific failure leaves the other cases runnable.
+
+Screen checks use the draw list and text reference boxes. They cannot verify glyph overflow, colors or pixel equality. Use Windows capture comparisons for pixel-level regressions.
+
+CI compares 15 detailed JSON responses, four group summaries and successful and failing screen checks across both systems. Windows compares seven RELAY and starter captures against `10de1aeaa4578de7cdbba49bb34f2ff1e1076e04`, and SUNPOST and SKYWAY captures including transient UI against `69ae2b33469d6cb8a09e1e024b89afe4c1e8ac02`. Run `dotnet run --project tests/PlatformProbe -c Release -- frame-cost` to measure 10,000 sprite commands after warm-up. The probe reports median time per frame and total allocations across the measured iterations.
 
 ## What matched
 

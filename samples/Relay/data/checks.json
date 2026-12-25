@@ -1,5 +1,6 @@
 [
-  { "tick": 0, "expect": { "collected": 0, "status": "running" } },
+  { "tick": 0, "expect": { "collected": 0, "status": "running" },
+    "frame": [{ "entity": "player", "name": "ship", "visible": true }] },
   { "tick": 55, "expect": { "status": "running", "entities": [{ "id": "player", "x": 332, "y": 280 }] } },
   { "tick": 56, "expect": { "status": "hit", "hitBy": "west" } }
 ]

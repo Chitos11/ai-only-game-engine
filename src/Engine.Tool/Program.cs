@@ -185,10 +185,10 @@ internal static class Program
 
             dotnet run -- inspect --replay data/win.json --ticks 15
 
-        Query draw commands. Add --at 640,380 for topmost first or --detail true for geometry.
-        Missing visible means true. SKYWAY's scene3d is one image. Its objects are not queryable.
+        List groups first. Replace --groups true with --entity ID or --name NAME and --detail true.
+        Missing visible means true. SKYWAY's scene3d is one image. Use --at X,Y for hits.
 
-            dotnet run -- frame --replay data/win.json --ticks 15
+            dotnet run -- frame --replay data/win.json --ticks 15 --groups true
 
         Save a full state in the JSON response for debugging.
 

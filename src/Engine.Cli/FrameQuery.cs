@@ -11,7 +11,7 @@ internal static class FrameQuery
     private const string SpritePicking = "Sprites use the destination box. Transparent pixels and individual 3D objects cannot be queried.";
     public const string Description = "Omitted visible means true. Missing entity, name, text or image means unset. " +
         "Bounds use screen coordinates and text uses its reference box. Use --detail true for local geometry, " +
-        "transforms, clips and styles. " + SpritePicking;
+        "transforms, clips and styles. Use --groups true to summarize by entity and name without --detail. " + SpritePicking;
 
     public static object Read<TGame, TInput>(TGame game, Action<TGame, Frame2D> draw,
         Dictionary<string, string> options) where TGame : Simulation<TInput> where TInput : struct
@@ -26,6 +26,10 @@ internal static class FrameQuery
         if (limit == 0) throw new ArgumentException("--limit must be positive.");
         if (!bool.TryParse(options.GetValueOrDefault("--detail", "false"), out bool detail))
             throw new ArgumentException("--detail requires true or false.");
+        if (!bool.TryParse(options.GetValueOrDefault("--groups", "false"), out bool groups))
+            throw new ArgumentException("--groups requires true or false.");
+        if (options.ContainsKey("--groups") && options.ContainsKey("--detail"))
+            throw new ArgumentException("Use --groups or --detail separately.");
         Vector2? at = null;
         if (options.TryGetValue("--at", out var point))
         {
@@ -38,6 +42,33 @@ internal static class FrameQuery
         string? entity = options.GetValueOrDefault("--entity"), name = options.GetValueOrDefault("--name");
         if (entity != null) game.World.Find(entity);
 
+        var frame = Record<TGame, TInput>(game, draw, out bool hashChecked);
+        if (groups) return Summarize(frame, game.Tick, hashChecked, entity, name, at, from, limit);
+
+        int matched = 0;
+        List<object> commands = [];
+        bool sprites = false;
+        for (int position = 0; position < frame.Count; ++position)
+        {
+            int index = at.HasValue ? frame.Count - 1 - position : position;
+            var command = frame[index];
+            if (!Matches(command, entity, name) || at is { } p && !command.Covers(p)) continue;
+            if (matched++ < from || commands.Count >= limit) continue;
+            sprites |= command.Kind == Shape.Sprite;
+            commands.Add(Describe(index, command, at.HasValue || command.Visible(frame.Width, frame.Height), detail));
+        }
+        int remaining = Math.Max(0, matched - from - commands.Count);
+        return new
+        {
+            ok = true, game.Tick, frame.Width, frame.Height, total = frame.Count, matched, from, limit, remaining,
+            next = remaining > 0 ? $"--from {from + commands.Count} --limit {limit}" : null,
+            hashChecked, spritePicking = sprites ? SpritePicking : null, commands
+        };
+    }
+
+    public static Frame2D Record<TGame, TInput>(TGame game, Action<TGame, Frame2D> draw, out bool hashChecked)
+        where TGame : Simulation<TInput> where TInput : struct
+    {
         long tick = game.Tick;
         string? before;
         try { before = game.StateHash(); }
@@ -54,34 +85,66 @@ internal static class FrameQuery
         {
             throw new GameFailure(ex, tick, "frame");
         }
+        hashChecked = before != null;
+        return frame;
+    }
 
+    public static bool Matches(DrawCommand c, string? entity, string? name) =>
+        (entity == null || c.Entity == entity) && (name == null || c.Name == name);
+
+    private static object Summarize(Frame2D frame, long tick, bool hashChecked, string? entity, string? name,
+        Vector2? at, int from, int limit)
+    {
+        // Group indices so a large background doesn't duplicate every draw command.
+        var all = Enumerable.Range(0, frame.Count).ToLookup(i => (frame[i].Entity, frame[i].Name));
         int matched = 0;
-        List<object> commands = [];
         bool sprites = false;
-        for (int position = 0; position < frame.Count; ++position)
+        List<object> groups = [];
+        foreach (var group in all)
         {
-            int index = at.HasValue ? frame.Count - 1 - position : position;
-            var command = frame[index];
-            if (entity != null && command.Entity != entity || name != null && command.Name != name) continue;
-            if (at is { } p && (p.X < 0 || p.Y < 0 || p.X >= frame.Width || p.Y >= frame.Height ||
-                !command.Covers(p))) continue;
-            if (matched++ < from || commands.Count >= limit) continue;
-            sprites |= command.Kind == Shape.Sprite;
-            commands.Add(Describe(index, command, at.HasValue || command.Visible(frame.Width, frame.Height), detail));
+            if (!Matches(frame[group.First()], entity, name)) continue;
+            IEnumerable<int> members = group;
+            if (at is { } p)
+            {
+                var hits = group.Where(i => frame[i].Covers(p)).ToArray();
+                if (hits.Length == 0) continue;
+                members = hits;
+            }
+            if (matched++ < from || groups.Count >= limit) continue;
+
+            int count = 0, visibleCount = 0;
+            RectangleF? bounds = null;
+            List<string> texts = [];
+            foreach (int i in members)
+            {
+                var command = frame[i];
+                count++;
+                sprites |= command.Kind == Shape.Sprite;
+                if (command.Text is { } text) texts.Add(text.Value);
+                if (!at.HasValue && !command.Visible(frame.Width, frame.Height)) continue;
+                visibleCount++;
+                var box = command.Bounds();
+                bounds = bounds is { } previous ? RectangleF.Union(previous, box) : box;
+            }
+            groups.Add(new
+            {
+                group.Key.Entity, group.Key.Name, count, visibleCount,
+                bounds = bounds.HasValue ? Box(bounds.Value) : null, texts
+            });
         }
-        int remaining = Math.Max(0, matched - from - commands.Count);
+        int remaining = Math.Max(0, matched - from - groups.Count);
         return new
         {
-            ok = true, tick, frame.Width, frame.Height, total = frame.Count, matched, from, limit, remaining,
-            next = remaining > 0 ? $"--from {from + commands.Count} --limit {limit}" : null,
-            hashChecked = before != null, spritePicking = sprites ? SpritePicking : null, commands
+            ok = true, tick, frame.Width, frame.Height, total = all.Count, matched, from, limit, remaining,
+            next = remaining > 0 ? $"--from {from + groups.Count} --limit {limit}" : null,
+            hashChecked, spritePicking = sprites ? SpritePicking : null, groups
         };
     }
 
     // Stabilize subpixel arithmetic across runtimes. Rendering and picking keep the original floats.
     private static double Pixel(float n) => Math.Round((double)n, 3) + 0d;
     private static object Point(Vector2 p) => new { x = Pixel(p.X), y = Pixel(p.Y) };
-    private static object Box(RectangleF box) =>
+    public static object Box(RectangleF box) =>
         new { x = Pixel(box.X), y = Pixel(box.Y), width = Pixel(box.Width), height = Pixel(box.Height) };
     private static string Argb(Color color) => $"#{color.ToArgb():X8}";
 
