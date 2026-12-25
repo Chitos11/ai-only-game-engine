@@ -91,6 +91,53 @@ public sealed class BindingWindowTests
         .GetMethod("Advance", BindingFlags.Instance | BindingFlags.NonPublic)!
         .Invoke(window, [TimeSpan.FromMilliseconds(ms)]);
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("F4")]
+    [InlineData("Alt")]
+    public void AltF4ClosesSunpostRegardlessOfJumpBinding(string? jumpKey) => OnUiThread(() =>
+    {
+        var config = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Sunpost/input.json")))!;
+        if (jumpKey != null) config["buttons"]!["jump"] = new JsonArray(jumpKey);
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, config.ToJsonString());
+            using var window = GameWindow.WithControls("close", new(960, 640), 60, CourierControls.Create(path),
+                (_, _) => Assert.Fail("Alt+F4 must close before the next tick"), _ => { }, () => Assert.Fail());
+            Show(window);
+            Key(window, Keys.Menu, true);
+            Assert.True(window.Pressed(Keys.Menu));
+            // WM_SYSKEYDOWN with the Alt context bit set. Posted messages do not change GetKeyState.
+            Assert.True(PostMessage(window.Handle, 0x104u, (int)Keys.F4, (1 << 29) | 1));
+            Application.DoEvents();
+            Assert.True(window.IsDisposed);
+        }
+        finally { File.Delete(path); }
+    });
+
+    [Theory]
+    [InlineData("restart")]
+    [InlineData("close")]
+    public void MappedWindowChecksItsOwnShortcutsAtCreation(string missing) => OnUiThread(() =>
+    {
+        var config = JsonNode.Parse(File.ReadAllText(Data("input.json")))!;
+        config["buttons"]!.AsObject().Remove(missing);
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, config.ToJsonString());
+            var profile = new InputProfile<Input>(path, ["right"], [], state => new Input(state.Down("right")));
+            var error = Assert.Throws<InvalidDataException>(() =>
+            {
+                using var window = GameWindow.WithControls("missing", new(320, 240), 60, profile,
+                    (_, _) => { }, _ => { }, () => { });
+            });
+            Assert.StartsWith($"$.buttons.{missing}:", error.Message);
+        }
+        finally { File.Delete(path); }
+    });
+
     [Fact]
     public void WindowKeysAdvanceTheGameAndRestartClearsPendingInputAndClock() => OnUiThread(() =>
     {
