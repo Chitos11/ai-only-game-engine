@@ -43,7 +43,7 @@ internal sealed class FrameBatch
                 foreach (var glyph in fonts.Quads)
                 {
                     var quad = c with { Kind = Shape.Sprite, Source = glyph.Source, Box = glyph.Box };
-                    Emit(quad, glyph.Image, false, transform, inv, fit, offset, size, toNdc,
+                    Emit(quad, glyph.Image, glyph.PixelAligned, transform, inv, fit, offset, size, toNdc,
                         c.Text!.PointAnchor ? null : c.Box);
                 }
                 continue;

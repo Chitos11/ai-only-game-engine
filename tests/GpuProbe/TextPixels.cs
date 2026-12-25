@@ -42,13 +42,16 @@ static partial class FontProbe
             if (!ok) failed.Add(test);
         }
 
-        Frame2D Score(float offset = 0, float scale = 1) => Scenes.List(f =>
+        Frame2D Score(float offset = 0, float scale = 1, int height = 120) => Scenes.List(f =>
         {
-            f.Rectangle(new(0, 0, 480 * scale, 120 * scale), Color.Black);
-            using var move = f.Translate(offset, offset);
+            f.Rectangle(new(0, 0, 480 * scale, height * scale), Color.Black);
+            // A fractional canvas height leaves half the spare pixel space above the text.
+            float dy = (MathF.Ceiling(height * scale) - height * scale) / 2;
+            using var move = f.Translate(offset, offset + dy);
             f.Text("HELLO 점수 12345", new(0, 0, 480 * scale, 60 * scale), "Mono", 22 * scale, Color.White);
-            f.Text("다시 시작 Hill", new(0, 60 * scale, 480 * scale, 60 * scale), "Korean", 16 * scale, Color.White);
-        }, (int)(480 * scale), (int)(120 * scale));
+            if (height > 60)
+                f.Text("다시 시작 Hill", new(0, 60 * scale, 480 * scale, 60 * scale), "Korean", 16 * scale, Color.White);
+        }, (int)(480 * scale), (int)MathF.Ceiling(height * scale));
 
         var list = Score();
         var original = device.Render(list);
@@ -59,6 +62,14 @@ static partial class FontProbe
             bool same = SameInk(original, frame);
             Console.WriteLine($"Text grid {width}x{height} offset={d} soft={Soft(frame):F4} same={same}");
             Check($"grid {width}x{height} +{d}", same);
+        }
+
+        var first = device.Render(Score(height: 60));
+        foreach (float d in new[] { 0f, .25f, .5f })
+        {
+            var shifted = device.Render(Score(d, height: 60));
+            Console.WriteLine($"Text grid 480x60 offset={d} soft={Soft(shifted):F4}");
+            Check($"single line +{d}", SameInk(first, shifted));
         }
 
         // A real 1x SDL_ttf mask is independent of the GPU layout code, so
@@ -77,7 +88,9 @@ static partial class FontProbe
             Console.WriteLine($"Text grid scale={scale} soft={Soft(large):F4} direct={Soft(direct):F4} H={Soft(mask):F4} native={expected:F4}");
             Check($"1x score {scale}", SameInk(large, direct));
             Check($"native H {scale}", Math.Abs(Soft(mask) - expected) < .0001);
-            Check($"line width {scale}", Math.Abs(InkBounds(large).Width / scale - InkBounds(original).Width) < 8);
+            int width = InkBounds(large).Width, originalWidth = InkBounds(original).Width;
+            Console.WriteLine($"Text grid width scale={scale} original={originalWidth} output={width}");
+            Check($"line width {scale}", Math.Abs(width / scale - originalWidth) < 8);
 
             FramePixels Shorten(string value) => device.Render(Scenes.List(f =>
                 f.Text(value, new(16, 0, 127, 96), "Mono", 30, Color.White)), (int)(160 * scale), (int)(96 * scale));
@@ -87,21 +100,35 @@ static partial class FontProbe
                 Same(shortened, explicitEnd));
         }
 
-        try
+        FramePixels Transform(Matrix3x2 transform) => device.Render(Scenes.List(f =>
         {
-            CheckOversize(device);
+            f.Rectangle(new(0, 0, 160, 96), Color.Black);
+            using var world = f.Transform(transform);
+            f.Text("H", new(10, 10, 50, 50), "Mono", 22, Color.White);
+        }));
+        var wide = Transform(Matrix3x2.CreateScale(1.5f, 1));
+        Check("independent scale", Math.Abs(Soft(wide) - NativeSoft(22, 108)) < .0001);
+        foreach (var axis in new[] { new Matrix3x2(-1, 0, 0, 1, 160, 0), new(1, 0, 0, -1, 0, 96),
+            new(0, 1, -1, 0, 96, 0) })
+        {
+            var turned = Transform(axis);
+            var shifted = Transform(axis * Matrix3x2.CreateTranslation(.5f, .25f));
+            Check("shifted axis", SameInk(turned, shifted) && Math.Abs(Soft(turned) - NativeSoft(22)) < .0001);
         }
+
+        try { CheckOversize(device); }
         catch (ArgumentOutOfRangeException e) { failed.Add(e.Message); }
         Require(failed.Count == 0, "pixel grid: " + string.Join(", ", failed));
     }
 
-    static double NativeSoft(float size)
+    static double NativeSoft(float size, int horizontalDpi = 72)
     {
         nint font = TTF.OpenFont(Path.Combine("artifacts", "fonts", "DejaVuSansMono.ttf"), size);
         Require(font != 0, "reference font");
         nint image = 0;
         try
         {
+            Require(TTF.SetFontSizeDPI(font, size, horizontalDpi, 72), "reference DPI");
             Require(TTF.GetGlyphMetrics(font, 'H', out int l, out int r, out int bottom, out int top, out _),
                 "reference metrics");
             image = TTF.GetGlyphImage(font, 'H', out TTF.ImageType _);

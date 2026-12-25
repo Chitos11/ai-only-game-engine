@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Numerics;
 using SDL3;
 using static SDL3.SDL;
 
@@ -11,7 +12,7 @@ public sealed partial class FrameDevice
     internal sealed partial class FontBook(FrameDevice owner)
     {
         const int Side = 512, PageLimit = 4, GlyphsPerPage = 512;
-        readonly record struct Key(Face? Face, bool Synthetic, int Size, int Code);
+        readonly record struct Key(Face? Face, bool Synthetic, Vector2 Size, int Code);
         readonly record struct Glyph(Page Page, Rectangle Source, int Left, int Top, int Advance);
         readonly Dictionary<Key, Glyph> cache = [];
         readonly List<Page> pages = [];
@@ -106,7 +107,8 @@ public sealed partial class FrameDevice
                 return cached;
             }
 
-            int w = Math.Max(4, (int)(key.Size * .65f)), h = w, left = 0, top = h, advance = w + 2;
+            int w = Math.Max(4, (int)(key.Size.X * .65f)), h = Math.Max(4, (int)(key.Size.Y * .65f));
+            int left = 0, top = h, advance = w + 2;
             nint bitmap = 0;
             try
             {

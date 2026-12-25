@@ -34,7 +34,11 @@ foreach (int code in result.MissingCodePoints) Console.WriteLine($"Missing U+{co
 
 Names are case-sensitive. The requested weight takes priority, followed by the other face in the family. A bold request with only the regular face uses synthetic bold, reported in `SyntheticBoldFonts`. Add fallback families in search order. With no usable family the command increments `SkippedText`. A missing scalar in a usable family produces a hollow square. `TruncatedLines` counts rows that did not fit the available width. Each result reports distinct values and remains valid after the next render.
 
-Labels use centered vertical alignment, explicit line breaks and a single-line ellipsis per row. A point anchor positions text relative to the center of its box without clipping to the box. The renderer composes Hangul jamo before lookup. It lays out horizontal glyphs in input order without bidirectional shaping or color emoji. Pixel size follows the larger transformed axis, up to 1024 pixels per em. Up to four 512×512 RGBA atlas pages (4 MiB per CPU or GPU copy, up to 2048 glyphs) survive a render. A large frame can temporarily pin additional pages until readback.
+Labels use centered vertical alignment, explicit line breaks and a single-line ellipsis per row. A point anchor positions text relative to the center of its box without clipping to the box. The renderer composes Hangul jamo before lookup. It lays out horizontal glyphs in input order without bidirectional shaping or color emoji. Tabs and unsupported control characters appear as squares and are reported in `MissingCodePoints`.
+
+Axis-aligned text, including reflections and quarter turns, snaps to output pixels after viewport fitting and translation. The rasterizer accepts fractional sizes and scales each axis independently. Angled and sheared text uses the larger axis and bilinear filtering. Above 1024 pixels per em, the renderer stretches the capped mask to the requested size. Large zooms can soften edges.
+
+Up to four 512×512 RGBA atlas pages (4 MiB per CPU or GPU copy, up to 2048 glyphs) survive a render. A large frame can temporarily pin additional pages until readback.
 
 See `src/Engine.Gpu/LICENSE-SDL_ttf.txt` for the native library notices.
 

@@ -1,3 +1,4 @@
+using System.Numerics;
 using SDL3;
 using static SDL3.SDL;
 
@@ -50,15 +51,21 @@ public sealed partial class FrameDevice
             catch { CloseIO(stream); throw; }
         }
 
-        public void Select(int size, bool synthetic)
+        public void Select(Vector2 size, bool synthetic)
         {
             // Changing size flushes SDL_ttf's own raster cache, independent of the GPU pages.
             if (rasterized >= 256)
             {
-                Check(TTF.SetFontSize(Handle, size == 1 ? 2 : 1));
+                Check(TTF.SetFontSizeDPI(Handle, size.X == 1 ? 2 : 1, 72, 72));
                 rasterized = 0;
             }
-            Check(TTF.SetFontSize(Handle, size));
+            // SetFontSize retains the previous DPI. Always reset both axes when
+            // switching from a stretched label to a regular one. FreeType uses
+            // 1/64 pixel units, so 72/64 pt at (64*x, 64*y) DPI gives an x by y em.
+            if (size.X == size.Y)
+                Check(TTF.SetFontSizeDPI(Handle, size.Y, 72, 72));
+            else
+                Check(TTF.SetFontSizeDPI(Handle, 72f / 64, (int)MathF.Round(size.X * 64), (int)MathF.Round(size.Y * 64)));
             TTF.SetFontStyle(Handle, synthetic ? TTF.FontStyleFlags.Bold : TTF.FontStyleFlags.Normal);
         }
 
