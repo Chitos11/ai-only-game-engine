@@ -15,7 +15,12 @@ internal sealed record Mismatch(long Tick, string Path, JsonNode? Expected, Json
 
 internal static class Checks
 {
-    public static Checkpoint[] Read(string path) => Parse(GameJson.Read<JsonElement>(path));
+    public static Checkpoint[] Read(string path)
+    {
+        var input = GameJson.Read<JsonElement>(path);
+        try { return Parse(input); }
+        catch (JsonException ex) { throw new InvalidDataException($"{ex.Path}: {ex.Message}", ex); }
+    }
 
     public static Checkpoint[] Parse(JsonElement input, string path = "$")
     {

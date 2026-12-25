@@ -166,7 +166,9 @@ public static class FrameGeometry
         if (c.Stroke == 0) return true;
         var inner = c.Box;
         inner.Inflate(-c.Stroke / 2, -c.Stroke / 2);
-        return region.Any(p => !inner.Contains(p.X, p.Y));
+        if (region.Length == 1) return !inner.Contains(region[0].X, region[0].Y);
+        // A point uses half-open edges, but a clipped area must extend past the rim.
+        return region.Any(p => p.X < inner.Left || p.X > inner.Right || p.Y < inner.Top || p.Y > inner.Bottom);
     }
 
     private static bool Segment(DrawCommand c, Vector2[] region, Vector2 a, Vector2 b, float distance)
@@ -217,31 +219,57 @@ public static class FrameGeometry
         var outer = radii + half;
         var inner = radii - half;
         bool point = region.Length == 1;
-        bool Hole(Vector2 v) => c.Stroke > 0 && inner.X > 0 && inner.Y > 0 &&
-            (point ? (v / inner).LengthSquared() < 1 : (v / inner).LengthSquared() <= 1);
+        bool hollow = c.Stroke > 0 && inner.X > 0 && inner.Y > 0;
+        bool InHole(Vector2 p)
+        {
+            double side = EllipseSide(p, center, inner);
+            return point ? side < 0 : side <= 0;
+        }
+        if (!point && hollow && region.All(InHole)) return false;
+        bool fullOval = c.Kind != Shape.Arc && c.Dashes.IsEmpty;
         foreach (var p in region)
         {
+            double side = EllipseSide(p, center, outer);
+            if (point ? side > 0 : side >= 0) continue;
+            // A convex region reaching inside the outer ellipse and outside the
+            // hole must cross the stroke, even if no vertex lies on the stroke.
+            if (!point && fullOval) return true;
+            if (hollow && InHole(p)) continue;
             var delta = p - center;
-            float distance = (delta / outer).LengthSquared();
-            if ((point ? distance > 1 : distance >= 1) || Hole(delta)) continue;
             float angle = MathF.Atan2(delta.Y / radii.Y, delta.X / radii.X);
             if (InSweep(c, angle) && (c.Dashes.IsEmpty || Ink(c, ArcLength(radii, angle), 0))) return true;
         }
-        if (region.Length == 1 || region.All(p => Hole(p - center))) return false;
-        if (c.Kind != Shape.Arc && c.Dashes.IsEmpty)
-        {
-            // Normalize the ellipse to a unit circle. Check containment and the nearest edge.
-            if (Inside(region, center)) return true;
-            for (int i = 0; i < region.Length; i++)
-            {
-                var a = (region[i] - center) / outer;
-                var ab = (region[(i + 1) % region.Length] - region[i]) / outer;
-                float t = Math.Clamp(-Vector2.Dot(a, ab) / ab.LengthSquared(), 0, 1);
-                if ((a + ab * t).LengthSquared() < 1) return true;
-            }
-            return false;
-        }
+        if (point) return false;
+        if (fullOval) return Inside(region, center) || EdgeCrossesEllipse(region, center, outer);
         return StrokeOverlaps(c, region, center, radii, inner, outer);
+    }
+
+    // Scale to a circle without dividing the coordinates. Test vertices directly:
+    // reconstructing an endpoint as a + (b - a) can move a tangent inside.
+    private static double EllipseSide(Vector2 p, Vector2 center, Vector2 radii)
+    {
+        double x = ((double)p.X - center.X) * radii.Y, y = ((double)p.Y - center.Y) * radii.X;
+        double radius = (double)radii.X * radii.Y;
+        return x * x + y * y - radius * radius;
+    }
+
+    private static bool EdgeCrossesEllipse(Vector2[] region, Vector2 center, Vector2 radii)
+    {
+        double radius = (double)radii.X * radii.Y;
+        double radius2 = radius * radius;
+        var a = region[^1];
+        foreach (var b in region)
+        {
+            double x = ((double)a.X - center.X) * radii.Y, y = ((double)a.Y - center.Y) * radii.X;
+            // Only a projection strictly between the endpoints can be closer.
+            double dx = ((double)b.X - a.X) * radii.Y, dy = ((double)b.Y - a.Y) * radii.X;
+            double length2 = dx * dx + dy * dy;
+            double projection = -(x * dx + y * dy);
+            double cross = x * dy - y * dx;
+            if (projection > 0 && projection < length2 && cross * cross < radius2 * length2) return true;
+            a = b;
+        }
+        return false;
     }
 
     // The radial overlap between a convex clip and an elliptical ring can change
@@ -335,7 +363,9 @@ public static class FrameGeometry
         return length;
     }
 
-    private static float Cross(Vector2 a, Vector2 b) => a.X * b.Y - a.Y * b.X;
+    private static double Cross(Vector2 origin, Vector2 a, Vector2 b) =>
+        ((double)a.X - origin.X) * ((double)b.Y - origin.Y) -
+        ((double)a.Y - origin.Y) * ((double)b.X - origin.X);
 
     // Within each band between vertex and crossing heights, the horizontal order
     // of all edges is fixed. Pairing the intersections implements the same even-odd
@@ -423,19 +453,27 @@ public static class FrameGeometry
     // Sutherland-Hodgman clipping, also valid for mirrored (opposite winding) clips.
     private static Vector2[] IntersectConvex(Vector2[] polygon, Vector2[] clip)
     {
-        float area = Area(clip);
-        if (area == 0) return [];
+        int winding = Math.Sign(Area(clip));
+        if (winding == 0) return [];
         var a = clip[^1];
         foreach (var b in clip)
         {
             if (polygon.Length < 3) return [];
             List<Vector2> result = [];
             var previous = polygon[^1];
-            float from = Cross(b - a, previous - a) * MathF.Sign(area);
+            double from = Cross(a, b, previous) * winding;
             foreach (var point in polygon)
             {
-                float to = Cross(b - a, point - a) * MathF.Sign(area);
-                if ((from < 0) != (to < 0)) result.Add(Vector2.Lerp(previous, point, from / (from - to)));
+                double to = Cross(a, b, point) * winding;
+                // Boundary vertices are already kept below. Interpolate only strict
+                // crossings and preserve the exact coordinate of axis-aligned edges.
+                if (from * to < 0)
+                {
+                    double t = from / (from - to);
+                    result.Add(new(
+                        a.X == b.X ? a.X : (float)(previous.X + ((double)point.X - previous.X) * t),
+                        a.Y == b.Y ? a.Y : (float)(previous.Y + ((double)point.Y - previous.Y) * t)));
+                }
                 if (to >= 0) result.Add(point);
                 previous = point;
                 from = to;
@@ -446,10 +484,10 @@ public static class FrameGeometry
         return Area(polygon) == 0 ? [] : polygon;
     }
 
-    private static float Area(Vector2[] p)
+    private static double Area(Vector2[] p)
     {
-        float area = 0;
-        for (int i = 2; i < p.Length; ++i) area += Cross(p[i - 1] - p[0], p[i] - p[0]);
+        double area = 0;
+        for (int i = 2; i < p.Length; ++i) area += Cross(p[0], p[i - 1], p[i]);
         return area;
     }
 }
