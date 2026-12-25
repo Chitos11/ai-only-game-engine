@@ -2,10 +2,10 @@
   "format": 1,
   "current": {
     "id": "M2-7",
-    "status": "ready",
-    "round": 1,
+    "status": "changes_requested",
+    "round": 2,
     "task": "ai/tasks/M2-7.md",
-    "review": null,
+    "review": "ai/reviews/M2-7.md",
     "branch": "engine/M2-7",
     "base_commit": "2b7a4283c4ce392c1a501e72d3762da86010fbd3",
     "question": null
