@@ -1,0 +1,106 @@
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Engine.Gpu;
+#if WINDOWS
+using Vortice.DXGI;
+#endif
+
+namespace DesktopCheck;
+
+internal sealed record Response(string Game, string Item, string Answer, string? Note);
+
+internal sealed class Results(bool quick, bool answersOnly)
+{
+    public bool Quick => quick;
+    public bool AnswersOnly => answersOnly;
+    public bool Completed { get; set; }
+    public string? Cpu { get; } = Processor();
+    public string? CpuReason => Cpu == null ? "No processor model available" : null;
+    public string Os => RuntimeInformation.OSDescription;
+    public string? EngineCommit { get; } = typeof(FrameDevice).Assembly
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')
+        .LastOrDefault(v => Regex.IsMatch(v, "^[a-f0-9]{40}$"));
+    public string? CommitReason => EngineCommit == null ? "Built without Git revision" : null;
+    public string? Gpu { get; set; }
+    public string? GpuReason => Gpu == null ? "No adapter name from SDL" : null;
+    public string? Driver { get; set; }
+    public string? DriverVersion { get; set; }
+    public string? DriverReason => DriverVersion == null ? "No driver version from SDL" : null;
+    public string? Resolution { get; set; }
+    public string? ResolutionReason => Resolution == null ? "No desktop mode" : null;
+    public double? RefreshHz { get; set; }
+    public string? RefreshReason => RefreshHz == null ? "No display refresh reported" : null;
+    public string Target => Quick ? "320x180" : "1920x1080";
+    bool softwareAdapter;
+    public bool Software => softwareAdapter || Hardware.IsSoftware(Gpu);
+    public bool Reference => !Quick && !Software && OperatingSystem.IsWindows() &&
+        Hardware.Matches(Cpu, Gpu, Resolution, RefreshHz);
+    public string SdlScope => "Presentation intervals including replay, drawing, submission, driver waits and pacing. CPU is main thread on-CPU time. Working set in bytes.";
+    public string? LegacyReason => OperatingSystem.IsWindows() ? null : "Windows only";
+    public string LegacyScope => "GameWindow.Refresh including paint and double buffering. No observable scanout or forced VSync. Same requested pacing. Do not compare directly.";
+    public List<Trial> Trials { get; } = [];
+    public List<Response> Answers { get; } = [];
+    public Trial? CoverageProbe { get; set; }
+
+    public void IdentifyAdapter(string name, string? version)
+    {
+        Gpu = name == "unknown" ? null : name;
+        DriverVersion = string.IsNullOrWhiteSpace(version) ? null : version;
+        softwareAdapter = false;
+#if WINDOWS
+        // D3D12 may omit a version. Look up only the adapter named by SDL, without recording IDs.
+        using var factory = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
+        for (uint i = 0; factory.EnumAdapters1(i, out var adapter).Success; i++)
+        {
+            using (adapter)
+            {
+                var info = adapter.Description1;
+                if (!string.Equals(info.Description.TrimEnd('\0'), Gpu, StringComparison.OrdinalIgnoreCase)) continue;
+                softwareAdapter = info.Flags.HasFlag(AdapterFlags.Software);
+                if (DriverVersion == null && adapter.CheckInterfaceSupport(typeof(IDXGIDevice).GUID, out long v).Success)
+                    DriverVersion = $"{(ushort)(v >> 48)}.{(ushort)(v >> 32)}.{(ushort)(v >> 16)}.{(ushort)v}";
+                break;
+            }
+        }
+#endif
+    }
+
+    static string? Processor()
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows())
+                return (Microsoft.Win32.Registry.GetValue(
+                    @"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", null) as string)?.Trim();
+            return File.ReadLines("/proc/cpuinfo").FirstOrDefault(x => x.StartsWith("model name"))?.Split(':').Last().Trim();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return null; }
+    }
+
+    static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+    readonly string file = $"desktop-check-{DateTime.UtcNow:yyyyMMdd-HHmmss-fffffff}Z.json";
+    bool created;
+
+    public void Save()
+    {
+        string temporary = file + ".tmp";
+        using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write))
+            JsonSerializer.Serialize(stream, this, Options);
+        File.Move(temporary, file, overwrite: created);
+        created = true;
+    }
+
+    public void Summary()
+    {
+        Console.WriteLine($"\n요약  {file}");
+        if (Trials.Count > 0) Console.WriteLine("장면          창       회차  요청     프레임  p99(ms)  성능  메모리");
+        static string Grade(bool? value) => value switch { true => "통과", false => "실패", _ => "—" };
+        foreach (Trial t in Trials)
+            Console.WriteLine($"{t.Scene,-12} {t.Renderer,-9} {t.Round}   {(t.RequestedVsync ? "켜기" : "끄기")}  {t.Frames,7}  {t.IntervalMs?.P99,7:F2}  " +
+                (t.Valid ? $"{Grade(t.Pass)}  {Grade(t.MemoryPass)}" : $"무효 ({t.Reason})"));
+        foreach (var group in Answers.GroupBy(a => a.Game))
+            Console.WriteLine($"{group.Key,-12} 정상 {group.Count(a => a.Answer == "y")}  이상 {group.Count(a => a.Answer == "n")}  건너뜀 {group.Count(a => a.Answer == "s")}");
+    }
+}

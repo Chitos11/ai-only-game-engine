@@ -49,10 +49,12 @@ jobs:
               sleep 1
               kill -0 "$manager"
               dotnet run --project tests/GpuProbe -c Release --no-build -- window
+              python3 -B -X utf8 tests/check_desktop.py
             '
             xvfb-run -a python3 -B -X utf8 tests/check_window.py
           else
             dotnet run --project tests/GpuProbe -c Release --no-build -- window
+            python -B -X utf8 tests/check_desktop.py
             python -B -X utf8 tests/check_window.py
           fi
 

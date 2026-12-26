@@ -41,6 +41,55 @@ continues silently. Click the pause button in SUNPOST or SKYWAY, or use P. SUNPO
 Copy that file to the same subdirectory to resume on the other OS with the same scene.
 A missing or unwritable data directory produces a notice and play can continue.
 
+### Measure the desktop and check controls
+
+From the repository root with the .NET 10 SDK, use a visible x64 desktop and run
+
+```powershell
+dotnet run --project tests/DesktopCheck -c Release
+```
+
+The check uses the existing project dependencies. After the first restore it needs no
+administrator privileges, extra tools or network service. Append `-- measure` or
+`-- controls` to run just one part. Leave the window visible for about two minutes.
+The Korean checklist then opens RELAY, SUNPOST and SKYWAY through `play --renderer sdl --vsync true`.
+Press Enter to open each game, try the listed actions, then press Esc and answer each prompt.
+Use `y` for working, `n` for a problem (optional one-line note), `s` to skip and `q` to stop.
+SUNPOST uses a fresh temporary save directory for this session and removes it on exit.
+Keep names, paths and device identifiers out of notes.
+
+Each run creates a new `desktop-check-<UTC time>.json` in the current directory.
+Answers and finished trials are saved as you go. Check `completed`, then inspect `trials` in order.
+The terminal summary shows each round separately. Rerun any `valid: false` row after addressing
+its `reason`. Minimizing, losing focus, detected occlusion or a different drawable size invalidates
+the trial. Some overlays do not take focus or generate occlusion events.
+
+* Two shuffled rounds request VSync on and off at 1920×1080. Read `vsync` for the actual mode.
+  Each scene warms up for 300 ms, then samples for two seconds. The synthetic scenes draw
+  10,000 sprites with one or alternating textures, or overlap 50 half-screen translucent sprites
+  or gradients. Game scenes advance one tick of the matching `win.json` per frame, looping as needed.
+* `intervalMs` measures consecutive submissions including pacing and driver waits.
+  `cpuMs` measures main-thread CPU time for input replay, drawing and submission before pacing.
+  OS thread timers can be coarse, especially on Windows. `drawCalls` counts 2D batches and 3D
+  draws, excluding the final blit. Read the median, nearest-rank p95 and p99, and maximum.
+  `startBytes` and `endBytes` are process working sets. Missing values have reasons.
+  GPU execution time is unavailable. The interval does not measure physical scanout.
+* Windows also runs the same game scenes through `GameWindow.Refresh` with the same pacing
+  requests. This includes the existing paint and double buffering. Native draw count and
+  compositor VSync are unknown. Keep these costs separate from SDL timings.
+* Only `reference: true` can produce a performance verdict (Windows, i7-10700, RTX 3070,
+  1920×1080 at 240 Hz). Software rendering sets `software: true`. For immediate mode,
+  `pass` requires p99 at most 16.7 ms for the sprite tests or 8.3 ms for games.
+  For synchronized games at most 1% of intervals may exceed 1.5 refresh periods
+  (`missed`, `missRatio`). Round two's `memoryPass` allows 10% growth over the same
+  scene and mode in round one. The two overdraw scenes are informational.
+
+CI uses `-- measure --quick` at 320×180 with three intervals and a separate covered-window
+probe. `-- controls --answers-only` tests input and saving without opening the games.
+Neither mode certifies hardware performance or physical controls.
+
+### Run a replay
+
 From the repository root, run the same command on either system.
 
 ```sh

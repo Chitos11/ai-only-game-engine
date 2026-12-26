@@ -8,7 +8,7 @@ namespace Engine.Gpu;
 public sealed partial class FrameDevice
 {
     // Keep 3D creation and references out of the ordinary 2D device path.
-    interface IScene : IDisposable { void Render(nint command); }
+    interface IScene : IDisposable { int Render(nint command); }
     IScene? scene;
 
     /// <summary>Draw an opaque 3D layer directly into a named sprite, before the 2D pass.</summary>
@@ -147,7 +147,7 @@ public sealed partial class FrameDevice
         {
             uint size = (uint)data.Length;
             owner.ReserveUpload(size);
-            var dst = (byte*)Need(MapGPUTransferBuffer(gpu, owner.upload, false));
+            var dst = (byte*)Need(MapGPUTransferBuffer(gpu, owner.upload, true));
             try { data.CopyTo(new Span<byte>(dst, data.Length)); }
             finally { UnmapGPUTransferBuffer(gpu, owner.upload); }
 
@@ -161,31 +161,34 @@ public sealed partial class FrameDevice
                 var to = new GPUBufferRegion { Buffer = buffer, Size = size };
                 UploadToGPUBuffer(pass, in from, in to, false);
                 EndGPUCopyPass(pass);
-                owner.Submit(ref cmd);
+                owner.Submit(ref cmd, wait: true);
                 return buffer;
             }
             catch { ReleaseGPUBuffer(gpu, buffer); throw; }
             finally { if (cmd != 0) CancelGPUCommandBuffer(cmd); }
         }
 
-        public void Render(nint command)
+        public int Render(nint command)
         {
             started = false;
             draw(this);
             if (!started) throw new InvalidOperationException("The scene must begin with a camera.");
             Encode(command);
+            return 1 + items.Count; // Sky and one indexed draw per mesh instance.
         }
 
         void Encode(nint command)
         {
-            var target = new GPUColorTargetInfo { Texture = color.Handle, LoadOp = GPULoadOp.DontCare, StoreOp = GPUStoreOp.Store };
+            var target = new GPUColorTargetInfo { Texture = color.Handle, Cycle = true, LoadOp = GPULoadOp.DontCare, StoreOp = GPUStoreOp.Store };
             var z = new GPUDepthStencilTargetInfo
             {
-                Texture = depth.Handle, ClearDepth = 1, LoadOp = GPULoadOp.Clear, StoreOp = GPUStoreOp.DontCare
+                Texture = depth.Handle, Cycle = 1, ClearDepth = 1, LoadOp = GPULoadOp.Clear,
+                StoreOp = GPUStoreOp.DontCare, StencilLoadOp = GPULoadOp.DontCare
             };
             var pass = Need(BeginGPURenderPass(command, new ReadOnlySpan<GPUColorTargetInfo>(in target), 1, in z));
             try
             {
+                // SDL records pushed uniforms per command buffer, with no shared constant buffer to cycle.
                 var constants = MemoryMarshal.AsBytes(new ReadOnlySpan<Frame>(in frame));
                 BindGPUGraphicsPipeline(pass, sky);
                 PushGPUFragmentUniformData(command, 0, constants, (uint)constants.Length);
@@ -231,7 +234,7 @@ public sealed partial class FrameDevice
                     var to = new GPUTextureTransferInfo { TransferBuffer = buffer, PixelsPerRow = Pitch(Width) / 4, RowsPerLayer = (uint)Height };
                     DownloadFromGPUTexture(pass, in from, in to);
                     EndGPUCopyPass(pass);
-                    owner.Submit(ref cmd);
+                    owner.Submit(ref cmd, wait: true);
                     var pixels = new int[Width * Height];
                     var src = (byte*)Need(MapGPUTransferBuffer(gpu, buffer, false));
                     try

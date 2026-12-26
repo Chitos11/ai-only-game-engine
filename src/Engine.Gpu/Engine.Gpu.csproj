@@ -14,6 +14,7 @@
     <PackageReference Include="SDL3-CS.Windows.TTF" Version="[3.2.2.15]" GeneratePathProperty="true" PrivateAssets="all" ExcludeAssets="all" />
     <EmbeddedResource Include="Shaders/*.spv;Shaders/*.dxil" />
     <InternalsVisibleTo Include="GpuProbe" />
+    <InternalsVisibleTo Include="DesktopCheck" />
   </ItemGroup>
   <!-- NuGet packages contain other architectures and several aliases of each .so.
        Copy one x64 file per library. The generator also needs the other host's files. -->

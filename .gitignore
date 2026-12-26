@@ -11,3 +11,5 @@ artifacts/
 *.pfx
 *.key
 *.pem
+desktop-check-*.json
+desktop-check-*.json.tmp

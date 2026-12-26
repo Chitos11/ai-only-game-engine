@@ -33,6 +33,8 @@ public sealed partial class FrameDevice : IDisposable
 
     internal string Backend => GetGPUDeviceDriver(device)!;
     internal string DeviceName => GetStringProperty(GetGPUDeviceProperties(device), "SDL.gpu.device.name", "unknown") ?? "unknown";
+    internal string? DriverVersion => GetStringProperty(GetGPUDeviceProperties(device), Props.GPUDeviceDriverVersionString, "");
+    internal int LastDrawCalls { get; private set; }
     internal int Version => GetVersion();
 
     public FrameDevice()
@@ -218,7 +220,8 @@ public sealed partial class FrameDevice : IDisposable
         nint cmd = Need(AcquireGPUCommandBuffer(device)), swap = 0;
         try
         {
-            Check(AcquireGPUSwapchainTexture(cmd, window, out swap, out uint w, out uint h));
+            // Let the swapchain bound the number of queued frames without draining the GPU.
+            Check(WaitAndAcquireGPUSwapchainTexture(cmd, window, out swap, out uint w, out uint h));
             if (swap == 0) return false;
             Prepare(frame, (int)w, (int)h);
             fonts.UploadChanges();
@@ -249,7 +252,7 @@ public sealed partial class FrameDevice : IDisposable
     FramePixels? RenderPrepared(int w, int h, ref nint cmd, nint swap, bool capture)
     {
         Resize(w, h);
-        scene?.Render(cmd);
+        LastDrawCalls = batch.Batches.Length + (scene?.Render(cmd) ?? 0);
         Stage();
         if (!batch.Vertices.IsEmpty) CopyBuffers(cmd);
         Draw(cmd);
@@ -272,7 +275,7 @@ public sealed partial class FrameDevice : IDisposable
             DownloadFromGPUTexture(pass, in from, in to);
             EndGPUCopyPass(pass);
         }
-        Submit(ref cmd);
+        Submit(ref cmd, wait: capture);
         if (!capture) return null;
         var pixels = new byte[w * h * 4];
         Read(pixels, w, h);
@@ -283,7 +286,7 @@ public sealed partial class FrameDevice : IDisposable
     {
         var targetInfo = new GPUColorTargetInfo
         {
-            Texture = target.Handle, LoadOp = GPULoadOp.Clear, StoreOp = GPUStoreOp.Store,
+            Texture = target.Handle, Cycle = true, LoadOp = GPULoadOp.Clear, StoreOp = GPUStoreOp.Store,
             ClearColor = new() { R = 6 / 255f, G = 10 / 255f, B = 20 / 255f, A = 1 }
         };
         var pass = Need(BeginGPURenderPass(cmd, new ReadOnlySpan<GPUColorTargetInfo>(in targetInfo), 1, 0));
@@ -311,7 +314,7 @@ public sealed partial class FrameDevice : IDisposable
         disposed = true;
         if (device != 0)
         {
-            WaitForGPUIdle(device);
+            WaitIdle();
             scene?.Dispose();
             fonts.Dispose();
             if (readback != 0) ReleaseGPUTransferBuffer(device, readback);

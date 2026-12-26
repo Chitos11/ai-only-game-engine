@@ -63,13 +63,21 @@ public sealed partial class FrameDevice
         capacity = info.Size;
     }
 
+    internal int IdleWaits { get; private set; }
+
+    bool WaitIdle()
+    {
+        IdleWaits++;
+        return WaitForGPUIdle(device);
+    }
+
     // Submit consumes the command buffer even on failure. Readback and image uploads are synchronous.
-    void Submit(ref nint cmd)
+    void Submit(ref nint cmd, bool wait)
     {
         var submitted = cmd;
         cmd = 0;
         Check(SubmitGPUCommandBuffer(submitted));
-        Check(WaitForGPUIdle(device));
+        if (wait) Check(WaitIdle());
     }
 
     unsafe Texture Upload(int w, int h, ReadOnlySpan<byte> rgba)
@@ -84,7 +92,8 @@ public sealed partial class FrameDevice
         int w = image.Width, h = image.Height;
         int pitch = (int)Pitch(w);
         ReserveUpload((uint)(pitch * h));
-        var destination = (byte*)Need(MapGPUTransferBuffer(device, upload, false));
+        // Even synchronous uploads share this source with earlier queued frames.
+        var destination = (byte*)Need(MapGPUTransferBuffer(device, upload, true));
         try
         {
             for (int y = 0; y < h; ++y)
@@ -101,7 +110,7 @@ public sealed partial class FrameDevice
             var to = Region(image);
             UploadToGPUTexture(pass, in from, in to, false);
             EndGPUCopyPass(pass);
-            Submit(ref cmd);
+            Submit(ref cmd, wait: true);
         }
         finally { if (cmd != 0) CancelGPUCommandBuffer(cmd); }
     }
@@ -114,7 +123,7 @@ public sealed partial class FrameDevice
         Reserve(ref vertices, ref vertexCapacity, (uint)v.Length, GPUBufferUsageFlags.Vertex);
         Reserve(ref commands, ref commandCapacity, (uint)d.Length, GPUBufferUsageFlags.GraphicsStorageRead);
         ReserveUpload(checked((uint)(d.Length + v.Length)));
-        var dst = (byte*)Need(MapGPUTransferBuffer(device, upload, false));
+        var dst = (byte*)Need(MapGPUTransferBuffer(device, upload, true));
         try
         {
             d.CopyTo(new Span<byte>(dst, d.Length));
@@ -128,11 +137,11 @@ public sealed partial class FrameDevice
         var pass = Need(BeginGPUCopyPass(cmd));
         var from = new GPUTransferBufferLocation { TransferBuffer = upload };
         var to = new GPUBufferRegion { Buffer = commands, Size = (uint)MemoryMarshal.AsBytes(batch.Data).Length };
-        UploadToGPUBuffer(pass, in from, in to, false);
+        UploadToGPUBuffer(pass, in from, in to, true);
         from.Offset = to.Size;
         to.Buffer = vertices;
         to.Size = (uint)MemoryMarshal.AsBytes(batch.Vertices).Length;
-        UploadToGPUBuffer(pass, in from, in to, false);
+        UploadToGPUBuffer(pass, in from, in to, true);
         EndGPUCopyPass(pass);
     }
 

@@ -23,6 +23,8 @@ internal static partial class WindowProbe
             Timing();
             Interpolation();
         }
+        Presentation(false);
+        Presentation(true);
         SkyTests.RunWindow();
         Pixels();
         Memory();

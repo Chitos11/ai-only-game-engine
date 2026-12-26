@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <StartupObject>DesktopCheck.Program</StartupObject>
+    <TargetFramework Condition="'$(OS)' == 'Windows_NT' Or '$(ProbeWindows)' == 'true'">net10.0-windows</TargetFramework>
+    <UseWindowsForms Condition="'$(TargetFramework)' == 'net10.0-windows'">true</UseWindowsForms>
+    <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Engine.Gpu/Engine.Gpu.csproj" />
+    <ProjectReference Include="../../samples/Relay.Game/Relay.Game.csproj;../../samples/Sunpost.Game/Sunpost.Game.csproj;../../samples/Skyway.Game/Skyway.Game.csproj" />
+    <!-- Build each real play command with its own data directory. -->
+    <ProjectReference Include="../../samples/Relay/Relay.csproj;../../samples/Sunpost/Sunpost.csproj;../../samples/Skyway/Skyway.csproj"
+                      ReferenceOutputAssembly="false" Private="false" />
+    <Compile Include="../../samples/Relay/RelayFrame.cs;../../samples/Sunpost/CityFrame.cs;../../samples/Sunpost/CourierArt.cs;../../samples/Skyway/SkyFrame.cs;../../samples/Skyway/SkyScene.cs" />
+    <None Include="../../samples/Relay/data/fonts.json" Link="data/fonts.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../assets/fonts/*.otf" Link="data/fonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+    <ProjectReference Include="../../src/Engine.Windows/Engine.Windows.csproj;../../src/Engine.Direct3D11/Engine.Direct3D11.csproj" />
+    <Compile Include="../../samples/Sunpost/CityView.Windows.cs;../../samples/Skyway/SkyView.Windows.cs;../../samples/Skyway/Program*.cs;../../samples/Skyway/SkySounds.cs" />
+    <Using Include="DesktopCheck" />
+    <None Include="../../src/Engine.Direct3D11/Shaders/Surface.hlsl" Link="data/Surface.hlsl" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

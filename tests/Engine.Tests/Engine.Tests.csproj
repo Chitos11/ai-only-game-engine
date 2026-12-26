@@ -9,6 +9,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" PrivateAssets="all" />
     <Using Include="Xunit" />
     <Compile Include="../FrameProbes/EmptyShapes.cs" Link="EmptyShapes.cs" />
+    <Compile Include="../DesktopCheck/Trial.cs" Link="Trial.cs" />
     <Compile Include="../../templates/starter/Demo.cs" Link="starter/Demo.cs" />
     <Compile Include="../../samples/Relay/RelaySounds.cs;../../samples/Sunpost/CourierSounds.cs;../../samples/Skyway/SkySounds.cs" Link="sounds/%(Filename)%(Extension)" />
     <None Include="../../samples/Relay/data/pickup.wav" Link="data/pickup.wav" CopyToOutputDirectory="PreserveNewest" />

@@ -18,9 +18,11 @@ def run(*args, code=0, env=None):
 
 
 def city_test(app, project):
-    def steps(label, args, slot):
+    def steps(label, args, slot, scratch=None):
         trace = project / (label + ".log")
         env = dict(os.environ, PROBE_CITY="1", PROBE_LOG=str(trace), PROBE_SLOT=str(slot))
+        if scratch:
+            env["SUNPOST_DESKTOP_CHECK"] = scratch
         if os.name != "nt":
             env["XDG_DATA_HOME"] = str(slot)
             if not slot:
@@ -33,6 +35,13 @@ def city_test(app, project):
     assert "저장 완료" in sdl[65] and "불러오기 완료" in sdl[70] and "True" in sdl[70]
     assert sdl[65].split()[:2] == sdl[70].split()[:2] and "False" in sdl[72]
     assert "꺼짐" in sdl[22] and "켜짐" in sdl[75]
+    original = project / "player/AIOnlyGameEngine/Sunpost/journey-v2.json"
+    original.parent.mkdir(parents=True)
+    original.write_bytes(b"player's save")
+    with tempfile.TemporaryDirectory(prefix="desktop-check-") as folder:
+        isolated = steps("isolated", ["--renderer", "sdl"], project / "player", Path(folder).name)
+        assert original.read_bytes() == b"player's save"
+        assert isolated == sdl and (Path(folder) / "AIOnlyGameEngine/Sunpost/journey-v2.json").is_file()
     unavailable = steps("missing", ["--renderer", "sdl"], "")
     assert "확인" in unavailable[65] and "확인" in unavailable[70]
     if os.name == "nt":
