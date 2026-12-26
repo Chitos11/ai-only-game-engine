@@ -218,10 +218,8 @@ internal static class Program
 
             {"name":"start","replay":"data/win.json","observe":[0,1]}
 
-        Add --case start to isolate it. Use unique names and project-relative paths.
-        Supply replay or inline inputs, plus checks (file or array), observe (ticks), or both.
-        Initialize state in Load on the World or game. Avoid static fields and persistent files.
-        If --case differs, check for leaks.
+        Use unique names and project-relative paths. Pair replay or inputs with checks, observe or both.
+        Initialize World in Load. Avoid static state and shared files. Check --case start for leaks.
 
         ## Linux and Windows
 
@@ -234,6 +232,7 @@ internal static class Program
             dotnet run -- input --keys D,Space
 
         {{(template == "starter" ? ImageInstructions : SoundInstructions) + "\n"}}Check data/level.json. Keep entities in spawn order.
+        For multiple scenes, see docs/scenes.md in the engine repo. Use --scene LIST --start-scene NAME.
 
             dotnet run -- validate --scene data/level.json
 

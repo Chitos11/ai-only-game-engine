@@ -39,6 +39,10 @@ public sealed partial class ComponentRegistry
 
     public int Count => _names.Count;
 
+    internal Type ResourceType(string name) =>
+        _names.TryGetValue(name, out var entry) && entry.Resource ? entry.Type
+            : throw new InvalidDataException($"Unknown resource '{name}' in CarryResources.");
+
     public void Register<T>(string name, int version = 1, bool runtimeOnly = false) where T : notnull =>
         Register(typeof(T), name, version, false, runtimeOnly, static (_, entity, value) => entity!.Add((T)value));
 
@@ -168,6 +172,12 @@ public sealed partial class ComponentRegistry
             {
                 node["minimum"] = range.Minimum;
                 node["maximum"] = range.Maximum;
+            }
+            if (context.PropertyInfo?.AttributeProvider is MemberInfo field && field.IsDefined(typeof(SceneReferenceAttribute)))
+            {
+                if (context.PropertyInfo.PropertyType != typeof(string))
+                    throw new InvalidOperationException("Mark string fields with SceneReference.");
+                node["sceneReference"] = true;
             }
             return node;
         }

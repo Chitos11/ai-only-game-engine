@@ -148,6 +148,12 @@ public sealed partial class ComponentRegistry
                 var info = Json.GetTypeInfo(type);
                 if (input.ValueKind == JsonValueKind.Object)
                 {
+                    // Check the fully merged value, including defaults on omitted marked fields.
+                    foreach (var property in info.Properties)
+                        if (property.AttributeProvider is MemberInfo member &&
+                            member.IsDefined(typeof(SceneReferenceAttribute)) &&
+                            actual.TryGetProperty(property.Name, out var target) && target.ValueKind == JsonValueKind.String)
+                            _errors.Reference(at.Field(property.Name), target.GetString()!);
                     foreach (var field in input.EnumerateObject())
                     {
                         var child = at.Field(field.Name);

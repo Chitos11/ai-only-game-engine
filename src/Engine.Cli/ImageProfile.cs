@@ -1,6 +1,6 @@
 using System.Globalization;
-using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Engine.Rendering;
 
 namespace Engine.Cli;
@@ -12,21 +12,9 @@ public sealed class ImageProfile(string manifest)
 
     public SpriteImages Load() => images.Value;
 
-    // Keep discovery for older projects byte-compatible. Help must not decode textures or require a valid PNG.
-    internal bool UsesAnimationFields()
-    {
-        try
-        {
-            string full = Path.GetFullPath(manifest);
-            using var stream = File.OpenRead(AssetPath.Resolve(Path.GetDirectoryName(full)!, Path.GetFileName(full), "Image", "JSON"));
-            using var doc = JsonDocument.Parse(stream);
-            return doc.RootElement.TryGetProperty("images", out var sheets) &&
-                sheets.EnumerateObject().Any(s => s.Value.ValueKind == JsonValueKind.Object &&
-                    (s.Value.TryGetProperty("grid", out _) || s.Value.TryGetProperty("clips", out _)));
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException
-            or ArgumentException or InvalidOperationException or JsonException or NotSupportedException) { return false; }
-    }
+    private sealed record ClipPage(bool Ok, string Name, string Clip, int Fps, bool Loop, int TickRate,
+        long LengthUnits, Int128 LengthTicks, int Total, int From, int Limit, int Remaining,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Next, object[] Frames);
 
     internal object Query(Dictionary<string, string> options, Func<int> tickRate)
     {
@@ -39,31 +27,24 @@ public sealed class ImageProfile(string manifest)
         if (options.TryGetValue("--name", out var name))
         {
             var match = entries.FirstOrDefault(sheet => sheet.Name == name);
-            if (match == null)
-            {
-                if (detail || entries.Any(s => s.Grid != null || s.Clips.Count > 0))
-                    throw Unknown("--name", name, entries.Select(s => s.Name), entries.Count);
-                throw new KeyNotFoundException($"Unknown image '{name}'.");
-            }
+            if (match == null) throw Unknown("--name", name, entries.Select(s => s.Name), entries.Count);
             if (detail)
             {
                 if (!match.Clips.TryGetValue(selected!, out var clip))
                     throw Unknown("--clip", selected!, match.Clips.Keys, match.Clips.Count);
                 int rate = tickRate();
-                int take = options.ContainsKey("--limit") ? limit : clip.Count;
-                var frames = Enumerable.Range(0, clip.Count).Skip(from).Take(take).Select(index =>
+                var frames = Enumerable.Range(0, clip.Count).Skip(from).Take(limit).Select(index =>
                 {
                     var frame = clip[index];
                     var startTick = clip.StartTick(index, rate);
                     return new { index, frame.Region, frame.Source, frame.Duration, frame.StartUnits,
                         startTick, skipped = startTick == clip.StartTick(index + 1, rate) };
                 }).ToArray();
-                return new
-                {
-                    ok = true, name, clip = selected, clip.Fps, clip.Loop, tickRate = rate,
-                    clip.LengthUnits, lengthTicks = clip.StartTick(clip.Count, rate),
-                    total = clip.Count, from, remaining = Math.Max(0, clip.Count - from - frames.Length), frames
-                };
+                int left = Math.Max(0, clip.Count - from - frames.Length);
+                string? next = left == 0 ? null :
+                    $"--name {Quote(name)} --clip {Quote(selected!)} --from {from + frames.Length} --limit {limit}";
+                return new ClipPage(true, name, selected!, clip.Fps, clip.Loop, rate, clip.LengthUnits,
+                    clip.StartTick(clip.Count, rate), clip.Count, from, limit, left, next, frames);
             }
             entries = [match];
         }
@@ -74,6 +55,9 @@ public sealed class ImageProfile(string manifest)
             ok = true, total, from, limit, remaining,
             next = remaining > 0 ? $"--from {from + page.Length} --limit {limit}" : null, images = page
         };
+
+        static string Quote(string key) => key.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.')
+            ? key : "'" + key.Replace("'", "'\"'\"'") + "'";
 
         int Number(string key, int fallback)
         {
@@ -96,7 +80,7 @@ public sealed class ImageProfile(string manifest)
         return new { s.Name, s.File, s.Pixels.Width, s.Pixels.Height, regions, s.Sha256, s.Grid, clips };
     }
 
-    internal static JsonNode Schema(bool animation)
+    internal static JsonNode Schema()
     {
         var schema = JsonNode.Parse("""
         {
@@ -125,7 +109,6 @@ public sealed class ImageProfile(string manifest)
           }
         }
         """)!;
-        if (!animation) return schema;
         var fields = schema["properties"]!["images"]!["additionalProperties"]!["properties"]!;
         fields["grid"] = JsonNode.Parse("""
             {"type":"object","additionalProperties":false,"required":["width","height"],

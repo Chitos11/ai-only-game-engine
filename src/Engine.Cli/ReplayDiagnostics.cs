@@ -17,10 +17,16 @@ internal sealed class ReplayDiagnostics
 
     public void Warn(string field, string message) => _warnings.Add((field, message));
 
-    public void CheckScene(string recorded, string current, bool allow)
+    public void CheckScene(ReplayMetadata metadata, string current, SceneList? list, bool allow)
     {
-        if (recorded == current) return;
-        string message = $"Replay sceneHash {recorded} differs from current sceneHash {current}.";
+        var original = metadata.SceneHashes;
+        string[] changed = original == null || list == null ? [] :
+            original.Keys.Union(list.Hashes.Keys).Where(key =>
+                original.GetValueOrDefault(key) != list.Hashes.GetValueOrDefault(key)).Order(StringComparer.Ordinal).ToArray();
+        if (metadata.SceneHash == current && changed.Length == 0 && (original == null) == (list == null)) return;
+        string message = $"Replay sceneHash {metadata.SceneHash} differs from current sceneHash {current}.";
+        if (changed.Length > 0) message += $" Changed scenes: {string.Join(", ", changed)}.";
+        else if (list != null && original != null) message += $" The default start scene changed to '{list.Start}'.";
         if (!allow) throw new ReplayMismatch("sceneHash", message + " Use --scene-mismatch allow to replay anyway.");
         _warnings.Add(("sceneHash", message));
     }

@@ -1,11 +1,13 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Engine.Core;
 
 namespace Engine.Cli;
 
 internal sealed record TraceComparison(bool Ok, long ComparedTicks, long? Tick, long? LastEqualTick,
     object Conditions, object? Input, TraceEnd BeforeEnd, TraceEnd AfterEnd, int DifferenceCount,
-    IReadOnlyList<object> Differences);
+    IReadOnlyList<object> Differences,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? FirstSceneTick = null);
 
 internal sealed class TraceDiff
 {
@@ -36,7 +38,7 @@ internal sealed class TraceDiff
 
         var diff = new TraceDiff();
         long compared = 0;
-        long? lastEqual = null, firstState = null, firstInput = null;
+        long? lastEqual = null, firstState = null, firstInput = null, firstScene = null;
         object? input = null;
         using var left = before.Frames().GetEnumerator();
         using var right = after.Frames().GetEnumerator();
@@ -56,6 +58,7 @@ internal sealed class TraceDiff
                     firstInput = x.Tick;
                     input = new { x.Tick, before = x.Input, after = y.Input };
                 }
+                if (firstScene == null && x.Scene != y.Scene) firstScene = x.Tick;
                 if (firstState == null)
                 {
                     diff.CompareState(x, y, selection.IsFiltered());
@@ -70,7 +73,7 @@ internal sealed class TraceDiff
         long? endDifference = before.End == after.End ? null : Math.Min(before.End.Tick, after.End.Tick);
         long? tick = firstState ?? firstInput ?? endDifference;
         return new(tick == null, compared, tick, lastEqual, conditions, input, before.End, after.End,
-            diff._count, diff._differences);
+            diff._count, diff._differences, firstScene);
     }
 
     private void Add(object difference)
@@ -80,6 +83,10 @@ internal sealed class TraceDiff
 
     private void CompareState(TraceFrame before, TraceFrame after, bool filtered)
     {
+        if (before.Scene != after.Scene)
+            Add(new { kind = "scene", before = before.Scene, after = after.Scene });
+        if (before.SceneStartTick != after.SceneStartTick)
+            Add(new { kind = "sceneStartTick", before = before.SceneStartTick, after = after.SceneStartTick });
         var left = before.Entities.ToDictionary(e => e.Id, StringComparer.Ordinal);
         var right = after.Entities.ToDictionary(e => e.Id, StringComparer.Ordinal);
         var oldOrder = before.Entities.Select(e => e.Id).Where(right.ContainsKey).ToArray();

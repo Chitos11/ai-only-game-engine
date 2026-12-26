@@ -68,7 +68,7 @@ public sealed class SkyGame : SystemSimulation<Drive>
     }
 
     public static SkyGame Load(string path) => new(File.ReadAllText(path));
-    public SkyGame Restart() => new(_sceneJson);
+    public SkyGame Restart() => RestartScenes() ? this : new(_sceneJson);
 
     public SkyGame(string sceneJson) : base(60)
     {

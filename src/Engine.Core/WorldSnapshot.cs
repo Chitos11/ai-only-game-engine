@@ -12,7 +12,9 @@ public sealed partial class ComponentRegistry
 {
     private sealed record SnapshotEntity(string Id, long Order, IReadOnlyDictionary<string, JsonElement> Components);
     private sealed record Snapshot(int Format, long Tick, long NextOrder, IReadOnlyDictionary<string, int> Types,
-        SnapshotEntity[] Entities, IReadOnlyDictionary<string, JsonElement> Resources);
+        SnapshotEntity[] Entities, IReadOnlyDictionary<string, JsonElement> Resources,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Scene = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? SceneStartTick = null);
 
     private static readonly JsonSerializerOptions SnapshotJson = GameJson.CopyOptions();
 
@@ -180,7 +182,7 @@ public sealed partial class ComponentRegistry
         }
     }
 
-    internal byte[] Save(World world, long tick)
+    internal byte[] Save(World world, long tick, string? scene = null, long sceneStartTick = 0)
     {
         var types = new Dictionary<string, int>(StringComparer.Ordinal);
         var errors = new List<string>();
@@ -236,6 +238,11 @@ public sealed partial class ComponentRegistry
             values.Add(_resources[type], value, null);
         values.WriteTo(writer);
         writer.WriteEndObject();
+        if (scene != null)
+        {
+            writer.WriteString("scene", scene);
+            writer.WriteNumber("sceneStartTick", sceneStartTick);
+        }
         writer.WriteNumber("tick", tick);
         writer.WriteStartObject("types");
         foreach (var name in types.Keys.Order(StringComparer.Ordinal)) writer.WriteNumber(name, types[name]);
@@ -336,13 +343,18 @@ public sealed partial class ComponentRegistry
         }
     }
 
-    internal (World World, long Tick) Restore(ReadOnlySpan<byte> bytes)
+    internal (World World, long Tick, string? Scene, long SceneStartTick) Restore(ReadOnlySpan<byte> bytes,
+        SceneList? scenes = null)
     {
         try
         {
             var snapshot = JsonSerializer.Deserialize<Snapshot>(bytes, SnapshotJson)
                 ?? throw new InvalidDataException("Expected a snapshot document.");
-            return (BuildWorld(snapshot), snapshot.Tick);
+            if (scenes == null ? snapshot.Scene != null || snapshot.SceneStartTick != null :
+                snapshot.Scene == null || !scenes.Sources.ContainsKey(snapshot.Scene) ||
+                snapshot.SceneStartTick is null or < 0 || snapshot.SceneStartTick > snapshot.Tick)
+                throw new InvalidDataException("Invalid snapshot scene or sceneStartTick.");
+            return (BuildWorld(snapshot), snapshot.Tick, snapshot.Scene, snapshot.SceneStartTick ?? 0);
         }
         catch (Exception ex) when (ex is not (InvalidDataException or OutOfMemoryException))
         {

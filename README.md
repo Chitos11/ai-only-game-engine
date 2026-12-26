@@ -32,6 +32,8 @@ Both systems support `describe`, `validate`, `run`, `verify`, `inspect`, `snapsh
 
 In games with a window use `dotnet run -- play --record round.json` to save a new v2 recording. Replay it on either system with `dotnet run -- run --replay round.json`. Keep the original scene. The bundled v1 input arrays also work. See [recording and replay](docs/hybrid.md#recording-and-replay) for the file format, compatibility checks and seed support.
 
+For multiple levels, use a [scene list](docs/scenes.md) with `--scene LIST` and choose an entry point with `--start-scene NAME`.
+
 Use [live scene editing](docs/scene-watch.md) to change scene values in an open SDL window and replay your inputs automatically.
 
 Before editing, run `dotnet run -- trace --replay data/win.json --out before.jsonl`.

@@ -68,7 +68,7 @@ public sealed class RelayGame : SystemSimulation<Move>
     }
 
     public static RelayGame Load(string path) => new(File.ReadAllText(path));
-    public RelayGame Restart() => new(_sceneJson);
+    public RelayGame Restart() => RestartScenes() ? this : new(_sceneJson);
 
     public RelayGame(string sceneJson) : base(60)
     {

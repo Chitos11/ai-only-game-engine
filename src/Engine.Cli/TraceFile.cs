@@ -11,7 +11,9 @@ internal sealed record TraceHeader(int Format, string EngineVersion, string Game
 
 internal sealed record TraceFrame(long Tick, string Hash, IReadOnlyList<InspectedEntity> Entities,
     IReadOnlyDictionary<string, JsonElement> Resources,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? Input = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? Input = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Scene = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? SceneStartTick = null);
 
 internal sealed record TraceEnd(long Tick, string Reason,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Exception = null);
@@ -112,6 +114,9 @@ internal sealed class TraceFile : TraceSource, IDisposable
             }
 
             var frame = root.Deserialize<TraceFrame>(Json)!;
+            if (frame.Scene == null ? root.TryGetProperty("scene", out _) || root.TryGetProperty("sceneStartTick", out _) :
+                string.IsNullOrWhiteSpace(frame.Scene) || frame.SceneStartTick is null or < 0 || frame.SceneStartTick > frame.Tick)
+                throw new InvalidDataException($"Invalid scene at tick {frame.Tick}.");
             if (finalOnly || frame.Tick < 0 || frame.Tick > selection.To ||
                 (last == null ? frame.Tick > selection.From : frame.Tick <= last || frame.Tick - last > selection.Every))
                 throw new InvalidDataException($"Unexpected trace tick {frame.Tick}.");

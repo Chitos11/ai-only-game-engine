@@ -257,5 +257,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         run("publish", "src/Engine.Tool", "-c", "Release", "-o", root / "sdk")
+        from check_scenes import check
+        check(root / "sdk/engine.dll", root / "scenes", window=True)
         for name in ("starter", "relay", "sunpost", "skyway", "action2d"):
             game(root / "sdk/engine.dll", name, root / name)

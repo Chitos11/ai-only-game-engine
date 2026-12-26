@@ -253,7 +253,8 @@ def projects():
         templates = cli(tool, "templates")["templates"]
         require(set(templates) == {"starter", "relay", "sunpost", "skyway"}, templates)
         manifest = {}
-        queries = {}
+        from check_scenes import check
+        queries = {"scene-tick-hashes": check(tool, Path(temp) / "scenes")}
         for key in [*templates, "action2d"]:
             project = Path(temp) / ("New " + key)
             template = "sunpost" if key == "action2d" else key
@@ -284,6 +285,9 @@ def projects():
             build(project, "-p:EngineHeadless=false")
             build(project, "-p:EngineHeadless=true", "--no-restore")
             if key == "starter":
+                require("--clip" in cli(app, "--help")["commands"]["images"], "Missing --clip")
+                fields = cli(app, "describe")["images"]["properties"]["images"]["additionalProperties"]["properties"]
+                require("grid" in fields and "clips" in fields, "Missing image schema")
                 from check_images import check_starter
                 queries["starter-images"] = check_starter(project, Path(temp) / "published-images")
             print(f"{key} passed standalone checks")

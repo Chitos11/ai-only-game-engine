@@ -36,7 +36,7 @@ internal sealed class Demo : Simulation<Input>
         });
     }
 
-    public Demo Restart() => new(_scene);
+    public Demo Restart() => RestartScenes() ? this : new(_scene);
 
     protected override void Update(Input input)
     {

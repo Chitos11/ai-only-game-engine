@@ -35,7 +35,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     public required Func<string, TGame> Load { get; init; }
     /// <summary>Optional loader for games that initialize engine.random from a CLI or replay seed.</summary>
     public Func<string, long, TGame>? LoadWithSeed { get; init; }
-    /// <summary>Opt in to scene watching by constructing a fresh game from the exact JSON text and seed.</summary>
+    /// <summary>Opt in to lists and watching by constructing a fresh game from the exact JSON text and seed.</summary>
     public Func<string, long, TGame>? LoadSceneText { get; init; }
     public required Func<TGame, string?, object> Inspect { get; init; }
     /// <summary>Use the game's registration method to discover components without loading a scene.</summary>
@@ -72,15 +72,14 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         }
         catch (GameFailure failure) when (failure.Error is SpriteImageException sprite)
         {
-            bool suggest = Images?.Load().Entries.Any(s => s.Grid != null || s.Clips.Count > 0) == true;
-            var allowed = suggest ? ImageError.Suggestions(sprite.Image ?? "", sprite.Allowed) : sprite.Allowed;
+            var allowed = ImageError.Suggestions(sprite.Image ?? "", sprite.Allowed);
             var body = JsonObject.Create(GameJson.ToElement(new
             {
                 ok = false, error = sprite.Message, exception = sprite.GetType().Name, tick = sprite.Tick ?? failure.Tick, failure.Phase,
                 sprite.Index, sprite.Entity, sprite.Image, allowed, failure.RecordingSaved, failure.RecordingError,
                 issueGuide = IssueReport.Support
             }))!;
-            if (suggest) body["allowedCount"] = sprite.Allowed.Count;
+            body["allowedCount"] = sprite.Allowed.Count;
             error.Write(diagnostics.Serialize(body) + "\n");
             return 3;
         }
@@ -187,11 +186,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         if (DrawFrame != null && Render is { Fonts: not null })
             commands["render"] = ["--scene", "--replay", "--ticks", "--out", "--size"];
         if (Controls != null) commands["input"] = ["--keys", "--stick", "--input"];
-        bool animation = Images != null &&
-            (args.FirstOrDefault() == "images" || (args.FirstOrDefault() is null or "help" or "--help" or "describe")
-                && Images.UsesAnimationFields());
-        if (Images != null) commands["images"] = animation
-            ? ["--name", "--from", "--limit", "--clip"] : ["--name", "--from", "--limit"];
+        if (Images != null) commands["images"] = ["--name", "--from", "--limit", "--clip"];
         if (Sounds != null) commands["sound"] = ["--scene", "--replay", "--ticks", "--name", "--from", "--limit"];
         if (Play != null) commands["play"] = ["--scene", "--record"];
         if (Window != null) commands["play"] = ["--scene", "--record", "--renderer", "--vsync"];
@@ -211,6 +206,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         {
             if (flags.Contains("--replay")) commands[name] = [.. flags, "--scene-mismatch"];
             if (LoadWithSeed != null && flags.Contains("--scene")) commands[name] = [.. commands[name], "--seed"];
+            if (LoadSceneText != null && flags.Contains("--scene")) commands[name] = [.. commands[name], "--start-scene"];
         }
         if (args.Length == 0 || args[0] is "help" or "--help")
             return new { ok = true, commands, support = IssueReport.Support, defaultScene = DefaultScene,
@@ -272,12 +268,14 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 scene = SceneType == null ? registry?.DescribeScene() : GameJson.Schema(SceneType),
                 replay = Replay<TInput>.Schema(), checks = Checks.Schema(Sounds?.Names),
                 cases = VerificationCase<TInput>.Schema(LoadWithSeed != null, Sounds?.Names) };
-            if (DrawFrame == null && Controls == null && Sounds == null && Images == null) return description;
+            if (DrawFrame == null && Controls == null && Sounds == null && Images == null && LoadSceneText == null)
+                return description;
             var result = JsonObject.Create(GameJson.ToElement(description))!;
+            if (LoadSceneText != null) result["sceneList"] = SceneList.Schema();
             if (DrawFrame != null) result["frame"] = FrameQuery.Description;
             if (commands.ContainsKey("render")) result["fonts"] = GameJson.Schema(Render!.Fonts!);
             if (Controls != null) result["inputBindings"] = InputQuery.Schema();
-            if (Images != null) result["images"] = ImageProfile.Schema(animation);
+            if (Images != null) result["images"] = ImageProfile.Schema();
             if (Sounds != null) result["sounds"] = SoundFiles.Schema(Sounds.Names);
             return result;
         }
@@ -318,7 +316,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             using var before = TraceFile.Open(path);
             if (options.TryGetValue("--after", out var other))
             {
-                if (options.ContainsKey("--scene") || requested != null)
+                if (options.ContainsKey("--scene") || options.ContainsKey("--start-scene") || requested != null)
                     throw new ArgumentException("--scene and --seed require --replay in diff.");
                 using var after = TraceFile.Open(other);
                 return TraceDiff.Compare(before, after);
@@ -398,21 +396,30 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             ReplayDiagnostics.CheckSeed(recorded.Seed, requestedSeed);
         long seed = recorded?.Seed ?? requestedSeed ?? 0;
         string scene = options.GetValueOrDefault("--scene", DefaultScene);
-        string? hash = null;
+        var list = LoadSceneText != null && File.Exists(scene) ? SceneQuery.List(scene) : null;
+        string? start = options.GetValueOrDefault("--start-scene");
+        if (list != null && watchOutput != null)
+            throw new ArgumentException("--watch supports a single scene file only. Remove --watch to use a scene list.");
+        if (start != null && list == null) throw new ArgumentException("--start-scene requires a scene list.");
+        if (recorded?.StartScene != null && start != null && recorded.StartScene != start)
+            throw new ReplayMismatch("startScene", $"Replay startScene '{recorded.StartScene}' differs from '{start}'.");
+        string? hash = list?.Hash;
         if (recorded != null || (options.ContainsKey("--record") && watchOutput == null) || command is "trace" or "diff" ||
             command == "validate" && replay == null)
         {
             // Some legacy loaders accept a logical scene name without a backing file.
-            hash = File.Exists(scene) ? SceneHash.FromFile(scene) : SceneHash.Compute(Encoding.UTF8.GetBytes(scene));
+            hash ??= File.Exists(scene) ? SceneHash.FromFile(scene) : SceneHash.Compute(Encoding.UTF8.GetBytes(scene));
             if (recorded != null)
-                diagnostics.CheckScene(recorded.SceneHash, hash, options.ContainsKey("--scene-mismatch"));
+                diagnostics.CheckScene(recorded, hash, list, options.ContainsKey("--scene-mismatch"));
         }
 
         TGame game;
         SceneWatch<TGame, TInput>? watch = null;
         try
         {
-            if (watchOutput != null)
+            if (list != null)
+                game = Simulation<TInput>.FromScenes(list, json => LoadSceneText!(json, seed), recorded?.StartScene ?? start);
+            else if (watchOutput != null)
                 watch = new(scene, seed, LoadSceneText!, watchOutput, out game, DrawFrame == null ? null :
                     next => FrameQuery.Record<TGame, TInput>(next, DrawFrame, out _, Images?.Load()));
             else game = LoadWithSeed == null ? Load(scene) : LoadWithSeed(scene, seed);
@@ -423,8 +430,10 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         {
             var initial = watch?.Metadata ?? (hash == null ? null : ReplayMetadata.Capture(game, hash));
             if (recorded != null) diagnostics.CheckGame(recorded, initial!);
-            return RunGame(game, command, options, replay?.Inputs ?? test?.Inputs ?? [], initial, diagnostics, before,
+            var result = RunGame(game, command, options, replay?.Inputs ?? test?.Inputs ?? [], initial, diagnostics, before,
                 test, observations, perf, watch);
+            return list != null && command is "run" or "inspect" or "snapshot" or "trace" or "frame" or "scene" or "validate"
+                ? SceneQuery.WithScene(game, command, result) : result;
         }
         catch (Exception ex) when (IsGameError(ex))
         {
@@ -504,6 +513,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 body["device"] = window.Device;
                 body["vsync"] = window.Vsync;
                 body["tick"] = game.Tick;
+                if (game.Scene != null) body["scene"] = game.Scene;
                 body["finished"] = game.Finished;
                 body["state"] = JsonNode.Parse(State().GetRawText());
                 body["hash"] = game.StateHash();

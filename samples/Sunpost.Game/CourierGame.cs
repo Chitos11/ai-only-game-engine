@@ -76,7 +76,7 @@ public sealed class CourierGame : SystemSimulation<Control>
     }
 
     public static CourierGame Load(string path) => new(File.ReadAllText(path));
-    public CourierGame Restart() => new(SceneJson);
+    public CourierGame Restart() => RestartScenes() ? this : new(SceneJson);
 
     public CourierGame(string sceneJson) : base(60)
     {

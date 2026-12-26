@@ -43,6 +43,18 @@ public sealed class World
 
     public World() => Entities = _ordered.AsReadOnly();
 
+    // Only the selected resource values go through the snapshot contract. Entities and
+    // unselected values remain untouched, even if the destination fails during setup.
+    internal void CopyResourcesFrom(World source, Type[] types, ComponentRegistry registry)
+    {
+        var selected = new World();
+        foreach (var type in types)
+            if (source._resources.TryGetValue(type, out var value)) selected._resources.Add(type, value);
+        if (selected._resources.Count == 0) return;
+        var copies = registry.Restore(registry.Save(selected, 0)).World;
+        foreach (var (type, value) in copies._resources) _resources[type] = value;
+    }
+
     public void AddResource<T>(T value) where T : notnull
     {
         ArgumentNullException.ThrowIfNull(value);

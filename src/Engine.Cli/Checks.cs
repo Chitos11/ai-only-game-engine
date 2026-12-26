@@ -9,7 +9,7 @@ namespace Engine.Cli;
 internal sealed record SoundCondition(string? Name = null, long? Count = null);
 
 internal sealed record Checkpoint(long Tick, JsonObject? Expect = null, FrameCondition[]? Frame = null,
-    SoundCondition[]? Sound = null);
+    SoundCondition[]? Sound = null, string? Scene = null);
 
 internal sealed record Mismatch(long Tick, string Path, JsonNode? Expected, JsonNode? Actual, bool Missing = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? LastTick = null)
@@ -75,7 +75,9 @@ internal static class Checks
                         throw Invalid(field + ".count", "Expected a non-negative sound count.");
                 }
             }
-            if (check is { Expect: null, Frame: null, Sound: null }) throw Invalid($"[{i}]", rule);
+            if (item.TryGetProperty("scene", out _) && string.IsNullOrWhiteSpace(check.Scene))
+                throw Invalid($"[{i}].scene", "Expected a non-empty scene name.");
+            if (check is { Expect: null, Frame: null, Sound: null, Scene: null }) throw Invalid($"[{i}]", rule);
             previous = check.Tick;
         }
         return checks;
@@ -107,10 +109,11 @@ internal static class Checks
         checks["minItems"] = 1;
         checks["description"] = "Strictly increasing checkpoint ticks.";
         var item = checks["items"]!;
-        item["anyOf"] = sounds == null ? Alternatives("expect", "frame") : Alternatives("expect", "frame", "sound");
+        item["anyOf"] = sounds == null ? Alternatives("expect", "frame", "scene") : Alternatives("expect", "frame", "sound", "scene");
         var fields = item["properties"]!;
         fields["tick"]!["minimum"] = 0;
         fields["tick"]!["maximum"] = long.MaxValue;
+        fields["scene"] = new JsonObject { ["type"] = "string", ["pattern"] = @"\S" };
         fields["expect"] = new JsonObject { ["type"] = "object", ["minProperties"] = 1 };
         fields["frame"] = new JsonObject { ["type"] = "array", ["minItems"] = 1, ["items"] = condition };
         if (sounds == null) fields.AsObject().Remove("sound");
@@ -154,6 +157,8 @@ internal static class Checks
                 j++;
             }
             if (check == null) continue;
+            if (check.Scene != null && check.Scene != game.Scene)
+                return new Mismatch(tick, "scene", check.Scene, game.Scene);
             if (check.Expect != null && Compare(tick, check.Expect, state) is { } mismatch) return mismatch;
             if (check.Frame is { } conditions)
             {

@@ -38,10 +38,24 @@ public class SceneWatchTests(ITestOutputHelper log) : IDisposable
             return JsonNode.Parse(output.ToString())!;
         }
         var enabled = Describe(true, "sdl");
+        var disabled = Describe(false, "sdl");
+        foreach (var (name, options) in enabled["commands"]!.AsObject())
+        {
+            var args = options!.AsArray();
+            if (!args.Any(arg => (string?)arg == "--scene")) continue;
+            Assert.Equal("--start-scene", (string?)args.Last());
+            Assert.DoesNotContain("--start-scene", disabled["commands"]![name]!.ToJsonString());
+            args.RemoveAt(args.Count - 1);
+        }
+        if (command == "describe")
+        {
+            Assert.NotNull(enabled["sceneList"]!["properties"]!["scenes"]);
+            enabled.AsObject().Remove("sceneList");
+        }
         var flags = enabled["commands"]!["play"]!.AsArray();
         Assert.Equal("--watch", (string?)flags.Last());
         flags.RemoveAt(flags.Count - 1);
-        Assert.True(JsonNode.DeepEquals(enabled, Describe(false, "sdl")));
+        Assert.True(JsonNode.DeepEquals(enabled, disabled));
         Assert.DoesNotContain("--watch", Describe(true, "other").ToJsonString());
     }
 

@@ -1,10 +1,38 @@
 using System.Globalization;
+using System.Text.Json.Nodes;
 using Engine.Core;
 
 namespace Engine.Cli;
 
 internal static class SceneQuery
 {
+    public static SceneList? List(string path)
+    {
+        string full = Path.GetFullPath(path);
+        string directory = Path.GetDirectoryName(full)!;
+        return SceneList.Parse(File.ReadAllText(full), relative =>
+        {
+            // The manifest itself and every nested segment follow the same link and spelling policy.
+            AssetPath.Resolve(directory, Path.GetFileName(full), "Scene", "JSON");
+            return File.ReadAllText(AssetPath.Resolve(directory, relative, "Scene", "JSON"));
+        });
+    }
+
+    public static JsonObject WithScene<T>(Simulation<T> game, string command, object result)
+    {
+        var body = JsonObject.Create(GameJson.ToElement(result))!;
+        body["scene"] = game.Scene;
+        body["sceneStartTick"] = game.SceneStartTick;
+        if (command is "scene" or "validate")
+        {
+            body["startScene"] = game.StartScene;
+            body["defaultStart"] = game.Scenes!.Start;
+            body["scenes"] = JsonNode.Parse(GameJson.Write(game.SceneSummaries));
+            body["unreachable"] = JsonNode.Parse(GameJson.Write(game.UnreachableScenes));
+        }
+        return body;
+    }
+
     public static object Read<T>(Simulation<T> game, Dictionary<string, string> options)
     {
         string? name = options.GetValueOrDefault("--prefab"), id = options.GetValueOrDefault("--entity");

@@ -33,6 +33,7 @@ internal sealed class TraceRun<TInput>(Simulation<TInput> game, Func<TInput> nex
                 string hash = game.StateHash();
                 var state = game.Components.Inspect(game.World);
                 var frame = _filter.Select(game.Tick, game.Tick == 0 ? null : GameJson.ToElement(input), hash, state);
+                if (game.Scene != null) frame = frame with { Scene = game.Scene, SceneStartTick = game.SceneStartTick };
                 if (final || (game.Tick - selection.From) % selection.Every == 0)
                 {
                     pending = null;

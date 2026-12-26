@@ -93,7 +93,9 @@ Draw sorts by ascending layer and keeps submission order within each layer. Cons
 
 ## Scene lifetime, input and sound
 
-Use SceneSet.Load between ticks. It builds the incoming world before unloading the previous worlds. Pass additive to retain them. Persistent survives scene changes. Keep serializable per-room flags in a game-owned SaveSlot. Prefab.Spawn calls your component factory for each instance. Own acquired resources with Scene.Own to release them in reverse order. AcquireAsync shares simultaneous loads for an ID and releases the asset after its last lease. Use thread-safe data for asynchronous loading. Upload GPU resources on the renderer thread.
+For new games, use [scene lists and tick-boundary transitions](scenes.md) for a single active world with replay, snapshots and inspection.
+
+For existing experimental games, use SceneSet.Load between ticks. It builds the incoming world before unloading the previous worlds. Pass additive to retain them. Persistent survives scene changes. Keep serializable per-room flags in a game-owned SaveSlot. Prefab.Spawn calls your component factory for each instance. Own acquired resources with Scene.Own to release them in reverse order. AcquireAsync shares simultaneous loads for an ID and releases the asset after its last lease. Use thread-safe data for asynchronous loading. Upload GPU resources on the renderer thread.
 
 Start with `data/input.json`. Run `dotnet run -- input --keys D,Pad.A` or `dotnet run -- input --stick Pad.LeftX=0.7` to see the game input. Use `describe` for the allowed names and `validate` to check the file. Edit the on-screen hints separately if you change controls.
 

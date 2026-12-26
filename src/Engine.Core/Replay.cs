@@ -9,14 +9,22 @@ namespace Engine.Core;
 public sealed record ReplayMetadata(string EngineVersion, string GameVersion, string SceneHash, int TickRate,
     long? Seed = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? StartScene { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, string>? SceneHashes { get; init; }
+
     public static ReplayMetadata Capture<T>(Simulation<T> game, string sceneHash)
     {
         static string Version(Assembly assembly) =>
             (assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
                 ?? assembly.GetName().Version!.ToString()).Split('+')[0];
 
-        return new(Version(typeof(Simulation<>).Assembly), Version(game.GetType().Assembly), sceneHash,
-            game.TickRate, game.World.HasResource<RandomStreams>() ? game.World.GetResource<RandomStreams>().Seed : null);
+        return new(Version(typeof(Simulation<>).Assembly), Version(game.GetType().Assembly), game.Scenes?.Hash ?? sceneHash,
+            game.TickRate, game.World.HasResource<RandomStreams>() ? game.World.GetResource<RandomStreams>().Seed : null)
+        {
+            StartScene = game.StartScene, SceneHashes = game.Scenes?.Hashes
+        };
     }
 }
 
@@ -24,7 +32,10 @@ public sealed record ReplayMetadata(string EngineVersion, string GameVersion, st
 public sealed record Replay<TInput>(Segment<TInput>[] Inputs, ReplayMetadata? Metadata = null) where TInput : struct
 {
     private sealed record Document(int Format, string EngineVersion, string GameVersion, string SceneHash,
-        int TickRate, [property: JsonPropertyOrder(1)] Segment<TInput>[] Inputs,
+        int TickRate,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StartScene = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, string>? SceneHashes = null,
+        [property: JsonPropertyOrder(1), JsonRequired] Segment<TInput>[] Inputs = null!,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? Seed = null);
 
     public int Format => Metadata == null ? 1 : 2;
@@ -50,7 +61,13 @@ public sealed record Replay<TInput>(Segment<TInput>[] Inputs, ReplayMetadata? Me
             if (doc.Format != 2) throw new InvalidDataException("Expected replay format 2.");
             if (doc.Seed == null && root.TryGetProperty("seed", out _))
                 throw new InvalidDataException("Omit seed when the game has no engine.random resource.");
-            var metadata = new ReplayMetadata(doc.EngineVersion, doc.GameVersion, doc.SceneHash, doc.TickRate, doc.Seed);
+            if (doc.StartScene == null && root.TryGetProperty("startScene", out _) ||
+                doc.SceneHashes == null && root.TryGetProperty("sceneHashes", out _))
+                throw new InvalidDataException("Omit startScene and sceneHashes for a single scene.");
+            var metadata = new ReplayMetadata(doc.EngineVersion, doc.GameVersion, doc.SceneHash, doc.TickRate, doc.Seed)
+            {
+                StartScene = doc.StartScene, SceneHashes = doc.SceneHashes
+            };
             return new Replay<TInput>(doc.Inputs, metadata).Validate();
         }
         catch (JsonException ex) { throw new InvalidDataException(ex.Message, ex); }
@@ -70,7 +87,7 @@ public sealed record Replay<TInput>(Segment<TInput>[] Inputs, ReplayMetadata? Me
         Validate();
         if (Metadata is { } m)
             GameJson.Write(stream, new Document(Format, m.EngineVersion, m.GameVersion, m.SceneHash, m.TickRate,
-                Inputs, m.Seed));
+                m.StartScene, m.SceneHashes, Inputs, m.Seed));
         else
             GameJson.Write(stream, Inputs);
     }
@@ -84,6 +101,11 @@ public sealed record Replay<TInput>(Segment<TInput>[] Inputs, ReplayMetadata? Me
             throw new InvalidDataException("Expected engineVersion and gameVersion.");
         if (m.SceneHash is not { Length: 64 } || m.SceneHash.Any(c => !char.IsAsciiHexDigitLower(c)))
             throw new InvalidDataException("Expected sceneHash to be 64 lowercase hexadecimal characters.");
+        if (m.SceneHashes == null ? m.StartScene != null :
+            string.IsNullOrWhiteSpace(m.StartScene) || !m.SceneHashes.ContainsKey(m.StartScene) ||
+            m.SceneHashes.Any(p => string.IsNullOrWhiteSpace(p.Key) || p.Value is not { Length: 64 } ||
+                p.Value.Any(c => !char.IsAsciiHexDigitLower(c))))
+            throw new InvalidDataException("Expected startScene and a hash for each named scene.");
         if (m.TickRate <= 0) throw new InvalidDataException("Expected a positive tickRate.");
         if (m.Seed is < 0 or > RandomStreams.MaxSeed)
             throw new InvalidDataException($"Expected seed from 0 to {RandomStreams.MaxSeed}.");
@@ -107,6 +129,16 @@ public sealed record Replay<TInput>(Segment<TInput>[] Inputs, ReplayMetadata? Me
         fields["tickRate"]!["minimum"] = 1;
         fields["tickRate"]!["maximum"] = int.MaxValue;
         fields["seed"] = new JsonObject { ["type"] = "integer", ["minimum"] = 0, ["maximum"] = RandomStreams.MaxSeed };
+        fields["startScene"] = new JsonObject { ["type"] = "string", ["pattern"] = @"\S" };
+        fields["sceneHashes"] = new JsonObject
+        {
+            ["type"] = "object", ["minProperties"] = 1,
+            ["additionalProperties"] = new JsonObject { ["type"] = "string", ["pattern"] = "^[0-9a-f]{64}$" }
+        };
+        document["dependentRequired"] = new JsonObject
+        {
+            ["startScene"] = new JsonArray("sceneHashes"), ["sceneHashes"] = new JsonArray("startScene")
+        };
         fields["inputs"] = new JsonObject { ["$ref"] = "#/$defs/segments" };
         return new JsonObject
         {

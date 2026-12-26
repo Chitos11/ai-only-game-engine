@@ -5,7 +5,8 @@ namespace Engine.Core;
 public sealed record SceneError(string Path, string Message,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Entity = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Component = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Allowed = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Allowed = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Scene = null);
 
 public sealed class SceneLoadException : Exception
 {
@@ -46,6 +47,14 @@ public sealed class SceneValidation
 
     internal SceneValidation() { }
 
+    internal HashSet<(SceneLocation Location, string Target)>? References { get; private set; }
+
+    internal void Reference(SceneLocation at, string target)
+    {
+        var (source, _) = Origin(at);
+        (References ??= []).Add((source, target));
+    }
+
     /// <summary>Some input could not be installed. Check available values without inferring missing ones.</summary>
     public bool HasInputErrors { get; internal set; }
 
@@ -70,9 +79,7 @@ public sealed class SceneValidation
     internal void SetOrigin(SceneLocation target, SceneLocation source) =>
         (_origins ??= new(StringComparer.Ordinal))[target.Path] = source;
 
-    // Only supplied values and game rules use provenance. Required members and constructor
-    // failures are properties of the completed entity, even if a definition supplied every field.
-    internal void SuppliedError(SceneLocation location, string message, int? order = null)
+    private (SceneLocation Location, int? Order) Origin(SceneLocation location)
     {
         if (_origins != null && location.Entity != null)
         {
@@ -82,12 +89,19 @@ public sealed class SceneValidation
                 if (!_origins.TryGetValue(path[..end], out var source)) continue;
                 if (source.Entity != null) break;
                 location = source with { Path = source.Path + path[end..] };
-                if (!(_reported ??= []).Add((location.Path, message))) return;
-                order = _positions.GetValueOrDefault(location.Path, _positions.GetValueOrDefault(source.Path, _next));
-                break;
+                return (location, _positions.GetValueOrDefault(location.Path, _positions.GetValueOrDefault(source.Path, _next)));
             }
         }
-        Add(location, message, order: order);
+        return (location, null);
+    }
+
+    // Only supplied values and game rules use provenance. Required members and constructor
+    // failures are properties of the completed entity, even if a definition supplied every field.
+    internal void SuppliedError(SceneLocation location, string message, int? order = null)
+    {
+        var (source, position) = Origin(location);
+        if (position != null && !(_reported ??= []).Add((source.Path, message))) return;
+        Add(source, message, order: position ?? order);
     }
 
     internal void Mark(SceneLocation location) => _positions.TryAdd(location.Path, _next++);

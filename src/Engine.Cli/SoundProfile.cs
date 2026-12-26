@@ -28,7 +28,8 @@ public sealed class SoundProfile<TGame, TInput> where TGame : Simulation<TInput>
     public sealed class Session
     {
         private readonly TGame _game;
-        private readonly SoundRule<TGame> _rule;
+        private readonly SoundProfile<TGame, TInput> _profile;
+        private SoundRule<TGame> _rule;
         private readonly Action<string> _emit;
         private readonly List<string> _requests = [];
         private long _lastTick;
@@ -36,6 +37,7 @@ public sealed class SoundProfile<TGame, TInput> where TGame : Simulation<TInput>
         internal Session(SoundProfile<TGame, TInput> profile, TGame game)
         {
             _game = game;
+            _profile = profile;
             _lastTick = game.Tick;
             _emit = name =>
             {
@@ -78,10 +80,12 @@ public sealed class SoundProfile<TGame, TInput> where TGame : Simulation<TInput>
             {
                 if (tick != _lastTick + 1)
                     throw new InvalidOperationException("Collect sounds after each update and restart the session on load.");
-                bool check = checkpoint || tick == 1 || tick % _game.TickRate == 0 || _game.Finished;
+                bool entering = _game.Scene != null && _game.SceneStartTick == tick;
+                bool check = entering || checkpoint || tick == 1 || tick % _game.TickRate == 0 || _game.Finished;
                 string? before = check ? Hash() : null;
                 _requests.Clear();
-                _rule(_game, _emit);
+                if (entering) _rule = _profile._start(_game);
+                else _rule(_game, _emit);
                 CheckState(tick, before);
                 _lastTick = tick;
                 return _requests;

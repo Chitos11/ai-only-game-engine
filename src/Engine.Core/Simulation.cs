@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 namespace Engine.Core;
 
 /// <summary>Tick is the number of completed updates. Input for tick zero advances to tick one.</summary>
-public abstract class Simulation<TInput>
+public abstract partial class Simulation<TInput>
 {
     private static readonly object FailureKey = new();
     private int _updateDepth;
@@ -30,16 +30,25 @@ public abstract class Simulation<TInput>
     {
         if (_restoring) throw new InvalidOperationException("Cannot step while restoring a snapshot.");
         if (Finished) return;
+        if (Scenes != null && _updateDepth != 0) throw new InvalidOperationException("Nested scene update.");
         _updateDepth++;
-        try { Update(input); }
+        try
+        {
+            Update(input);
+            if (_requested != null) Enter(_requested, Tick + 1);
+            else Tick++;
+        }
         catch (Exception error) when (error is not OutOfMemoryException && !error.Data.IsReadOnly)
         {
             // Preserve the exception type and stack for callers outside the CLI, too.
             error.Data[FailureKey] = Tick + 1;
             throw;
         }
-        finally { _updateDepth--; }
-        Tick++;
+        finally
+        {
+            _requested = null;
+            _updateDepth--;
+        }
     }
 
     /// <summary>Initialize an empty simulation from a registered scene. Only publish a validated world.</summary>
@@ -48,7 +57,11 @@ public abstract class Simulation<TInput>
         EnsureBetweenTicks();
         if (Tick != 0 || World.NextOrder != 0 || World.Resources.Count != 0)
             throw new InvalidOperationException("Load a scene into a new, empty world.");
-        World = Components.CreateWorldFromScene(json, validate);
+        World = Components.CreateWorldFromScene(json, (world, errors) =>
+        {
+            _references = errors.References;
+            validate?.Invoke(world, errors);
+        });
         _sceneSource = json;
     }
 
@@ -57,14 +70,14 @@ public abstract class Simulation<TInput>
     {
         if (_sceneSource == null) throw new InvalidDataException("This game does not load a common scene.");
         if (Tick != 0) throw new InvalidOperationException("Inspect the scene at startup.");
-        return Components.InspectScene(_sceneSource, entityId);
+        return Components.InspectScene(Scene == null ? _sceneSource : Scenes!.Sources[Scene], entityId);
     }
 
     /// <summary>Capture a complete tick as deterministic UTF-8 JSON. The caller owns the bytes.</summary>
     public byte[] SaveSnapshot()
     {
         EnsureBetweenTicks();
-        return Components.Save(World, Tick);
+        return Components.Save(World, Tick, Scene, SceneStartTick);
     }
 
     public static string HashSnapshot(ReadOnlySpan<byte> snapshot) =>
@@ -79,12 +92,12 @@ public abstract class Simulation<TInput>
         _restoring = true;
         try
         {
-            var previous = (World, Tick);
-            (World, Tick) = Components.Restore(snapshot);
+            var previous = (World, Tick, Scene, SceneStartTick);
+            (World, Tick, Scene, SceneStartTick) = Components.Restore(snapshot, Scenes);
             try { OnRestored(); }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                (World, Tick) = previous;
+                (World, Tick, Scene, SceneStartTick) = previous;
                 OnRestored();
                 throw new InvalidDataException($"Cannot reconnect restored world: {ex.Message}", ex);
             }

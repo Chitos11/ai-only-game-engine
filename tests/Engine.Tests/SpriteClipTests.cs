@@ -71,6 +71,53 @@ public sealed class SpriteClipTests(ITestOutputHelper log) : IDisposable
 
     private int lineLength;
 
+    [Fact]
+    public void DiscoveryAndSuggestionsWorkBeforeAddingAnimation()
+    {
+        var cli = Game(Sheet("\"regions\":{}"));
+        Assert.Contains("--clip", Read(cli, "--help")["commands"]!["images"]!.ToJsonString());
+        var schema = Read(cli, "describe")["images"]!.ToJsonString();
+        Assert.Contains("\"grid\"", schema);
+        Assert.Contains("\"clips\"", schema);
+        var error = Read(cli, "images --name herp", 2)["errors"]![0]!;
+        Assert.Equal("hero", (string?)error["allowed"]![0]);
+        Assert.Equal(1, (int)error["allowedCount"]!);
+    }
+
+    [Fact]
+    public void MaximumClipPagesThroughEveryCellInOrder()
+    {
+        var ranges = Enumerable.Repeat(new { from = 0, to = 4095 }, 16);
+        var cli = Game(Sheet("""
+            "grid":{"width":1,"height":1},"clips":
+            """ + GameJson.Write(new { run = new { fps = 60, loop = true, frames = ranges } }), 64, 64));
+        const string query = "--name hero --clip run";
+        var page = Read(cli, "images " + query);
+        log.WriteLine($"65536 frames: {lineLength} chars in first page");
+        Assert.Equal(100, page["frames"]!.AsArray().Count);
+        int seen = 0;
+        while (true)
+        {
+            Assert.Equal(seen, (int)page["from"]!);
+            Assert.Equal(100, (int)page["limit"]!);
+            foreach (var row in page["frames"]!.AsArray())
+            {
+                Assert.Equal(seen, (int)row!["index"]!);
+                Assert.Equal((seen % 4096).ToString(), (string?)row["region"]);
+                Assert.Equal(seen++, (int)row["startTick"]!);
+            }
+            Assert.Equal(65536 - seen, (int)page["remaining"]!);
+            if (page["next"] == null) break;
+            Assert.Equal($"{query} --from {seen} --limit 100", (string?)page["next"]);
+            page = Read(cli, "images " + (string?)page["next"]);
+        }
+        Assert.Equal(65536, seen);
+        Assert.False(page.AsObject().ContainsKey("next"));
+        var beyond = Read(cli, "images " + query + " --from 70000");
+        Assert.Empty(beyond["frames"]!.AsArray());
+        Assert.False(beyond.AsObject().ContainsKey("next"));
+    }
+
     private JsonNode Read(GameCli<Actor, Input> game, string args, int code = 0) => Read(game, args.Split(' '), code);
 
     private JsonNode Read(GameCli<Actor, Input> game, string[] args, int code = 0)

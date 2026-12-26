@@ -228,7 +228,9 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>
             }
             audio?.Pump();
             if (Surface.Suspended) { Delay(16); continue; }
-            if (session.DrawBetweenTicks is { } draw) draw(frame, clock.Fraction);
+            // The previous sample belongs to another world, even for a self-transition.
+            if (session.DrawBetweenTicks is { } draw && (Game.Scene == null || Game.Tick != Game.SceneStartTick))
+                draw(frame, clock.Fraction);
             else session.DrawFrame(Game, frame);
             frame.End();
             if (!Surface.Present(frame)) Delay(4);
