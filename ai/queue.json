@@ -1,13 +1,13 @@
 {
   "format": 1,
   "current": {
-    "id": "M2-5d",
+    "id": "M2-5e",
     "status": "ready",
     "round": 1,
-    "task": "ai/tasks/M2-5d.md",
+    "task": "ai/tasks/M2-5e.md",
     "review": null,
-    "branch": "engine/M2-5d",
-    "base_commit": "051b7c39647ca7298df3f686711d71b974fc8917",
+    "branch": "engine/M2-5e",
+    "base_commit": "ed47d0c5f934de10b78d0041b689c86dda27b217",
     "question": null
   },
   "next": [],
@@ -136,6 +136,10 @@
     {
       "id": "M2-5c",
       "commit": "051b7c39647ca7298df3f686711d71b974fc8917"
+    },
+    {
+      "id": "M2-5d",
+      "commit": "ed47d0c5f934de10b78d0041b689c86dda27b217"
     }
   ]
 }
