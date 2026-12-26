@@ -321,9 +321,13 @@ public sealed class SpriteClipTests(ITestOutputHelper log) : IDisposable
         Assert.Equal(2, (int)replay["commands"]![0]!["clipIndex"]!);
         var prev = game;
         File.WriteAllText(Scene, Pose(3));
-        for (int i = 0; i < 1000 && game == prev; i++)
+        // Polling advances a simulated clock. The file read still needs a real worker.
+        var wait = Stopwatch.StartNew();
+        long now = 0;
+        while (game == prev)
         {
-            watch.Pump(200 * i, (g, _) => game = g);
+            Assert.True(wait.Elapsed < TimeSpan.FromSeconds(10), "No watched scene replacement");
+            watch.Pump(now += 200, (g, _) => game = g);
             Thread.Sleep(1);
         }
         Assert.NotSame(prev, game);

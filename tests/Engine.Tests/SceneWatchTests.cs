@@ -61,11 +61,7 @@ public class SceneWatchTests(ITestOutputHelper log) : IDisposable
         {
             output.GetStringBuilder().Clear();
             File.WriteAllText(FileName, text);
-            for (int i = 0; i < 150 && output.GetStringBuilder().Length == 0; i++)
-            {
-                watch.Pump(now += 150, Replace);
-                Thread.Sleep(2);
-            }
+            Until(watch, Replace, () => output.GetStringBuilder().Length != 0);
             Assert.True(output.GetStringBuilder().Length > 0, "Missing scene result");
             return JsonNode.Parse(output.ToString())!;
         }
