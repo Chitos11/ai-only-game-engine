@@ -42,6 +42,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     public InputProfile<TInput>? Controls { get; init; }
     public SoundProfile<TGame, TInput>? Sounds { get; init; }
     public Action<TGame, Frame2D>? DrawFrame { get; init; }
+    public RenderCommand? Render { get; init; }
     public Action<TGame, string>? Capture { get; init; }
     public string[] Renderers { get; init; } = [];
     public Func<string, string?, IGameView<TGame, TInput>>? OpenView { get; init; }
@@ -153,6 +154,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         }
         if (DrawFrame != null)
             commands["frame"] = ["--scene", "--replay", "--ticks", "--entity", "--name", "--at", "--from", "--limit", "--detail", "--groups"];
+        if (DrawFrame != null && Render is { Fonts: not null })
+            commands["render"] = ["--scene", "--replay", "--ticks", "--out", "--size"];
         if (Controls != null) commands["input"] = ["--keys", "--stick", "--input"];
         if (Sounds != null) commands["sound"] = ["--scene", "--replay", "--ticks", "--name", "--from", "--limit"];
         if (Play != null) commands["play"] = ["--scene", "--record"];
@@ -183,6 +186,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         string command = args[0];
         if (!commands.TryGetValue(command, out var allowed))
         {
+            if (command == "render" && Render?.Unavailable is { } reason) throw new ArgumentException(reason);
             if (command is "play" or "capture")
                 throw new ArgumentException($"'{command}' requires a Windows build with presentation support.");
             throw new ArgumentException($"Unknown command '{command}'. Use --help.");
@@ -209,6 +213,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             if (DrawFrame == null && Controls == null && Sounds == null) return description;
             var result = JsonObject.Create(GameJson.ToElement(description))!;
             if (DrawFrame != null) result["frame"] = FrameQuery.Description;
+            if (commands.ContainsKey("render")) result["fonts"] = GameJson.Schema(Render!.Fonts!);
             if (Controls != null) result["inputBindings"] = InputQuery.Schema();
             if (Sounds != null) result["sounds"] = SoundFiles.Schema(Sounds.Names);
             return result;
@@ -397,6 +402,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             return PlayRecorded(game, target, initial!, play, view);
         }
         string? path = options.GetValueOrDefault("--out");
+        if (command == "render" && !string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("render requires --out FILE.png.");
         if (command == "capture" && !string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("capture requires --out FILE.png.");
         if (command == "snapshot" && path != null &&
@@ -454,6 +461,21 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         Advance(ticks);
         if (command == "sound") return log!.Result(game.Tick);
         if (command == "frame") return FrameQuery.Read<TGame, TInput>(game, DrawFrame!, options);
+        if (command == "render")
+        {
+            string image = Path.GetFullPath(path!);
+            var frame = FrameQuery.Record<TGame, TInput>(game, DrawFrame!, out bool hashChecked);
+            var (width, height) = RenderCommand.Size(options.GetValueOrDefault("--size"), frame);
+            var current = State();
+            var info = Render!.Save(frame, width, height, image);
+            foreach (string warning in info.Warnings) diagnostics.Warn("render", warning);
+            return new
+            {
+                ok = true, game.Tick, game.Finished, state = current, hashChecked, image, width, height,
+                info.Driver, info.Device, info.SkippedText, info.TruncatedLines, info.MissingFonts,
+                info.MissingCodePoints, info.Fallbacks, info.SyntheticBoldFonts
+            };
+        }
         if (command == "inspect")
         {
             var result = game.Components.Inspect(game.World, options.GetValueOrDefault("--entity"),

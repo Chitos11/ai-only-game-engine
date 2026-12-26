@@ -1,6 +1,40 @@
 # Offscreen Frame2D rendering
 
-`Engine.Gpu` targets .NET 10. It uses SDL GPU on Vulkan (Linux) or D3D12 (Windows). No window, 3D scene renderer, input, audio or game command is included. The samples and generated games retain their existing dependencies.
+`Engine.Gpu` targets .NET 10. It uses SDL GPU on Vulkan (Linux) or D3D12 (Windows). RELAY, SUNPOST and starter use it for a single PNG on x64. SKYWAY needs a separate 3D pass and explains that limitation if asked to render. Desktop play and capture still use their existing renderers and system fonts.
+
+## Save a PNG
+
+From a generated game folder, run
+
+```sh
+dotnet run -- render --scene data/level.json --replay data/win.json --ticks 120 --out frame.png
+```
+
+Use a new file name with a `.png` extension. A completed file moves into place only after encoding. The default size is the logical frame. Set `--size 1280x720` to fit it to another canvas (1 to 16384 per axis, subject to available device memory). The CLI applies the same replay, scene mismatch and optional seed rules as capture. It checks for mutations during drawing with the same guard as `frame`. The response includes `tick`, `finished`, `state`, `hashChecked`, absolute `image`, `width`, `height`, `driver` and `device`. Keep machine paths private when reporting results.
+
+Read `warnings` for fixes when text is skipped, substituted by name, missing glyphs or shortened. Inspect `skippedText`, `truncatedLines`, `missingFonts`, `missingCodePoints`, `fallbacks` and `syntheticBoldFonts` for details. Listed names and synthetic bold are expected. Missing native libraries or a missing driver produce exit code 2. Other CLI commands can run without SDL.
+
+In a game with a `DrawFrame` callback, set `Render = Engine.Gpu.Offscreen.Command()` on the CLI. For sprites pass a registration callback such as `device => device.RegisterImage("tiles", width, height, rgba)`. SDL loads on demand. SUNPOST supplies the same RGBA bytes for the Windows bitmap and the offscreen sprite.
+
+### Configure game fonts
+
+Edit `data/fonts.json` and rebuild to copy game data, or edit the published copy. The `fonts` schema is part of `describe`. A minimal mapping looks like this.
+
+```json
+{
+  "fonts": [
+    { "name": "Segoe UI", "file": "data/fonts/NotoSansKR-Regular.otf", "bold": false, "fallback": 1 },
+    { "name": "Malgun Gothic", "file": "data/fonts/NotoSansKR-Regular.otf" },
+    { "name": "Consolas", "file": "data/fonts/NotoSansKR-Regular.otf" }
+  ]
+}
+```
+
+Paths are relative to the deployed game root. Keep files inside it without symbolic links. Omit `bold` for a regular face. Assign positive, unique `fallback` numbers in search order, once per family. Missing configuration skips text with a warning. Broken entries fail with a line or entry location.
+
+The SDK and samples bundle the unchanged [Noto Sans KR Regular](../assets/fonts/NOTICE.txt) from Sans2.004 under the [SIL Open Font License 1.1](../assets/fonts/LICENSE). They copy the same source bytes at build time. No font download is needed for the game.
+
+## Direct device use
 
 Create, use and dispose a `FrameDevice` on the main thread. It owns the device, transfer buffers and all registered textures. Register each image once with a unique name and straight-alpha RGBA8 rows from the top down. The device copies the pixels. Finish recording the frame before rendering.
 
@@ -44,14 +78,14 @@ See `src/Engine.Gpu/LICENSE-SDL_ttf.txt` for the native library notices.
 
 ## Linux without a display
 
-Installations need a Vulkan ICD such as Mesa lavapipe. Select SDL's offscreen video driver before starting the process. On systems with several ICDs, point `VK_DRIVER_FILES` at the desired ICD manifest. From the repository root run the test program with
+Installations need a Vulkan ICD such as Mesa lavapipe. On Debian or Ubuntu install `mesa-vulkan-drivers` and `libvulkan1` for software rendering. The game command chooses SDL offscreen when `SDL_VIDEO_DRIVER` is unset. The direct device probe below chooses it explicitly. On systems with several ICDs, point `VK_DRIVER_FILES` at the desired ICD manifest. From the repository root run the test program with
 
 ```sh
 python3 -B tools/gpu_fonts.py
 SDL_VIDEO_DRIVER=offscreen dotnet run --project tests/GpuProbe -c Release -- artifacts/gpu
 ```
 
-On Windows run both commands with `python` and without the environment assignment. The test helper verifies pinned DejaVu, Lato and Nanum Gothic files in `artifacts/fonts`. Text fixtures compare ink bounds and coverage with the same private fonts in GDI+. CI includes full frames of all four games. The Windows probe also records the same lists without text through GDI+, including nearest-neighbor sprites. Both probes compare the bilinear sprite scene to an independent CPU calculation, with a maximum difference of one per RGBA channel for interpolation and rounding. CI compares interior and edge errors separately and exports PNGs. The difference images amplify differences fourfold, with green for interiors and red for edges.
+On Windows run both commands with `python` and without the environment assignment. The test helper verifies pinned DejaVu, Lato and Nanum Gothic files in `artifacts/fonts`. Test downloads retry connection errors and HTTP 5xx after 1, 2 and 4 seconds. A digest mismatch fails immediately. CI caches verified files. Text fixtures compare ink bounds and coverage with the same private fonts in GDI+. CI includes full frames of all four games. The Windows probe also records the same lists without text through GDI+, including nearest-neighbor sprites. Both probes compare the bilinear sprite scene to an independent CPU calculation, with a maximum difference of one per RGBA channel for interpolation and rounding. CI compares interior and edge errors separately and exports PNGs. The difference images amplify differences fourfold, with green for interiors and red for edges.
 
 For each reference pixel, any RGB difference above 20 within a 5×5 neighborhood marks an edge. The probe measures the largest absolute RGBA difference per pixel on a 0–255 scale, then averages each region separately. It rejects any interior pixel above 32. See `Comparison.AgainstGdi` in `tests/GpuProbe` for per-scene limits. The Windows-to-Linux comparison uses Windows as its reference and limits the means to 0.2 inside and 0.7 at edges.
 

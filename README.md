@@ -1,6 +1,6 @@
 # AI-Only Game Engine
 
-A modular C# game engine for AI agents. Build and test 2D and basic 3D games on Windows or Linux. Replay inputs, inspect JSON state and compare ticks without an editor. Play and capture frames on Windows.
+A modular C# game engine for AI agents. Build and test 2D and basic 3D games on Windows or Linux. Replay inputs, inspect JSON state and compare ticks without an editor. Render 2D frames to PNG on both x64 platforms. Play and capture the desktop view on Windows.
 
 [Agent guide](AGENTS.md) · [Hybrid API](docs/hybrid.md) · [Issue guide](docs/REPORTING.md) · [Report an issue](https://github.com/Chitos11/ai-only-game-engine/issues/new?template=agent-report.yml) · [MIT license](LICENSE)
 
@@ -16,12 +16,15 @@ dotnet run -- describe
 dotnet run -- validate --scene data/level.json
 dotnet run -- inspect --ticks 100 --replay data/win.json
 dotnet run -- snapshot --ticks 100 --replay data/win.json
+dotnet run -- render --replay data/win.json --ticks 100 --out courier.png
 dotnet run -c Release -- perf --replay data/win.json
 dotnet run -- verify --replay data/win.json --checks data/checks.json
 dotnet publish -c Release -o ../Courier-build
 ```
 
 Edit `data/input.json` in any template and run `dotnet run -- input --keys D,Space` to see the actions and game input without opening a window. See [keyboard and controller bindings](docs/platforms.md#query-input) for pad buttons, sticks and alternate files. Update the on-screen hints when you change a binding.
+
+Use [render](docs/offscreen-gpu.md#save-a-png) with starter, RELAY and SUNPOST to inspect a visual edit. Choose an unused PNG name and check the JSON warnings. On Linux use a Vulkan driver such as Mesa lavapipe. The generated folder includes Noto Sans KR, the SDL notices and both x64 runtimes. Keep them when moving the project.
 
 All four templates support [headless screen queries](docs/platforms.md#query-a-frame). Start with `frame --groups true`, then use `--entity ID` or `--name NAME` with `--detail true` for geometry and styles. Add [screen checks](docs/platforms.md#verify-a-frame) to `verify` to catch UI regressions. SKYWAY presents its 3D scene as one image.
 
@@ -62,6 +65,8 @@ dotnet run --project samples/Sunpost -- input --keys D,Space
 dotnet run --project samples/Skyway -- frame --at 512,300 --detail true
 dotnet test tests/Engine.Tests -c Release
 ```
+
+RELAY, SUNPOST, starter는 Windows와 Linux x64에서 창 없이 PNG를 저장한다. 예를 들어 `dotnet run --project samples/Relay -- render --replay samples/Relay/data/win.json --ticks 120 --out relay.png`로 화면을 확인한다. 출력 파일은 새 이름을 쓰고 글자 누락은 JSON의 `warnings`에서 확인한다. SKYWAY의 3D 장면은 Windows `capture`를 쓴다.
 
 `play`, `play --record`, `capture`, 창과 소리 출력은 Windows 데스크톱 빌드에서만 지원한다. 녹화한 입력은 Linux에서도 재생할 수 있다. [두 OS에서 비교한 틱과 검증 범위](docs/platforms.md)를 참고한다.
 
@@ -297,6 +302,7 @@ dotnet run --project samples/Relay -- inspect --scene artifacts/health.json --co
 | [Engine.Physics2D](src/Engine.Physics2D) | 동적·정적·키네마틱 물체, 센서, 관절, 충돌 레이어, 광선·도형 검사 |
 | [Engine.Audio](src/Engine.Audio) | Windows용 WAV·Ogg Vorbis 스트리밍, 다중 채널 믹싱과 그룹별 볼륨 |
 | [Engine.ThreeD](src/Engine.ThreeD) | 원근 카메라, 삼각형 렌더링, 깊이 버퍼, 3축 상자 충돌과 구형 트리거 |
+| [Engine.Gpu](src/Engine.Gpu) | SDL GPU로 2D 화면을 그리고 Noto Sans KR로 한글을 표시하는 [PNG 출력](docs/offscreen-gpu.md) |
 | [Engine.Direct3D11](src/Engine.Direct3D11) | Windows GPU와 WARP, HLSL 정점·픽셀 셰이더, 렌더 타깃과 픽셀 읽기 |
 | [Engine.Cli](src/Engine.Cli) | 명령 해석, 레벨 검사, 입력 재생, JSON 응답 |
 | [Engine.Tool](src/Engine.Tool) | 독립적인 C# 게임 프로젝트 생성과 템플릿 목록 |

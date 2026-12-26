@@ -7,7 +7,17 @@ internal sealed class CityView : IDisposable
 {
     public static readonly Size Size = CityFrame.Size;
     public static readonly RectangleF Pause = CityFrame.Pause;
-    private readonly SpriteSheet _courier = CourierArt.Create();
+    private static SpriteSheet CreateCourier()
+    {
+        byte[] rgba = CourierArt.Rgba();
+        using var bitmap = new Bitmap(100, 20);
+        for (int i = 0; i < rgba.Length; i += 4)
+            if (rgba[i + 3] != 0)
+                bitmap.SetPixel(i / 4 % 100, i / 400, Color.FromArgb(rgba[i + 3], rgba[i], rgba[i + 1], rgba[i + 2]));
+        return SpriteSheet.FromBitmap(bitmap, 20, 20);
+    }
+
+    private readonly SpriteSheet _courier = CreateCourier();
     private readonly Frame2D _frame = new();
 
     public void Draw(Graphics g, CourierGame game, bool paused = false, PointF? pointer = null, string note = "")

@@ -24,6 +24,7 @@ internal static partial class Program
         Sounds = Sounds,
         Load = CourierGame.Load,
         Inspect = (game, id) => game.Snapshot(id),
+        Render = Engine.Gpu.Offscreen.Command(device => device.RegisterImage("courier", 100, 20, CourierArt.Rgba())),
         DrawFrame = (game, frame) => CityFrame.Draw(game, frame),
 #if WINDOWS
         Capture = (game, path) =>

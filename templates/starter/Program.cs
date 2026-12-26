@@ -20,6 +20,7 @@ internal static partial class Program
         RegisterComponents = Demo.RegisterComponents,
         Load = file => new Demo(File.ReadAllText(file)),
         Inspect = (game, id) => game.Snapshot(id),
+        Render = Engine.Gpu.Offscreen.Command(),
         DrawFrame = DemoFrame.Draw,
 #if WINDOWS
         Play = Play,

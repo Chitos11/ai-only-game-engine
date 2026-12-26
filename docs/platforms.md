@@ -9,6 +9,7 @@ Use the .NET 10 SDK. Each sample or generated game targets one framework per bui
 | Startup without arguments | Start play | Print help |
 | `describe`, `validate`, `run`, `verify`, `inspect`, `snapshot`, `perf`, `trace`, `diff`, `report` | Yes | Yes |
 | `frame`, `input` (all four templates) | Yes | Yes |
+| `render` (starter, RELAY, SUNPOST) | D3D12 on x64 | Vulkan on Linux x64, D3D12 on Windows x64 |
 | `sound` (RELAY, SUNPOST, SKYWAY) | Yes | Yes |
 | `play`, `play --record`, `capture` | Yes | Hidden from help, exit 2 if requested |
 | Windows Forms, audio output and D3D11 | Available | Excluded |
@@ -25,6 +26,8 @@ Use `EngineHeadless` to override the default. The first command runs headless on
 dotnet run --project samples/Relay -p:EngineHeadless=true -- --help
 dotnet build samples/Relay -p:EngineHeadless=false
 ```
+
+Use [render](offscreen-gpu.md#save-a-png) for an offscreen PNG on either OS. The SKYWAY 3D scene requires Windows D3D11, so SKYWAY excludes SDL and the new font. For supported templates the SDK carries `gpu/` and `fonts/`. The generated project contains both `lib/native/linux-x64` and `lib/native/win-x64`. Build and publish select only the target's two native files. An explicit runtime identifier takes precedence. Keep the SDL notices and the font license and notice with each copy. The distribution supports x64 only. No arm64 or macOS native files are included.
 
 The generator runs on `net10.0` everywhere. It carries desktop assemblies as template data under `windows/`. Keep the generated source, `Directory.Build.props`, `lib/` and `data/` together when switching systems. Rebuild from source on the destination. Use `*.Windows.cs` for presentation code and `#if WINDOWS` at the binding site. A headless game leaves `lib/windows/` out of its output. With `--modules action2d`, physics runs on either OS. See [module support](action2d.md).
 
@@ -145,7 +148,7 @@ Supply at least one condition per selector. Only `visible: false` succeeds for a
 
 Screen checks use the draw list and text reference boxes. They cannot verify glyph overflow, colors or pixel equality. Use Windows capture comparisons for pixel-level regressions.
 
-CI compares 15 detailed JSON responses, four group summaries and successful and failing screen checks across both systems. Windows compares seven RELAY and starter captures against `10de1aeaa4578de7cdbba49bb34f2ff1e1076e04`, and SUNPOST and SKYWAY captures including transient UI against `69ae2b33469d6cb8a09e1e024b89afe4c1e8ac02`. Run `dotnet run --project tests/PlatformProbe -c Release -- frame-cost` to measure 10,000 sprite commands after warm-up. The probe reports median time per frame and total allocations across the measured iterations.
+CI compares 15 detailed JSON responses, four group summaries and successful and failing screen checks across both systems. Windows compares seven RELAY and starter captures against `10de1aeaa4578de7cdbba49bb34f2ff1e1076e04`, and SUNPOST and SKYWAY captures including transient UI against `69ae2b33469d6cb8a09e1e024b89afe4c1e8ac02`. Only the RELAY key hint and the SUNPOST title and envelope areas may differ. The Windows render artifact contains crops with the old view, new view and changed pixels from top to bottom. Run `dotnet run --project tests/PlatformProbe -c Release -- frame-cost` to measure 10,000 sprite commands after warm-up. The probe reports median time per frame and total allocations across the measured iterations.
 
 ## What matched
 
@@ -181,7 +184,7 @@ python tests/check_platform.py record artifacts/traces
 
 The projects check builds four templates plus a SUNPOST action2d consumer outside the repository. Compare the printed digests. They cover all relative file names and the exact bytes of all non-DLL files, including line endings. The check runs a physics step in the generated action2d build.
 
-Place only the resulting JSONL files under `artifacts/windows-traces` and `artifacts/linux-traces` on one machine. CI retains these test traces for one day. No binaries are uploaded. Use the comparison script for all nine traces or the CLI for an individual pair.
+Place only the resulting JSONL files under `artifacts/windows-traces` and `artifacts/linux-traces` on one machine. CI retains these test traces for one day. Run `python tools/gpu_fonts.py` and `python -B tests/check_render.py local artifacts/projects` after the Release build to test standalone PNGs in a fresh staging folder. Linux needs Vulkan. The CI jobs exchange pristine generated folders through run-specific cross-OS caches. Each receiving job verifies the complete digest, copies the projects outside the repository, disables NuGet sources, publishes and runs them. Public render artifacts contain PNGs only. Use the comparison script for all nine traces or the CLI for an individual pair.
 
 ```sh
 python tests/check_platform.py compare artifacts/windows-traces artifacts/linux-traces

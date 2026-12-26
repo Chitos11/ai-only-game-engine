@@ -80,7 +80,7 @@ internal static class RelayFrame
         Text(g, $"{(int)time.TotalMinutes:00}:{time.Seconds:00}.{time.Milliseconds / 100}", 1106, 58, 30, timeColor);
 
         Text(g, "WASD", 64, 716, 18, Mint);
-        Text(g, "또는 방향키로 이동", 163, 714, 16, Ice, "Malgun Gothic");
+        Text(g, "또는 방향키로 이동", 175, 714, 16, Ice, "Malgun Gothic");
         Text(g, "R", 283, 716, 18, Mint);
         Text(g, "다시 시작", 333, 714, 16, Ice, "Malgun Gothic");
         Text(g, "ESC", 419, 716, 18, Mint);

@@ -16,37 +16,12 @@ internal record ImageData(int Width, int Height, byte[] Pixels)
 
     public static Dictionary<string, ImageData> Images()
     {
-        using var art = CourierArt.Create();
         Color[] colors = [Color.Red, Color.Lime, Color.Blue, Color.Yellow];
         return new()
         {
             ["tile"] = Create(4, 4, (x, y) => colors[x / 2 + 2 * (y / 2)]),
             ["scene3d"] = Create(1024, 576, (x, y) => Color.FromArgb(30 + x / 8, 65 + y / 4, 135)),
-            ["courier"] = Create(100, 20, ((Bitmap)art.Image).GetPixel)
+            ["courier"] = new(100, 20, CourierArt.Rgba())
         };
     }
 }
-
-#if !WINDOWS
-// Run the actual CourierArt palette code without System.Drawing.Common on Linux.
-namespace Sunpost
-{
-    internal sealed class Bitmap(int w, int h) : IDisposable
-    {
-        readonly Color[,] pixels = new Color[w, h];
-        public void SetPixel(int x, int y, Color value) => pixels[x, y] = value;
-        public Color GetPixel(int x, int y) => pixels[x, y];
-        public void Dispose() { }
-    }
-}
-
-namespace Engine.Windows
-{
-    internal sealed class SpriteSheet(Sunpost.Bitmap image) : IDisposable
-    {
-        public Sunpost.Bitmap Image => image;
-        public static SpriteSheet FromBitmap(Sunpost.Bitmap image, int w, int h) => new(image);
-        public void Dispose() { }
-    }
-}
-#endif

@@ -13,6 +13,6 @@
     <ProjectReference Include="../../samples/Sunpost.Game/Sunpost.Game.csproj" />
     <ProjectReference Include="../../samples/Skyway.Game/Skyway.Game.csproj" />
     <Compile Include="../../templates/starter/Demo.cs;../../templates/starter/DemoFrame.cs" />
-    <Compile Include="../../samples/Relay/RelayFrame.cs;../../samples/Sunpost/CityFrame.cs;../../samples/Sunpost/CourierArt.Windows.cs;../../samples/Skyway/SkyFrame.cs" />
+    <Compile Include="../../samples/Relay/RelayFrame.cs;../../samples/Sunpost/CityFrame.cs;../../samples/Sunpost/CourierArt.cs;../../samples/Skyway/SkyFrame.cs" />
   </ItemGroup>
 </Project>

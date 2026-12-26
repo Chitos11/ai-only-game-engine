@@ -7,6 +7,8 @@ Work from the repository root with the .NET 10 SDK. Windows and Linux use the sa
 3. Reproduce a problem with the smallest scene and input sequence. Compare the first divergent tick with the preceding tick. A successful CLI invocation can still report a loss in `state.status`.
 4. If a change is in scope, add a failing test first. Keep sample-specific logic in the sample. Keep geometry, rendering and Windows dependencies out of Engine.Core.
 
+After a visual change to RELAY, SUNPOST or starter, inspect a PNG at the same replay tick before and after the edit. For example, run `dotnet run --project samples/Sunpost -- render --replay samples/Sunpost/data/win.json --ticks 205 --out sunpost.png`. Choose a fresh file each time. Check `warnings`, `truncatedLines` and `missingCodePoints`. Use Windows `capture` for the desktop view and SKYWAY. Keep SDL in Engine.Gpu. See [offscreen setup and fonts](docs/offscreen-gpu.md).
+
 Default startup opens a window on Windows and prints help on Linux. Use `-p:EngineHeadless=true` before `--` to test the headless target on Windows. Put presentation code in `*.Windows.cs` and keep game registration, loading and inspection shared. See [platform checks](docs/platforms.md) for the exact replay coverage and commands.
 
 For platformers see [SUNPOST](samples/Sunpost.Game/CourierGame.cs). For the perspective camera, collision and mesh API see [SKYWAY](docs/3d.md). On Windows, run `./tools/Package-Windows.ps1 -CheckOnly` to verify generated projects without distributing a build.
@@ -34,7 +36,7 @@ dotnet test tests/Engine.Tests -c Release --no-build
 dotnet build samples/Relay -c Release
 ```
 
-The full solution includes desktop projects. On Linux, use `dotnet build GameEngine.slnx -c Release -p:EnableWindowsTargeting=true` with the Windows targeting pack and dependencies cached or a working package source. Explicitly setting `EngineHeadless=false` also needs the Windows reference pack. An offline restore can fail with NU1100 for `Microsoft.WindowsDesktop.App.Ref`. Run `python3 tests/check_platform.py projects` with those dependencies to check the generated projects. Desktop execution and packaging require Windows.
+The full solution includes desktop projects. On Linux, use `dotnet build GameEngine.slnx -c Release -p:EnableWindowsTargeting=true` with the Windows targeting pack and dependencies cached or a working package source. Explicitly setting `EngineHeadless=false` also needs the Windows reference pack. An offline restore can fail with NU1100 for `Microsoft.WindowsDesktop.App.Ref`. Install a Vulkan driver such as Mesa lavapipe for the generated guide's render example. Run `python3 tests/check_platform.py projects` with those dependencies to check the generated projects. Desktop execution and packaging require Windows.
 
 ## Reporting a problem upstream
 

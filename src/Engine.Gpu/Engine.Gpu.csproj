@@ -4,13 +4,33 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Engine.Cli/Engine.Cli.csproj" />
     <ProjectReference Include="../Engine.Rendering/Engine.Rendering.csproj" />
     <PackageReference Include="SDL3-CS" Version="[3.4.20]" />
-    <PackageReference Include="SDL3-CS.Linux" Version="[3.4.20]" />
-    <PackageReference Include="SDL3-CS.Windows" Version="[3.4.20]" />
-    <PackageReference Include="SDL3-CS.Linux.TTF" Version="[3.2.2.15]" />
-    <PackageReference Include="SDL3-CS.Windows.TTF" Version="[3.2.2.15]" />
+    <PackageReference Include="SDL3-CS.Linux" Version="[3.4.20]" GeneratePathProperty="true" PrivateAssets="all" ExcludeAssets="all" />
+    <PackageReference Include="SDL3-CS.Windows" Version="[3.4.20]" GeneratePathProperty="true" PrivateAssets="all" ExcludeAssets="all" />
+    <PackageReference Include="SDL3-CS.Linux.TTF" Version="[3.2.2.15]" GeneratePathProperty="true" PrivateAssets="all" ExcludeAssets="all" />
+    <PackageReference Include="SDL3-CS.Windows.TTF" Version="[3.2.2.15]" GeneratePathProperty="true" PrivateAssets="all" ExcludeAssets="all" />
     <EmbeddedResource Include="Shaders/*.spv;Shaders/*.dxil" />
     <InternalsVisibleTo Include="GpuProbe" />
   </ItemGroup>
+  <!-- NuGet packages contain other architectures and several aliases of each .so.
+       Copy one x64 file per library. The generator also needs the other host's files. -->
+  <PropertyGroup>
+    <GpuHost Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</GpuHost>
+    <GpuHost Condition="'$(GpuHost)' == '' and ('$(OS)' == 'Windows_NT' or '$(EngineHeadless)' == 'false')">win-x64</GpuHost>
+    <GpuHost Condition="'$(GpuHost)' == ''">linux-x64</GpuHost>
+  </PropertyGroup>
+  <ItemGroup>
+    <GpuNative Include="$(PkgSDL3-CS_Linux)/runtimes/linux-x64/native/libSDL3.so;$(PkgSDL3-CS_Linux_TTF)/runtimes/linux-x64/native/libSDL3_ttf.so" Host="linux-x64" />
+    <GpuNative Include="$(PkgSDL3-CS_Windows)/runtimes/win-x64/native/SDL3.dll;$(PkgSDL3-CS_Windows_TTF)/runtimes/win-x64/native/SDL3_ttf.dll" Host="win-x64" />
+    <None Include="@(GpuNative->WithMetadataValue('Host', '$(GpuHost)'))"
+          Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="LICENSE-SDL*.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="GetGpuTemplateFiles" DependsOnTargets="GetTemplateLibraries" Returns="@(_GpuFiles)">
+    <ItemGroup>
+      <_GpuFiles Include="@(_TemplateLibrary);@(GpuNative)" />
+    </ItemGroup>
+  </Target>
 </Project>

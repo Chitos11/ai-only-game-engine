@@ -5,6 +5,20 @@ $PSNativeCommandUseErrorActionPreference = $true
 $engine = (Resolve-Path -LiteralPath $Sdk).Path
 $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $folder = [IO.Directory]::CreateTempSubdirectory('EngineSdk-').FullName
+function Test-RenderedGame($Game, $Name) {
+    $root = Split-Path -Parent $Game
+    foreach ($file in 'SDL3.dll', 'SDL3_ttf.dll', 'LICENSE-SDL.txt', 'LICENSE-SDL3-CS.txt', 'LICENSE-SDL_ttf.txt',
+                      'data/fonts/LICENSE', 'data/fonts/NOTICE.txt', 'data/fonts/NotoSansKR-Regular.otf') {
+        if (!(Test-Path -LiteralPath (Join-Path $root $file))) { throw "Missing $Name $file" }
+    }
+    if (Get-ChildItem $root -Recurse -Filter '*.so*') { throw "Linux library published in $Name" }
+    $desc = & $Game describe | ConvertFrom-Json
+    $json = Get-Content -LiteralPath (Join-Path $root 'data/fonts.json') -Raw
+    if (!(Test-Json -Json $json -Schema ($desc.fonts | ConvertTo-Json -Depth 100))) { throw 'Invalid font schema' }
+    $png = Join-Path $folder "$Name-render.png"
+    $rendered = & $Game render --out $png | ConvertFrom-Json
+    if (!$rendered.ok -or $rendered.warnings -or (Get-Item $png).Length -le 0) { throw "Could not render $Name" }
+}
 try {
     $templates = (& $engine templates | ConvertFrom-Json).templates
     $action = Join-Path $folder 'Action modules'
@@ -43,6 +57,7 @@ internal static class ProbeModules
 '@ | Set-Content -LiteralPath (Join-Path $action 'ProbeModules.cs') -Encoding utf8
     $standalone = Join-Path $folder 'Action build'
     dotnet publish $generated.project -c Release -o $standalone -v quiet
+    Test-RenderedGame (Join-Path $standalone 'Probe.exe') 'action2d'
     $probe = & (Join-Path $standalone 'Probe.exe') validate | ConvertFrom-Json
     if (!$probe.ok) { throw 'Standalone module probe failed.' }
     foreach ($notice in 'THIRD-PARTY-NOTICES.txt','ACTION2D-NOTICES.txt','ACTION2D.md') {
@@ -72,6 +87,11 @@ internal static class ProbeModules
         dotnet publish $result.project -c Release -o $publish -v quiet
         $game = Join-Path $publish 'TestGame.exe'
         $data = Join-Path $publish 'data'
+        if ($template -ne 'skyway') {
+            Test-RenderedGame $game $template
+        } elseif (Get-ChildItem -LiteralPath $project -Recurse -File | Where-Object { $_.Name -match 'SDL3|Engine\.Gpu|NotoSansKR' }) {
+            throw 'Unexpected renderer in SKYWAY'
+        }
         $scene = & $game validate | ConvertFrom-Json
         if (!$scene.ok) { throw "Invalid generated level for $template" }
         $description = & $game describe | ConvertFrom-Json

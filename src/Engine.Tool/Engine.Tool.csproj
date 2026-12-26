@@ -8,6 +8,9 @@
     <ProjectReference Include="../Engine.TwoD/Engine.TwoD.csproj" />
     <ProjectReference Include="../Engine.ThreeD/Engine.ThreeD.csproj" />
     <ProjectReference Include="../Engine.Physics2D/Engine.Physics2D.csproj" />
+    <ProjectReference Include="../Engine.Gpu/Engine.Gpu.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <Content Include="../Engine.Gpu/LICENSE-SDL*.txt" Link="gpu/%(Filename)%(Extension)" />
+    <Content Include="../../assets/fonts/*" Link="fonts/%(Filename)%(Extension)" />
     <WindowsLibrary Include="../Engine.Windows/Engine.Windows.csproj;../Engine.Direct3D11/Engine.Direct3D11.csproj;../Engine.Audio/Engine.Audio.csproj" />
     <ProjectReference Include="@(WindowsLibrary)" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
     <Content Include="../Engine.Direct3D11/THIRD-PARTY-NOTICES.txt" Link="THIRD-PARTY-NOTICES.txt" />
@@ -31,7 +34,12 @@
     <MSBuild Projects="@(WindowsLibrary)" Targets="GetTemplateLibraries" Properties="Configuration=$(Configuration)">
       <Output TaskParameter="TargetOutputs" ItemName="_WindowsFiles" />
     </MSBuild>
+    <MSBuild Projects="../Engine.Gpu/Engine.Gpu.csproj" Targets="GetGpuTemplateFiles" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="_GpuFiles" />
+    </MSBuild>
     <ItemGroup>
+      <Content Include="@(_GpuFiles)" Link="gpu/%(Filename)%(Extension)"
+               CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
       <Content Include="@(_WindowsFiles)" Link="windows/%(Filename)%(Extension)"
                CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     </ItemGroup>

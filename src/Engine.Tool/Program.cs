@@ -78,6 +78,7 @@ internal static class Program
             }
             string geometry = template == "skyway" ? "ThreeD" : "TwoD";
             foreach (string module in new[] { "Core", "Cli", "Controls", "Rendering", geometry }) CopyLibrary($"Engine.{module}");
+            if (template != "skyway") CopyRenderer(staging);
             CopyLibrary("Engine.Windows", windows: true);
             if (template == "skyway" || action2d)
             {
@@ -110,8 +111,8 @@ internal static class Program
                 File.Copy(Path.Combine(Root, "templates", "relay", "data", "pickup.wav"),
                     Path.Combine(staging, "data", "pickup.wav"));
             File.Copy(Path.Combine(Root, "Game.props"), Path.Combine(staging, "Directory.Build.props"));
-            File.WriteAllText(Path.Combine(staging, name + ".csproj"), Project.ReplaceLineEndings("\n"));
-            string guide = Instructions(template != "starter") +
+            File.WriteAllText(Path.Combine(staging, name + ".csproj"), Project(template).ReplaceLineEndings("\n"));
+            string guide = Instructions(template) +
                 (action2d ? "\nSee ACTION2D.md for physics on both systems and Windows-only audio and D3D11." : "") +
                 (template == "skyway" ? "\n" + ShaderInstructions : "");
             File.WriteAllText(Path.Combine(staging, "AGENTS.md"), guide.ReplaceLineEndings("\n"));
@@ -123,7 +124,41 @@ internal static class Program
         }
     }
 
-    private const string Project = """
+    private static void CopyRenderer(string staging)
+    {
+        string gpu = Path.Combine(Root, "gpu");
+        foreach (string file in new[] { "Engine.Gpu.dll", "SDL3-CS.dll" })
+            File.Copy(Path.Combine(gpu, file), Path.Combine(staging, "lib", file));
+        foreach (string host in new[] { "linux-x64", "win-x64" })
+        {
+            string folder = Directory.CreateDirectory(Path.Combine(staging, "lib", "native", host)).FullName;
+            foreach (string name in new[] { "SDL3", "SDL3_ttf" })
+            {
+                string file = host == "linux-x64" ? $"lib{name}.so" : $"{name}.dll";
+                File.Copy(Path.Combine(gpu, file), Path.Combine(folder, file));
+            }
+        }
+        foreach (string file in new[] { "LICENSE-SDL.txt", "LICENSE-SDL3-CS.txt", "LICENSE-SDL_ttf.txt" })
+            File.Copy(Path.Combine(gpu, file), Path.Combine(staging, file));
+        string fonts = Directory.CreateDirectory(Path.Combine(staging, "data", "fonts")).FullName;
+        foreach (string file in new[] { "NotoSansKR-Regular.otf", "LICENSE", "NOTICE.txt" })
+            File.Copy(Path.Combine(Root, "fonts", file), Path.Combine(fonts, file));
+    }
+
+    private const string RendererFiles = """
+          <PropertyGroup>
+            <GpuHost>$(RuntimeIdentifier)</GpuHost>
+            <GpuHost Condition="'$(GpuHost)' == '' and ('$(OS)' == 'Windows_NT' or '$(EngineHeadless)' != 'true')">win-x64</GpuHost>
+            <GpuHost Condition="'$(GpuHost)' == ''">linux-x64</GpuHost>
+          </PropertyGroup>
+          <ItemGroup>
+            <None Update="lib/native/$(GpuHost)/*" TargetPath="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+            <None Update="LICENSE-SDL*.txt" CopyToOutputDirectory="PreserveNewest" />
+          </ItemGroup>
+
+        """;
+
+    private static string Project(string template) => $$"""
         <Project Sdk="Microsoft.NET.Sdk">
           <PropertyGroup>
             <Nullable>enable</Nullable>
@@ -135,7 +170,7 @@ internal static class Program
             <None Update="data/**/*;ENGINE-LICENSE.txt;THIRD-PARTY-NOTICES.txt;REPORTING.md;ACTION2D.md;ACTION2D-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
             <None Update="data/**/*.hlsl" Condition="'$(EngineHeadless)' == 'true'" CopyToOutputDirectory="Never" />
           </ItemGroup>
-        </Project>
+        {{(template == "skyway" ? "" : RendererFiles)}}</Project>
         """;
 
     private const string ShaderInstructions = """
@@ -158,7 +193,14 @@ internal static class Program
 
         """;
 
-    private static string Instructions(bool hasSounds) => $$"""
+    private const string RenderInstructions = """
+        After a visual edit, inspect a new PNG. Configure fonts in data/fonts.json.
+
+            dotnet run -- render --replay data/win.json --ticks 15 --out check.png
+
+        """;
+
+    private static string Instructions(string template) => $$"""
         # Developing this game
 
         Test edits here with .NET 10.
@@ -172,7 +214,7 @@ internal static class Program
         Add --case start to isolate it. Use unique names and project-relative paths.
         Supply replay or inline inputs, plus checks (file or array), observe (ticks), or both.
         Initialize state in Load on the World or game. Avoid static fields and persistent files.
-        Check for leaks if batch and --case results differ.
+        If --case differs, check for leaks.
 
         ## Linux and Windows
 
@@ -184,7 +226,7 @@ internal static class Program
 
             dotnet run -- input --keys D,Space
 
-        {{(hasSounds ? SoundInstructions + "\n" : "")}}Check data/level.json. Keep entities in spawn order.
+        {{(template != "starter" ? SoundInstructions + "\n" : "")}}Check data/level.json. Keep entities in spawn order.
 
             dotnet run -- validate --scene data/level.json
 
@@ -201,7 +243,7 @@ internal static class Program
 
             dotnet run -- frame --replay data/win.json --ticks 15 --groups true
 
-        Hash the state.
+        {{(template == "skyway" ? "" : RenderInstructions + "\n")}}Hash the state.
 
             dotnet run -- snapshot --replay data/win.json --ticks 15
 
@@ -238,8 +280,7 @@ internal static class Program
 
             dotnet run -- capture --replay data/win.json --ticks 15 --out preview.png
 
-        Linux defaults to headless. There, EngineHeadless=false targets Windows and needs
-        a download of Microsoft.WindowsDesktop.App.Ref unless the reference pack is cached.
+        Linux is headless. EngineHeadless=false needs Microsoft.WindowsDesktop.App.Ref.
         Keep Directory.Build.props, lib and ENGINE-LICENSE.txt. Use *.Windows.cs for desktop code.
 
         V2 checks scene hash, tick rate and seed. Use --scene-mismatch allow only for deliberate edits.

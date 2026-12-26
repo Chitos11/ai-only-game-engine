@@ -12,9 +12,11 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     outputs:
       projects: ${{ steps.scaffold.outputs.projects }}
+      digest: ${{ steps.render.outputs.digest }}
+      transfer: ${{ steps.render.outputs.transfer }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -95,11 +97,32 @@ jobs:
         run: python -X utf8 tests/check_frames.py record artifacts/traces artifacts/frame-baseline artifacts/frame-m2-2
       - name: Compare SDL GPU with D3D11 WARP and exercise input, audio and replay
         run: python experiments/platform/run.py check artifacts/traces
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: artifacts/fonts
+          key: gpu-fonts-${{ runner.os }}-${{ hashFiles('tools/gpu_fonts.py') }}
       - name: Render offscreen lists with D3D12 and GDI+
         run: |
           python tools/gpu_fonts.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet run --project tests/GpuProbe -c Release --no-build -- artifacts/traces/gpu
+      - name: Render games and export untouched generated projects
+        id: render
+        shell: bash
+        run: |
+          python -B -X utf8 tests/check_render.py local artifacts/projects
+          echo "transfer=render-${{ github.run_id }}-${{ github.run_attempt }}-${{ runner.os }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: artifacts/projects
+          key: ${{ steps.render.outputs.transfer }}
+          enableCrossOsArchive: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-renders
+          path: artifacts/renders/*.png
+          if-no-files-found: error
+          retention-days: 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-traces
@@ -112,9 +135,11 @@ jobs:
 
   linux:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     outputs:
       projects: ${{ steps.scaffold.outputs.projects }}
+      digest: ${{ steps.render.outputs.digest }}
+      transfer: ${{ steps.render.outputs.transfer }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -122,6 +147,15 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
+      - name: Prepare lavapipe for headless games
+        run: |
+          if ! command -v xvfb-run || ! command -v xauth || ! compgen -G '/usr/share/vulkan/icd.d/lvp_icd*.json'; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 xvfb xauth
+          fi
+          export VK_DRIVER_FILES="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
+          test -f "$VK_DRIVER_FILES"
+          echo "VK_DRIVER_FILES=$VK_DRIVER_FILES" >> "$GITHUB_ENV"
       - run: dotnet build GameEngine.slnx -c Release
       - run: dotnet test tests/Engine.Tests -c Release --no-build
       - name: Check native commands, Windows cross-compilation and v2 playback
@@ -137,16 +171,15 @@ jobs:
           dotnet run --project tests/PlatformProbe -c Release -- frame-cost
       - name: Test SDL GPU with lavapipe and exercise input, audio and replay
         run: |
-          if ! command -v xvfb-run || ! command -v xauth || ! compgen -G '/usr/share/vulkan/icd.d/lvp_icd*.json'; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 xvfb xauth
-          fi
-          export VK_DRIVER_FILES="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
-          test -f "$VK_DRIVER_FILES"
           SDL_VIDEO_DRIVER=x11 xvfb-run -a python3 experiments/platform/run.py check artifacts/traces
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: artifacts/fonts
+          key: gpu-fonts-${{ runner.os }}-${{ hashFiles('tools/gpu_fonts.py') }}
       - name: Verify embedded shaders and render offscreen lists with lavapipe
         run: |
           python3 -B tools/gpu_shaders.py --check
+          python3 -B tests/check_font_download.py
           python3 -B tools/gpu_fonts.py
           unset DISPLAY WAYLAND_DISPLAY
           export SDL_VIDEO_DRIVER=offscreen
@@ -154,6 +187,23 @@ jobs:
           test -f "$VK_DRIVER_FILES"
           VK_DRIVER_FILES="$RUNNER_TEMP/missing-driver.json" dotnet run --project tests/GpuProbe -c Release --no-build -- missing
           dotnet run --project tests/GpuProbe -c Release --no-build -- artifacts/traces/gpu
+      - name: Render games and export untouched generated projects
+        id: render
+        shell: bash
+        run: |
+          python3 -B -X utf8 tests/check_render.py local artifacts/projects
+          echo "transfer=render-${{ github.run_id }}-${{ github.run_attempt }}-${{ runner.os }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: artifacts/projects
+          key: ${{ steps.render.outputs.transfer }}
+          enableCrossOsArchive: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-renders
+          path: artifacts/renders/*.png
+          if-no-files-found: error
+          retention-days: 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-traces
@@ -163,6 +213,47 @@ jobs:
             artifacts/traces/gpu/*.rgba
           if-no-files-found: error
           retention-days: 1
+
+  transfer:
+    needs: [windows, linux]
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: windows-latest
+            source: linux
+          - image: ubuntu-latest
+            source: windows
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Prepare lavapipe for headless games
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v xvfb-run || ! command -v xauth || ! compgen -G '/usr/share/vulkan/icd.d/lvp_icd*.json'; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 xvfb xauth
+          fi
+          export VK_DRIVER_FILES="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
+          test -f "$VK_DRIVER_FILES"
+          echo "VK_DRIVER_FILES=$VK_DRIVER_FILES" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: artifacts/projects
+          key: ${{ needs[matrix.source].outputs.transfer }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: Verify project bytes before offline build, publish and render
+        env:
+          DIGEST: ${{ needs[matrix.source].outputs.digest }}
+        shell: bash
+        run: python -B -X utf8 tests/check_render.py import artifacts/projects "$DIGEST"
 
   pilot:
     name: pilot-${{ matrix.group }}

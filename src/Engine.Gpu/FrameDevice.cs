@@ -30,6 +30,7 @@ public sealed partial class FrameDevice : IDisposable
     uint uploadCapacity, vertexCapacity, commandCapacity;
 
     internal string Backend => GetGPUDeviceDriver(device)!;
+    internal string DeviceName => GetStringProperty(GetGPUDeviceProperties(device), "SDL.gpu.device.name", "unknown") ?? "unknown";
     internal int Version => GetVersion();
 
     public FrameDevice()
@@ -168,10 +169,10 @@ public sealed partial class FrameDevice : IDisposable
         catch { ReleaseGPUTexture(device, image.Handle); throw; }
     }
 
-    static void CheckSize(int width, int height)
+    internal static void CheckSize(int width, int height)
     {
-        if (width is <= 0 or > 16384) throw new ArgumentOutOfRangeException(nameof(width));
-        if (height is <= 0 or > 16384) throw new ArgumentOutOfRangeException(nameof(height));
+        if (width is <= 0 or > 16384) throw new ArgumentOutOfRangeException(nameof(width), "Expected width from 1 to 16384.");
+        if (height is <= 0 or > 16384) throw new ArgumentOutOfRangeException(nameof(height), "Expected height from 1 to 16384.");
     }
 
     internal void Prepare(Frame2D frame, int width, int height)

@@ -158,8 +158,11 @@ internal static class CityFrame
         using (ui.Group(name: "score"))
         {
             ui.Rectangle(new(24, 24, 310, 56), Plum);
-            ui.Text("SUNPOST", new(36, 21, 150, 56), "Segoe UI", 28, Light, bold: true);
-            ui.Text($"✉  {game.Taken} / {game.Total}", new(190, 21, 127, 56), "Consolas", 22, Gold, bold: true);
+            ui.Text("SUNPOST", new(28, 21, 166, 56), "Segoe UI", 28, Light, bold: true);
+            using (ui.Translate(213, 49))
+            using (ui.Transform(Matrix3x2.CreateScale(1.8f)))
+                DrawLetter(ui, 0, 0);
+            ui.Text($"{game.Taken} / {game.Total}", new(230, 21, 87, 56), "Consolas", 22, Gold, bold: true);
             ui.Rectangle(new(24, 76, 310, 4), Color.FromArgb(94, 68, 115));
             ui.Rectangle(new(24, 76, 310 * ((float)game.Taken / game.Total), 4), Gold);
         }

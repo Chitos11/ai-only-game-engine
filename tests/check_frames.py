@@ -108,7 +108,7 @@ def check_broken_views(work, out):
     state = [{"tick": 15, "expect": {"status": "running", "taken": 0}}]
     conditions = [
         {"name": "pause", "inside": {"x": 0, "y": 0, "width": 960, "height": 640}},
-        {"name": "score", "text": "✉  0 / 8"},
+        {"name": "score", "text": "0 / 8"},
         {"name": "pause", "topAt": {"x": 840, "y": 40}},
         {"entity": "courier", "visible": True}]
     checks = work / "view.json"
@@ -117,7 +117,7 @@ def check_broken_views(work, out):
     original.write_text(json.dumps(state), encoding="utf-8")
     changes = [
         ("new(807, 24, 128, 40)", "new(1000, 24, 128, 40)", "inside"),
-        ("✉  {game.Taken}", "✉  999", "text"),
+        ("{game.Taken} / {game.Total}", "999 / {game.Total}", "text"),
         ("DrawHud(ui, game, paused, pointer, note);",
          "DrawHud(ui, game, paused, pointer, note); ui.Rectangle(Pause, Color.Red);", "topAt"),
         ('ui.Sprite("courier",', 'if (game.Tick != 15) ui.Sprite("courier",', "visible")]

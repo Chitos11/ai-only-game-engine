@@ -25,6 +25,7 @@ internal static partial class Program
         RegisterComponents = RelayGame.RegisterComponents,
         Load = RelayGame.Load,
         Inspect = (game, id) => game.Snapshot(id),
+        Render = Engine.Gpu.Offscreen.Command(),
         DrawFrame = RelayFrame.Draw,
 #if WINDOWS
         Play = Play,

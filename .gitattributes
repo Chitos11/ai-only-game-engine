@@ -7,3 +7,5 @@
 
 *.spv binary
 *.dxil binary
+*.otf binary
+assets/fonts/LICENSE -text

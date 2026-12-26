@@ -1,11 +1,11 @@
-using Engine.Windows;
+using System.Drawing;
 
 namespace Sunpost;
 
 /// <summary>Original palette sprites. Frames 0..3 form a run cycle, frame 4 is airborne.</summary>
 internal static class CourierArt
 {
-    public static SpriteSheet Create()
+    public static byte[] Rgba()
     {
         string[] coat =
         [
@@ -39,15 +39,21 @@ internal static class CourierArt
             ['o'] = Color.FromArgb(251, 123, 62), ['b'] = Color.FromArgb(65, 66, 113),
             ['y'] = Color.FromArgb(255, 211, 89), ['c'] = Color.FromArgb(171, 80, 59)
         };
-        using var pixels = new Bitmap(100, 20);
+        var pixels = new byte[100 * 20 * 4];
         for (int frame = 0; frame < 5; frame++)
         {
             string[] rows = [.. coat, .. legs[frame]];
             for (int y = 0; y < rows.Length; y++)
             for (int x = 0; x < rows[y].Length; x++)
                 if (palette.TryGetValue(rows[y][x], out var color))
-                    pixels.SetPixel(frame * 20 + x, y + (frame == 2 ? 2 : 3), color);
+                {
+                    int i = ((y + (frame == 2 ? 2 : 3)) * 100 + frame * 20 + x) * 4;
+                    pixels[i] = color.R;
+                    pixels[i + 1] = color.G;
+                    pixels[i + 2] = color.B;
+                    pixels[i + 3] = color.A;
+                }
         }
-        return SpriteSheet.FromBitmap(pixels, 20, 20);
+        return pixels;
     }
 }

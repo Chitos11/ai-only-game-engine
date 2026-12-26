@@ -23,6 +23,7 @@ internal static partial class Program
         Load = SkyGame.Load,
         Inspect = (game, id) => game.Snapshot(id),
         DrawFrame = (game, frame) => SkyFrame.Draw(game, frame),
+        Render = new("SKYWAY render is unavailable until M2-5e because its 3D scene requires the Windows renderer."),
 #if WINDOWS
         Renderers = ["auto", "gpu", "warp", "cpu"],
         OpenView = SkyView.Open

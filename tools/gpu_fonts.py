@@ -1,6 +1,9 @@
 """Fetch redistributable test data only. Font files are never project inputs or distribution assets."""
 import hashlib
 from pathlib import Path
+from http.client import IncompleteRead
+import time
+import urllib.error
 import urllib.request
 
 DEJAVU = "https://raw.githubusercontent.com/matplotlib/matplotlib/6fc8169112a42e3f6f55793a6b56159cd8ff69d7/lib/matplotlib/mpl-data/fonts/ttf/"
@@ -17,14 +20,28 @@ FONTS = {
 }
 
 
+def download(url):
+    for delay in (1, 2, 4, None):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as response:
+                return response.read(4 * 1024 * 1024)
+        except urllib.error.HTTPError as e:
+            e.close()
+            if not 500 <= e.code < 600 or delay is None:
+                raise
+        except (OSError, IncompleteRead):
+            if delay is None:
+                raise
+        time.sleep(delay)
+
+
 def prepare(folder):
     folder.mkdir(parents=True, exist_ok=True)
     for name, (base, expected) in FONTS.items():
         target = folder / name
         if target.exists() and hashlib.sha256(target.read_bytes()).hexdigest() == expected:
             continue
-        with urllib.request.urlopen(base + name, timeout=60) as response:
-            data = response.read(4 * 1024 * 1024)
+        data = download(base + name)
         if hashlib.sha256(data).hexdigest() != expected:
             raise ValueError(f"Unexpected font SHA-256 for {name}")
         target.write_bytes(data)
