@@ -11,32 +11,22 @@ internal static partial class Program
         ApplicationConfiguration.Initialize();
         using var audio = new SoundBank();
         foreach (var (name, file) in Sounds.Load()) audio.Load(name, file);
-        var track = Sounds.Start(game);
-        bool paused = false;
+        var session = CreateSession(game, tape, name => audio.Play(name));
         GameWindow window = null!;
-        void Restart()
-        {
-            game = game.Restart();
-            track = Sounds.Start(game);
-            tape?.Clear();
-            paused = false;
-        }
+        var frame = new Engine.Rendering.Frame2D();
         void Step(ControlState actions, Drive input)
         {
-            if (actions.Pressed("mute")) audio.Muted = !audio.Muted;
-            if (actions.Pressed("pause") || window.Clicked(SkyView.Pause))
-            {
-                if (game.Finished) Restart();
-                else paused = !paused;
-                return;
-            }
-            if (paused || game.Finished) return;
-            tape?.Append(input);
-            game.Step(input);
-            foreach (string sound in track.Collect()) audio.Play(sound);
+            if (window.Clicked(SkyView.Pause)) session.Click!(SkyView.Pause.Location);
+            session.Step(actions, input);
         }
-        using var host = GameWindow.WithControls("SKYWAY", SkyView.Size, game.TickRate, Controls, Step,
-            g => view.Draw(g, game, paused, window.Pointer, audio.Muted), Restart);
+        void Draw(Graphics g)
+        {
+            session.Pointer!(window.Pointer);
+            session.DrawFrame(session.Current(), frame);
+            frame.End();
+            view.Paint(g, session.Current(), frame);
+        }
+        using var host = GameWindow.WithControls("SKYWAY", SkyView.Size, game.TickRate, Controls, Step, Draw, session.Restart);
         window = host;
         window.Run();
     }

@@ -24,7 +24,12 @@ internal sealed class CityView : IDisposable
     {
         CityFrame.Draw(game, _frame, paused, pointer, note);
         _frame.End();
-        FrameRenderer.Draw(g, _frame, ResolveImage);
+        Paint(g, _frame);
+    }
+
+    public void Paint(Graphics g, Frame2D frame)
+    {
+        FrameRenderer.Draw(g, frame, ResolveImage);
     }
 
     private Image ResolveImage(string name) => name == "courier" ? _courier.Image :

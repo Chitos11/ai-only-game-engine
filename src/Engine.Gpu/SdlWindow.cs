@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Diagnostics;
 using System.Drawing;
 using Engine.Cli;
@@ -13,24 +14,31 @@ public sealed record PlaySession<TGame, TInput>(Func<TGame> Current, Action<Cont
     Action Restart, Action<TGame, Frame2D> DrawFrame)
 {
     public Action<Frame2D, double>? DrawBetweenTicks { get; init; }
+    public Action<PointF>? Click { get; init; }
     public Action<PointF?>? Pointer { get; init; }
 }
 
 public static class SdlWindow
 {
+    // Account for time already spent updating, submitting and blocking in the driver.
+    internal static double Rest(double hz, double elapsed) =>
+        Math.Max(0, 1 / (hz > 0 ? hz : 60) - elapsed);
+
     public static WindowCommand<TGame, TInput> Command<TGame, TInput>(string title, Size canvas,
         InputProfile<TInput> profile,
         Func<TGame, Recording<TInput>?, Action<string>, PlaySession<TGame, TInput>> start,
-        Func<IReadOnlyDictionary<string, string>>? sounds = null, Action<FrameDevice>? registerImages = null)
+        Func<IReadOnlyDictionary<string, string>>? sounds = null, Action<FrameDevice>? registerImages = null,
+        Action<FrameDevice, Func<TGame>>? registerScene = null)
         where TGame : Simulation<TInput> where TInput : struct =>
         new("sdl", (game, sync, warn) => new SdlWindow<TGame, TInput>(game, title, canvas, profile, start,
-            sounds?.Invoke(), registerImages, sync, warn));
+            sounds?.Invoke(), registerImages, sync, warn, registerScene));
 }
 
 internal sealed class SdlWindow<TGame, TInput> : IPlayWindow<TGame, TInput>
     where TGame : Simulation<TInput> where TInput : struct
 {
     readonly Size canvas;
+    readonly bool syncRequested;
     readonly InputProfile<TInput> profile;
     readonly Func<TGame, Recording<TInput>?, Action<string>, PlaySession<TGame, TInput>> start;
     readonly SdlControls input;
@@ -42,6 +50,15 @@ internal sealed class SdlWindow<TGame, TInput> : IPlayWindow<TGame, TInput>
     readonly TGame initial;
     PlaySession<TGame, TInput>? session;
     bool focused = true, minimized;
+    PointF? click;
+    int stopping;
+    PosixSignalRegistration? interrupt, terminate, quit;
+
+    void Stop(PosixSignalContext signal)
+    {
+        signal.Cancel = true;
+        if (Interlocked.Exchange(ref stopping, 1) != 0) Environment.Exit(130);
+    }
 
     internal WindowSurface Surface { get; }
     internal Func<TimeSpan> NextFrame { get; set; }
@@ -52,9 +69,11 @@ internal sealed class SdlWindow<TGame, TInput> : IPlayWindow<TGame, TInput>
 
     internal SdlWindow(TGame game, string title, Size canvas, InputProfile<TInput> profile,
         Func<TGame, Recording<TInput>?, Action<string>, PlaySession<TGame, TInput>> start,
-        IReadOnlyDictionary<string, string>? sounds, Action<FrameDevice>? registerImages, bool sync, Action<string> warn)
+        IReadOnlyDictionary<string, string>? sounds, Action<FrameDevice>? registerImages, bool sync, Action<string> warn,
+        Action<FrameDevice, Func<TGame>>? registerScene)
     {
         initial = game;
+        syncRequested = sync;
         this.canvas = canvas;
         this.profile = profile;
         this.start = start;
@@ -64,16 +83,22 @@ internal sealed class SdlWindow<TGame, TInput> : IPlayWindow<TGame, TInput>
         input = new(state);
         clock = new(game.TickRate);
         NextFrame = Elapsed;
-        Surface = new(title, canvas, sync, warn, registerImages);
+        Surface = new(title, canvas, sync, warn, device =>
+        {
+            registerImages?.Invoke(device);
+            registerScene?.Invoke(device, () => Game);
+        });
         try
         {
+            interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, Stop);
+            terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, Stop);
+            if (OperatingSystem.IsWindows()) quit = PosixSignalRegistration.Create(PosixSignal.SIGQUIT, Stop);
             pads = new(warn);
             if (sounds != null) audio = new(sounds, warn);
         }
         catch
         {
-            pads?.Dispose();
-            Surface.Dispose();
+            Dispose();
             throw;
         }
     }
@@ -97,6 +122,7 @@ internal sealed class SdlWindow<TGame, TInput> : IPlayWindow<TGame, TInput>
                 case EventType.WindowFocusLost:
                     if ((EventType)ev.Type == EventType.WindowMinimized) minimized = true;
                     else focused = false;
+                    click = null;
                     input.Reset();
                     clock.Reset();
                     break;
@@ -111,6 +137,9 @@ internal sealed class SdlWindow<TGame, TInput> : IPlayWindow<TGame, TInput>
                         case WindowAction.Close: return false;
                         case WindowAction.Fullscreen: Surface.ToggleFullscreen(); break;
                     }
+                    break;
+                case EventType.MouseButtonDown when focused && !minimized && ev.Button.Button == ButtonLeft:
+                    click = Surface.Pointer(new(ev.Button.X, ev.Button.Y), canvas);
                     break;
                 case EventType.GamepadAdded: pads.Connect(ev.GDevice.Which); break;
                 case EventType.GamepadRemoved: pads.Disconnect(ev.GDevice.Which); break;
@@ -128,8 +157,9 @@ internal sealed class SdlWindow<TGame, TInput> : IPlayWindow<TGame, TInput>
     {
         session = start(initial, tape, name => audio?.Play(name));
         watch.Restart();
-        while (true)
+        while (Volatile.Read(ref stopping) == 0)
         {
+            long startFrame = Stopwatch.GetTimestamp();
             TimeSpan elapsed = NextFrame();
             if (!Events()) return;
             if (!focused || minimized)
@@ -142,16 +172,20 @@ internal sealed class SdlWindow<TGame, TInput> : IPlayWindow<TGame, TInput>
             int steps = clock.AdvanceFrame(elapsed);
             for (int i = 0; i < steps; i++)
             {
+                if (Volatile.Read(ref stopping) != 0) return;
                 input.Update(pads.Current);
                 if (input.State.Pressed("close")) return;
                 if (input.State.Pressed("restart"))
                 {
                     input.State.ClearEdges();
                     clock.Reset();
+                    click = null;
                     session.Restart();
                     break;
                 }
                 session.Pointer?.Invoke(Surface.Pointer(canvas));
+                if (click is { } point) session.Click?.Invoke(point);
+                click = null;
                 session.Step(input.State, profile.Resolve(input.State));
             }
             audio?.Pump();
@@ -160,13 +194,23 @@ internal sealed class SdlWindow<TGame, TInput> : IPlayWindow<TGame, TInput>
             else session.DrawFrame(Game, frame);
             frame.End();
             if (!Surface.Present(frame)) Delay(4);
+            else if (syncRequested && Vsync)
+            {
+                var mode = GetCurrentDisplayMode(GetDisplayForWindow(Surface.Handle));
+                var rate = mode?.RefreshRate ?? 0;
+                double rest = SdlWindow.Rest(rate, Stopwatch.GetElapsedTime(startFrame).TotalSeconds);
+                if (rest > 0) DelayPrecise((ulong)(rest * 1e9));
+            }
         }
     }
 
     public void Dispose()
     {
         audio?.Dispose();
-        pads.Dispose();
+        pads?.Dispose();
         Surface.Dispose();
+        interrupt?.Dispose();
+        terminate?.Dispose();
+        quit?.Dispose();
     }
 }

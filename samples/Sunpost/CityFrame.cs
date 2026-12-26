@@ -5,6 +5,29 @@ using Engine.Rendering;
 
 namespace Sunpost;
 
+internal sealed class CityMotion
+{
+    Vector2 player, camera;
+    long previous = -1;
+
+    public void Remember(CourierGame game) =>
+        (player, camera, previous) = (game.Player.Center, game.Camera.Center, game.Tick);
+
+    public void Clear() => previous = -1;
+
+    public (Vector2 Player, Vector2 Camera) Sample(CourierGame game, double fraction)
+    {
+        var p = game.Player.Center;
+        var c = game.Camera.Center;
+        // At 60 Hz the courier can move at most 2 horizontally and 6 vertically.
+        if (previous < 0 || previous + 1 != game.Tick || game.Finished ||
+            Vector2.DistanceSquared(player, p) > 64 || Vector2.DistanceSquared(camera, c) > 64)
+            return (p, c);
+        float t = (float)fraction;
+        return (Vector2.Lerp(player, p, t), Vector2.Lerp(camera, c, t));
+    }
+}
+
 internal static class CityFrame
 {
     public static readonly Size Size = new(960, 640);
@@ -14,24 +37,31 @@ internal static class CityFrame
     private static readonly Color Gold = Color.FromArgb(255, 194, 83);
     private static readonly SpriteClip Stride = new(0, 4, 5);
 
-    public static void Draw(CourierGame game, Frame2D ui, bool paused = false, PointF? pointer = null, string note = "")
+    public static void Draw(CourierGame game, Frame2D ui, bool paused = false, PointF? pointer = null, string note = "",
+        CityMotion? motion = null, double fraction = 1)
     {
         ui.Begin(Size.Width, Size.Height);
         using (ui.Group(smooth: false, pixelated: true))
         using (ui.Clip(new(0, 0, 960, 576)))
         using (ui.Transform(Matrix3x2.CreateScale(3)))
         {
-            DrawSky(ui, game.Camera.Center.X - 160, game.Tick);
+            var (player, center) = motion?.Sample(game, fraction) ?? (game.Player.Center, game.Camera.Center);
+            DrawSky(ui, center.X - 160, game.Tick);
             var view = game.Camera.Transform;
-            view.Translation = Vector2.Round(view.Translation);
-            using (ui.Transform(view)) DrawWorld(ui, game);
+            if (motion == null || paused || game.Finished)
+            {
+                view.Translation = Vector2.Round(view.Translation);
+                player = Vector2.Round(player);
+            }
+            else view.Translation += game.Camera.Center - center;
+            using (ui.Transform(view)) DrawWorld(ui, game, player, center.X);
         }
         DrawHud(ui, game, paused, pointer, note);
     }
 
-    private static void DrawWorld(Frame2D ui, CourierGame game)
+    private static void DrawWorld(Frame2D ui, CourierGame game, Vector2 at, float cameraX)
     {
-        DrawRoofs(ui, game);
+        DrawRoofs(ui, game, cameraX);
         foreach (var entity in game.World.Entities)
         {
             if (!entity.Has<Letter>()) continue;
@@ -53,10 +83,9 @@ internal static class CityFrame
         }
         using (ui.Group(game.World.Entities.Single(e => e.Has<BoxBody2D>()).Id, "player"))
         {
-            var at = game.Player.Center;
             int frame = !game.Grounded ? 4 : game.Player.Velocity.X == 0 ? 0 : Stride.Frame(game.Tick);
             ui.Sprite("courier", new(frame * 20, 0, 20, 20),
-                new(MathF.Round(at.X) - 10, MathF.Round(at.Y) - 13, 20, 20), flipX: game.Facing < 0);
+                new(at.X - 10, at.Y - 13, 20, 20), flipX: game.Facing < 0);
         }
     }
 
@@ -103,9 +132,9 @@ internal static class CityFrame
         }
     }
 
-    private static void DrawRoofs(Frame2D ui, CourierGame game)
+    private static void DrawRoofs(Frame2D ui, CourierGame game, float cameraX)
     {
-        int left = (int)game.Camera.Center.X - 175;
+        int left = (int)cameraX - 175;
         var brick = Color.FromArgb(88, 49, 86);
         for (int col = Math.Max(0, left / 16); col < Math.Min(game.Map.Columns, left / 16 + 24); col++)
         for (int row = 0; row < game.Map.Rows; row++)

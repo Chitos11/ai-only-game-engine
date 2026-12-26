@@ -1,6 +1,6 @@
 # Offscreen Frame2D rendering
 
-`Engine.Gpu` targets .NET 10. It uses SDL GPU on Vulkan (Linux) or D3D12 (Windows). RELAY, SUNPOST and starter use it for a single PNG on x64. SKYWAY needs a separate 3D pass and explains that limitation if asked to render. Desktop play and capture still use their existing renderers and system fonts.
+`Engine.Gpu` targets .NET 10. It uses SDL GPU on Vulkan (Linux) or D3D12 (Windows). All four templates support PNG output and SDL windows on x64. SKYWAY draws the 1024×576 scene into a color texture with a D32 depth target on the same device. The 2D pass samples that texture as `scene3d` before adding the HUD. Only games that register a scene allocate these resources. Windows default play and capture keep their original renderers and system fonts.
 
 ## Save a PNG
 
@@ -89,6 +89,16 @@ On Windows run both commands with `python` and without the environment assignmen
 
 For each reference pixel, any RGB difference above 20 within a 5×5 neighborhood marks an edge. The probe measures the largest absolute RGBA difference per pixel on a 0–255 scale, then averages each region separately. It rejects any interior pixel above 32. See `Comparison.AgainstGdi` in `tests/GpuProbe` for per-scene limits. The Windows-to-Linux comparison uses Windows as its reference and limits the means to 0.2 inside and 0.7 at edges.
 
+SKYWAY has a separate comparison at ticks 0, 100, 190 and 380. Compare the 1024×576 scene
+before the HUD, first D3D11 WARP against SDL D3D12 and then SDL D3D12 against Vulkan.
+Outside edges, allow up to two 8-bit levels per channel for floating-point rounding in
+lighting and fog. An edge requires an RGB change above two in the reference pixel's
+3×3 neighborhood. This covers triangle boundaries where a subpixel shift can change
+which face wins the depth test. Limit differences above two to 0.5% of the image so a
+shifted object can't pass just because it has many edges. CI records the maximum and
+changed fraction and writes difference PNGs with the largest channel error amplified
+16 times in red.
+
 ## Rebuilding shaders
 
 Edit `src/Engine.Gpu/Shaders/Frame.hlsl` together with the command data layout in `FrameBatch.cs`. On Linux x64 run
@@ -98,6 +108,6 @@ python3 -B tools/gpu_shaders.py
 python3 -B tools/gpu_shaders.py --check
 ```
 
-The script uses the pinned, checksum-verified Microsoft DXC from the platform experiment in a temporary directory. For an existing copy, pass its location with `--dxc`. Commit the HLSL, SPIR-V, DXIL and SHA256SUMS together. Linux CI recompiles both targets. Only the four shader binaries are embedded. Rendering does not invoke DXC.
+The script uses the pinned, checksum-verified Microsoft DXC from the platform experiment in a temporary directory. For an existing copy, pass its location with `--dxc`. Commit the HLSL, SPIR-V, DXIL and SHA256SUMS together. Linux CI recompiles both targets. The twelve binaries cover both stages and both backends for Frame, Sky and Surface. The last two use the D3D11 HLSL sources with SDL register spaces and input semantics. Rendering does not invoke DXC.
 
 SDL3-CS, SDL3-CS.Linux and SDL3-CS.Windows are pinned to 3.4.20. The zlib notices for the binding and SDL are in `src/Engine.Gpu/LICENSE-SDL3-CS.txt` and `LICENSE-SDL.txt`.

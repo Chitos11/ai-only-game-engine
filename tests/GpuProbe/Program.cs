@@ -27,6 +27,7 @@ if (args is ["render", var directory])
 if (args is ["compare", var root])
 {
     Comparison.ComparePlatforms(root);
+    SkyTests.Compare(root);
     FontProbe.Compare(root);
     return;
 }
@@ -40,6 +41,7 @@ if (args is ["missing"])
 string output = args.Single();
 Directory.CreateDirectory(output);
 FontProbe.Check();
+SkyTests.Record(output);
 var images = ImageData.Images();
 var white = Scenes.List(f => f.Rectangle(new(0, 0, 160, 96), Color.White));
 using (var device = new FrameDevice())

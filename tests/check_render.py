@@ -14,7 +14,7 @@ import zlib
 
 from check_platform import binary, require, verify, WINDOWS
 
-SAMPLES = {"relay": (267, 1200, 760), "sunpost": (205, 960, 640), "starter": (0, 800, 450)}
+SAMPLES = {"skyway": (190, 1024, 636), "relay": (267, 1200, 760), "sunpost": (205, 960, 640), "starter": (0, 800, 450)}
 ENV = {k: v for k, v in os.environ.items() if k not in {"DISPLAY", "WAYLAND_DISPLAY", "SDL_VIDEO_DRIVER"}}
 
 
@@ -180,6 +180,14 @@ def publish(project, out, config):
 def standalone(projects, work, images=None, reference=None):
     config = work / "NuGet.Config"
     config.write_text("<configuration><packageSources><clear/></packageSources></configuration>", encoding="utf-8")
+    # Include the producer's save in the project digest and continue it on the opposite OS.
+    probe = work / "journey"
+    shutil.copytree(projects / "sunpost", probe)
+    shutil.copyfile("tests/JourneyProbe.cs", probe / "JourneyProbe.cs")
+    subprocess.run(["dotnet", "build", probe, "-c", "Release", "--configfile", config, "-v:q",
+                    "-p:StartupObject=JourneyProbe", "-p:EngineHeadless=true"], check=True, timeout=180)
+    subprocess.run(["dotnet", binary(probe, "TestGame", False), projects / "journey-v2.json",
+                    "write" if images else "read"], check=True, timeout=60)
     for key in TEMPLATES:
         name = "sunpost" if key == "action2d" else key
         project = work / key
@@ -202,7 +210,7 @@ def standalone(projects, work, images=None, reference=None):
             require(source.count('RegisterImage("courier"') == 1, "Missing sprite binding")
             code.write_text(source.replace('RegisterImage("courier"', 'RegisterImage("other"'), encoding="utf-8")
             failure(publish(project, work / "no-sprite", config), results, "courier")
-    print("Offline builds and published render passed for all four projects", flush=True)
+    print("Offline builds and published render passed for all five projects", flush=True)
 
 
 def local(projects, work):
@@ -211,13 +219,14 @@ def local(projects, work):
                    check=True, env=ENV, timeout=180)
     images = Path("artifacts/renders")
     images.mkdir(parents=True, exist_ok=True)
-    for name in ("relay", "sunpost"):
+    for name in ("relay", "sunpost", "skyway"):
         app = binary(Path("samples") / name.title(), name.title())
         check_game(app, name, work / "samples", reference)
         shutil.copyfile(work / "samples" / (name + ".png"), images / (name + ".png"))
     sky = binary(Path("samples/Skyway"), "Skyway")
-    require("render" not in call(sky, "--help")["commands"], "SKYWAY advertised render")
-    failure(sky, work, "M2-5e")
+    require("render" in call(sky, "--help")["commands"], "SKYWAY missing render")
+    failure(sky, work, "warp", "--renderer", "sdl", "--shader", "custom.hlsl")
+    call(sky, "play", "--renderer", "sdl", "--shader", "custom.hlsl", error="warp")
     sdk = work / "sdk"
     subprocess.run(["dotnet", "publish", "src/Engine.Tool", "-c", "Release", "-o", sdk, "-v:q"], check=True)
     projects.mkdir(parents=True)

@@ -1,6 +1,6 @@
 # AI-Only Game Engine
 
-A modular C# game engine for AI agents. Build and test 2D and basic 3D games on Windows or Linux. Replay inputs, inspect JSON state and compare ticks without an editor. Render 2D frames to PNG on both x64 platforms. Play starter and RELAY on either desktop. Windows supports all templates and desktop capture.
+A modular C# game engine for AI agents. Build and test 2D and basic 3D games on Windows or Linux. Replay inputs, inspect JSON state and compare ticks without an editor. Render PNGs and play all four templates on either x64 desktop. Windows also supports desktop capture.
 
 [Agent guide](AGENTS.md) · [Hybrid API](docs/hybrid.md) · [Issue guide](docs/REPORTING.md) · [Report an issue](https://github.com/Chitos11/ai-only-game-engine/issues/new?template=agent-report.yml) · [MIT license](LICENSE)
 
@@ -24,11 +24,11 @@ dotnet publish -c Release -o ../Courier-build
 
 Edit `data/input.json` in any template and run `dotnet run -- input --keys D,Space` to see the actions and game input without opening a window. See [keyboard and controller bindings](docs/platforms.md#query-input) for pad buttons, sticks and alternate files. Update the on-screen hints when you change a binding.
 
-Use [render](docs/offscreen-gpu.md#save-a-png) with starter, RELAY and SUNPOST to inspect a visual edit. Choose an unused PNG name and check the JSON warnings. On Linux use a Vulkan driver such as Mesa lavapipe. The generated folder includes Noto Sans KR, the SDL notices and both x64 runtimes. Keep them when moving the project.
+Use [render](docs/offscreen-gpu.md#save-a-png) with any template to inspect a visual edit. Choose an unused PNG name and check the JSON warnings. On Linux use a Vulkan driver such as Mesa lavapipe. The generated folder includes Noto Sans KR, the SDL notices and both x64 runtimes. Keep them when moving the project.
 
 All four templates support [headless screen queries](docs/platforms.md#query-a-frame). Start with `frame --groups true`, then use `--entity ID` or `--name NAME` with `--detail true` for geometry and styles. Add [screen checks](docs/platforms.md#verify-a-frame) to `verify` to catch UI regressions. SKYWAY presents its 3D scene as one image.
 
-Both systems support `describe`, `validate`, `run`, `verify`, `inspect`, `snapshot`, `perf`, `trace`, `diff` and `report`. Use `play` for starter and RELAY on a Linux desktop or `play --renderer sdl` on Windows. Windows keeps the original window by default and supports `capture`. Without arguments the desktop build starts play and the headless build prints help. See [build selection and cross-platform replay checks](docs/platforms.md).
+Both systems support `describe`, `validate`, `run`, `verify`, `inspect`, `snapshot`, `perf`, `trace`, `diff` and `report`. Use `play` on a Linux desktop or `play --renderer sdl` on Windows. Windows keeps the original window by default and supports `capture`. Without arguments the desktop build starts play and the headless build prints help. See [build selection and cross-platform replay checks](docs/platforms.md).
 
 In games with a window use `dotnet run -- play --record round.json` to save a new v2 recording. Replay it on either system with `dotnet run -- run --replay round.json`. Keep the original scene. The bundled v1 input arrays also work. See [recording and replay](docs/hybrid.md#recording-and-replay) for the file format, compatibility checks and seed support.
 
@@ -66,9 +66,9 @@ dotnet run --project samples/Skyway -- frame --at 512,300 --detail true
 dotnet test tests/Engine.Tests -c Release
 ```
 
-RELAY, SUNPOST, starter는 Windows와 Linux x64에서 창 없이 PNG를 저장한다. 예를 들어 `dotnet run --project samples/Relay -- render --replay samples/Relay/data/win.json --ticks 120 --out relay.png`로 화면을 확인한다. 출력 파일은 새 이름을 쓰고 글자 누락은 JSON의 `warnings`에서 확인한다. SKYWAY의 3D 장면은 Windows `capture`를 쓴다.
+네 템플릿 모두 Windows와 Linux x64에서 창 없이 PNG를 저장한다. 예를 들어 `dotnet run --project samples/Relay -- render --replay samples/Relay/data/win.json --ticks 120 --out relay.png`로 화면을 확인한다. 출력 파일은 새 이름을 쓰고 글자 누락은 JSON의 `warnings`에서 확인한다. SKYWAY도 같은 명령으로 3D 장면과 HUD를 함께 저장한다.
 
-starter와 RELAY는 Linux에서도 `play`와 `play --record`를 지원한다. Windows에서는 기본 창을 유지하며 `play --renderer sdl`로 새 창을 선택한다. `capture`는 Windows 전용이다. 녹화한 입력은 Linux에서도 재생할 수 있다. [두 OS에서 비교한 틱과 검증 범위](docs/platforms.md)를 참고한다.
+네 템플릿 모두 Linux에서도 `play`와 `play --record`를 지원한다. Windows에서는 기본 창을 유지하며 `play --renderer sdl`로 새 창을 선택한다. `capture`는 Windows 전용이다. 녹화한 입력은 Linux에서도 재생할 수 있다. [두 OS에서 비교한 틱과 검증 범위](docs/platforms.md)를 참고한다.
 
 ### Windows에서 플레이
 
@@ -87,12 +87,12 @@ dotnet publish samples/Relay -c Release --no-build -o artifacts/Relay
 
 ### SUNPOST
 
-옥상 사이를 뛰어넘어 편지를 모으는 횡스크롤 게임이다. A/D 또는 방향키로 이동하고 Space로 점프한다. P나 오른쪽 위 버튼으로 일시 정지한다. F5는 현재 씬과 입력 기록을 `%LOCALAPPDATA%/AIOnlyGameEngine/Sunpost/journey-v2.json`에 저장한다. F9는 같은 씬에서 입력을 다시 실행하고 일시 정지한다. JSON의 공백과 줄바꿈은 무시한다. 이전 버전의 `journey.json`은 그대로 보관하며 새 게임에서는 불러올 수 없다.
+옥상 사이를 뛰어넘어 편지를 모으는 횡스크롤 게임이다. A/D 또는 방향키로 이동하고 Space로 점프한다. P나 오른쪽 위 버튼으로 일시 정지한다. F5는 현재 씬과 입력 기록을 `LocalApplicationData` 아래 `AIOnlyGameEngine/Sunpost/journey-v2.json`에 저장한다. Windows에서는 `%LOCALAPPDATA%`, Linux에서는 보통 `$XDG_DATA_HOME` 또는 `~/.local/share`가 기준이다. 다른 운영체제의 같은 하위 폴더로 저장 파일을 옮겨 이어 할 수 있다. F9는 같은 씬에서 입력을 다시 실행하고 일시 정지한다. JSON의 공백과 줄바꿈은 무시한다. 이전 버전의 `journey.json`은 그대로 보관하며 새 게임에서는 불러올 수 없다.
 
 [씬](samples/Sunpost/data/level.json)의 `sunpost.map` 리소스에서 제한 시간 `timeLimit`을 1~600초로 설정한다. `rows`에는 같은 길이의 행을 넣고 벽은 `#`, 빈칸은 `.`으로 표시한다. 한 칸은 16×16이다. 배달부 하나(`engine.boxbody2d`), 우체통 하나(`sunpost.postbox`), 편지 한 개 이상(`sunpost.letter`)을 각각 엔티티로 배치한다. 기본 배달부는 칸 중심 (40, 136)보다 1픽셀 아래인 (40, 137)에서 시작한다. 배달부의 몸 전체와 우체통·편지의 위치가 지도 안의 빈 공간에 있어야 한다.
 
 ```powershell
-dotnet run --project samples/Sunpost -- play  # Windows
+dotnet run --project samples/Sunpost -- play
 dotnet run --project samples/Sunpost -- validate --scene samples/Sunpost/data/level.json
 dotnet run --project samples/Sunpost -- inspect --component sunpost.letter
 dotnet run --project samples/Sunpost -- verify --replay samples/Sunpost/data/win.json --checks samples/Sunpost/data/checks.json
@@ -106,13 +106,14 @@ dotnet run --project samples/Sunpost -- verify --replay samples/Sunpost/data/win
 
 ```powershell
 dotnet run --project samples/Skyway -- verify --replay samples/Skyway/data/win.json --checks samples/Skyway/data/checks.json
-# 아래 명령은 Windows 전용이다.
 dotnet run --project samples/Skyway -- play
+dotnet run --project samples/Skyway -- render --replay samples/Skyway/data/win.json --ticks 100 --out sky.png
+# 아래 명령은 Windows 전용이다.
 dotnet run --project samples/Skyway -- capture --replay samples/Skyway/data/win.json --ticks 100 --out artifacts/skyway.png
 dotnet run --project samples/Skyway -- capture --renderer warp --shader samples/Skyway/data/Prism.hlsl --replay samples/Skyway/data/win.json --ticks 100 --out artifacts/prism.png
 ```
 
-`play`와 `capture`는 기본적으로 Direct3D 11 하드웨어를 선택한다. `--renderer gpu`는 하드웨어를 강제하고 `warp`는 GPU가 없는 Windows에서도 같은 HLSL을 실행한다. `cpu`는 기존 소프트웨어 렌더러를 사용한다. 새 프로젝트의 `data/Surface.hlsl`을 수정하거나 `--shader`로 별도 파일을 지정한다. `capture` 결과의 `renderer`에서 실제 사용한 장치와 셰이더를 확인한다.
+Linux의 `play`와 양쪽의 `render`는 미리 컴파일한 SDL 셰이더를 쓴다. Windows의 기본 `play`와 `capture`는 Direct3D 11 하드웨어를 선택한다. `--renderer gpu`는 하드웨어를 강제하고 `warp`는 GPU가 없는 Windows에서도 같은 HLSL을 실행한다. `cpu`는 기존 소프트웨어 렌더러를 사용한다. 새 프로젝트의 `data/Surface.hlsl`을 수정하거나 `--shader`로 별도 파일을 지정한다. `capture` 결과의 `renderer`에서 실제 사용한 장치와 셰이더를 확인한다.
 
 ## AI로 한 판 분석하기
 

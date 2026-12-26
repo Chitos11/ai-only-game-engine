@@ -9,24 +9,36 @@ Use the .NET 10 SDK. Each sample or generated game targets one framework per bui
 | Startup without arguments | Start play | Print help |
 | `describe`, `validate`, `run`, `verify`, `inspect`, `snapshot`, `perf`, `trace`, `diff`, `report` | Yes | Yes |
 | `frame`, `input` (all four templates) | Yes | Yes |
-| `render` (starter, RELAY, SUNPOST) | D3D12 on x64 | Vulkan on Linux x64, D3D12 on Windows x64 |
+| `render` (all templates) | D3D12 on x64 | Vulkan on Linux x64, D3D12 on Windows x64 |
 | `sound` (RELAY, SUNPOST, SKYWAY) | Yes | Yes |
-| `play`, `play --record` | All games | starter and RELAY on a desktop |
+| `play`, `play --record` | All games | All games on a desktop |
 | `capture`, Windows Forms, D3D11 | Available | Excluded |
 
-### Interactive 2D window
+### Interactive window
 
 On a Linux x64 desktop run `dotnet run --project samples/Relay -- play --record round.json`.
 Use `play --renderer sdl` on Windows x64 to opt into the same host. Without a display use
 `render --out frame.png`. The SDL window needs Vulkan on Linux or D3D12 on Windows.
 VSync is on by default. Request `--vsync false` for immediate presentation. Check `driver`,
 `device`, `vsync` and any `warnings` on exit. Alt+Enter toggles borderless fullscreen.
-Alt+F4 closes the window. Losing focus pauses simulation and clears held keys.
+Alt+F4, Ctrl+C or SIGTERM closes the SDL window and saves the last round. A second signal
+during shutdown terminates immediately. A new recording becomes visible only after the write
+finishes. Losing focus pauses simulation and clears held keys and pending clicks. VSync caps
+fast displays at the reported refresh rate (60 Hz when unknown), counting time spent presenting.
+Immediate mode has no software cap.
 
-Restart clears the recording. Exit saves the last round. RELAY interpolates actor positions
-between ticks for display. Replays, hashes, `frame` and `render` always use tick state.
-The first connected gamepad controls the game until removed. RELAY mixes up to 16 WAV effects
-and drops the oldest voice at capacity. When audio is unavailable, play continues silently.
+Restart clears the recording. RELAY interpolates actors and SUNPOST interpolates the courier
+and camera together. Fraction 0 shows the previous position and 0.5 shows the midpoint.
+An uninterpolated window, `frame` and `render` use the current tick. SKYWAY never interpolates.
+Pausing, loading, teleporting and restarting discard the old positions. Interpolation only
+affects drawing, so a window between ticks can differ from its replay PNG.
+
+The first connected gamepad controls the game until removed. SDL mixes up to 16 WAV effects
+on audio demand and drops the oldest voice at capacity. When audio is unavailable, play
+continues silently. Click the pause button in SUNPOST or SKYWAY, or use P. SUNPOST uses
+`AIOnlyGameEngine/Sunpost/journey-v2.json` under LocalApplicationData on both systems.
+Copy that file to the same subdirectory to resume on the other OS with the same scene.
+A missing or unwritable data directory produces a notice and play can continue.
 
 From the repository root, run the same command on either system.
 
@@ -41,7 +53,7 @@ dotnet run --project samples/Relay -p:EngineHeadless=true -- --help
 dotnet build samples/Relay -p:EngineHeadless=false
 ```
 
-Use [render](offscreen-gpu.md#save-a-png) for an offscreen PNG on either OS. The SKYWAY 3D scene requires Windows D3D11, so SKYWAY excludes SDL and the new font. For supported templates the SDK carries `gpu/` and `fonts/`. The generated project contains both `lib/native/linux-x64` and `lib/native/win-x64`. Build and publish select only the target's two native files. An explicit runtime identifier takes precedence. Keep the SDL notices and the font license and notice with each copy. The distribution supports x64 only. No arm64 or macOS native files are included.
+Use [render](offscreen-gpu.md#save-a-png) for an offscreen PNG on either OS. For all four templates the SDK carries `gpu/` and `fonts/`. The generated project contains both `lib/native/linux-x64` and `lib/native/win-x64`. Build and publish select only the target's two native files. An explicit runtime identifier takes precedence. Keep the SDL notices and the font license and notice with each copy. The distribution supports x64 only. No arm64 or macOS native files are included.
 
 The generator runs on `net10.0` everywhere. It carries desktop assemblies as template data under `windows/`. Keep the generated source, `Directory.Build.props`, `lib/` and `data/` together when switching systems. Rebuild from source on the destination. Use `*.Windows.cs` for presentation code and `#if WINDOWS` at the binding site. A headless game leaves `lib/windows/` out of its output. With `--modules action2d`, physics runs on either OS. See [module support](action2d.md).
 
@@ -119,7 +131,7 @@ Use `--detail true` for local geometry, stroke, dashes, gradient stops, font and
 Commands appear in draw order. With `--at X,Y` the command list runs from the top down. Point queries and `topAt` ignore contact that leaves zero drawable area after transforms, clipping and viewport intersection. Local rectangles and polygons include left and top edges and exclude right and bottom edges. A shared tile edge selects only one tile. Text uses the reference box and sprites use their entire destination rectangle, including transparent pixels. Combine `--entity`, `--name` and `--at` to filter. Paging applies after filtering. Keep the filters and replace the `--from` and `--limit` options with the values in `next` until `remaining` reaches zero. The default limit is 100.
 
 - In SUNPOST use `frame --entity courier` for the bundled player or `frame --name player` for the role. Always use the exact entity ID from the scene. Try `frame --at 840,40` for the pause button.
-- In SKYWAY, `frame --at 512,300` selects the single `scene3d` image. No 3D rendering takes place during a query and individual 3D objects cannot be picked. The Windows view supplies the image during play and capture.
+- In SKYWAY, `frame --at 512,300` selects the single `scene3d` image. No 3D rendering takes place during a query and individual 3D objects cannot be picked. The SDL host supplies the image during play and render. The Windows view also supplies it for default play and capture.
 - Headless queries use the unpaused view with no pointer, no user notification and sound enabled. Game-driven instructions and results still appear.
 
 Set `GameCli.DrawFrame` to a callback that calls `frame.Begin(width, height)`, records commands and disposes its scopes. The CLI calls `End`, checks entity IDs and compares simulation hashes. A change exits with code 3. If the game cannot save a snapshot the response includes `hashChecked: false`. For Windows playback reuse a `Frame2D`, call the same callback and `End`, then call `FrameRenderer.Draw`. Resolved images and fonts remain caller-owned. See `CityFrame.cs` for grouped styles and `SkyFrame.cs` for the flat scene image.
@@ -145,7 +157,7 @@ Register a `SoundProfile` on `GameCli.Sounds`. Its factory captures the initial 
 
 The guard checks the tick on every call. For games that support snapshots, it compares registered state hashes before and after initialization. The CLI also checks every update in `sound` and in each `verify` case with a sound condition, including ticks between checkpoints. The first change stops that replay with the offending tick and `phase` set to `sound`. The window samples state at tick 1, whole seconds and the final update. Games with unregistered state can still run without the hash check.
 
-SUNPOST maps names to files in `data/sounds.json` with `{"format":1,"sounds":{"letter":"pickup.wav"}}`. Supply each registered name exactly once. Use relative paths under the manifest directory without parent components or symbolic links. Match the case of every file and folder on disk, even on Windows. Both builds include WAVs. Only the desktop build includes shaders. The shared validator checks RIFF/WAVE chunks, uncompressed PCM (format 1) and nonempty data containing complete sample frames. Unknown chunks may include padding. Invalid files fail `validate` and desktop `play` with code 2 and a location such as `$.sounds.letter`. Use `describe` to see the manifest and check schemas. The starter has no profile or `sound` command.
+SUNPOST maps names to files in `data/sounds.json` with `{"format":1,"sounds":{"letter":"pickup.wav"}}`. Supply each registered name exactly once. Use relative paths under the manifest directory without parent components or symbolic links. Match the case of every file and folder on disk, even on Windows. Both builds include WAVs. Both builds embed SDL shaders. The Windows desktop build also includes editable HLSL. The shared validator checks RIFF/WAVE chunks, uncompressed PCM (format 1) and nonempty data containing complete sample frames. Unknown chunks may include padding. Invalid files fail `validate` and desktop `play` with code 2 and a location such as `$.sounds.letter`. Use `describe` to see the manifest and check schemas. The starter has no profile or `sound` command.
 
 ## Verify a frame
 

@@ -13,11 +13,14 @@ public static class Offscreen
     sealed record Manifest(Entry[] Fonts);
 
     public static RenderCommand Command(Action<FrameDevice>? registerImages = null) =>
-        new(typeof(Manifest), (frame, width, height, output) =>
+        Command<object>((device, _) => registerImages?.Invoke(device));
+
+    public static RenderCommand Command<TGame>(Action<FrameDevice, TGame> register) =>
+        new(typeof(Manifest), (game, frame, width, height, output) =>
         {
             try
             {
-                return Render(frame, width, height, output, registerImages);
+                return Render(frame, width, height, output, device => register(device, (TGame)game));
             }
             catch (Exception e) when (e is DllNotFoundException or BadImageFormatException or EntryPointNotFoundException
                 or TypeInitializationException or FileNotFoundException)

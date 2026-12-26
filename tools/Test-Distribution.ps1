@@ -3,7 +3,7 @@ param([Parameter(Mandatory)][string]$Directory)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $folder = (Resolve-Path -LiteralPath $Directory).Path
-$expected = foreach ($part in 'SDK/gpu', 'Games/Relay', 'Games/Sunpost') {
+$expected = foreach ($part in 'SDK/gpu', 'Games/Relay', 'Games/Sunpost', 'Games/Skyway') {
     foreach ($file in 'Engine.Gpu.dll', 'SDL3-CS.dll', 'SDL3.dll', 'SDL3_ttf.dll',
                       'LICENSE-SDL3-CS.txt', 'LICENSE-SDL.txt', 'LICENSE-SDL_ttf.txt') {
         "$part/$file"
@@ -14,7 +14,7 @@ $actual = Get-ChildItem -LiteralPath $folder -Recurse -File |
     Where-Object { $_.Name -match '^(lib)?SDL3|^Engine\.Gpu\.dll$|^LICENSE-SDL' } |
     ForEach-Object { [IO.Path]::GetRelativePath($folder, $_.FullName).Replace('\', '/') }
 if (Compare-Object $expected $actual) { throw 'Unexpected SDL runtime or notice inventory' }
-foreach ($fonts in 'SDK/fonts', 'Games/Relay/data/fonts', 'Games/Sunpost/data/fonts') {
+foreach ($fonts in 'SDK/fonts', 'Games/Relay/data/fonts', 'Games/Sunpost/data/fonts', 'Games/Skyway/data/fonts') {
     foreach ($file in 'LICENSE', 'NOTICE.txt', 'NotoSansKR-Regular.otf') {
         if (!(Test-Path -LiteralPath (Join-Path $folder "$fonts/$file") -PathType Leaf)) { throw "Missing $fonts/$file" }
     }

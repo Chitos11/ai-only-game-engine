@@ -22,6 +22,7 @@ internal static class RenderProbe
         DemoFrame.Draw(demo, starter);
         starter.End();
         File.WriteAllBytes(Path.Combine(directory, "starter.rgba"), device.Render(starter).Rgba);
+        SkyTests.FullFrame(directory);
         CheckHangul(device);
     }
 

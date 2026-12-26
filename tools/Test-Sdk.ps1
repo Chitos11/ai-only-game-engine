@@ -87,11 +87,7 @@ internal static class ProbeModules
         dotnet publish $result.project -c Release -o $publish -v quiet
         $game = Join-Path $publish 'TestGame.exe'
         $data = Join-Path $publish 'data'
-        if ($template -ne 'skyway') {
-            Test-RenderedGame $game $template
-        } elseif (Get-ChildItem -LiteralPath $project -Recurse -File | Where-Object { $_.Name -match 'SDL3|Engine\.Gpu|NotoSansKR' }) {
-            throw 'Unexpected renderer in SKYWAY'
-        }
+        Test-RenderedGame $game $template
         $scene = & $game validate | ConvertFrom-Json
         if (!$scene.ok) { throw "Invalid generated level for $template" }
         $description = & $game describe | ConvertFrom-Json

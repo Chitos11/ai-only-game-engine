@@ -14,11 +14,11 @@ public sealed partial class FrameDevice
         Texture = image.Handle, W = (uint)image.Width, H = (uint)image.Height, D = 1
     };
 
-    Texture CreateTexture(int width, int height, GPUTextureUsageFlags usage)
+    Texture CreateTexture(int width, int height, GPUTextureUsageFlags usage, GPUTextureFormat format = Format)
     {
         var info = new GPUTextureCreateInfo
         {
-            Format = Format, Width = (uint)width, Height = (uint)height,
+            Format = format, Width = (uint)width, Height = (uint)height,
             LayerCountOrDepth = 1, NumLevels = 1, Usage = usage
         };
         return new(Need(CreateGPUTexture(device, in info)), width, height);

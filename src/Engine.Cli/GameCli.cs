@@ -104,17 +104,17 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     private static bool IsGameError(Exception ex) => ex is not (OutOfMemoryException or GameFailure) &&
         (!IsInputError(ex) || Simulation<TInput>.FailedTick(ex) != null);
 
-    private static object PlayRecorded(TGame game, string target, ReplayMetadata initial,
+    private static object PlayRecorded(TGame game, PendingFile target, ReplayMetadata initial,
         Action<TGame, Recording<TInput>?> play, IGameView<TGame, TInput>? view)
     {
         var recording = new Recording<TInput>();
         Exception? failure = null;
         try
         {
-            using var stream = new FileStream(target, FileMode.CreateNew, FileAccess.Write);
             try { play(game, recording); }
             catch (Exception ex) when (ex is not OutOfMemoryException) { failure = ex; }
-            new Replay<TInput>(recording.Segments.ToArray(), initial).Write(stream);
+            new Replay<TInput>(recording.Segments.ToArray(), initial).Write(target.Stream);
+            target.Publish();
         }
         catch (Exception writeError) when (failure != null && writeError is not OutOfMemoryException)
         {
@@ -123,7 +123,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         }
         if (failure != null)
             throw new GameFailure(failure, Simulation<TInput>.FailedTick(failure) ?? recording.Ticks, "play", true);
-        string path = Path.GetFullPath(target);
+        string path = target.Path;
         return view == null ? new { ok = true, recording = path, ticks = recording.Ticks } :
             new { ok = true, recording = path, ticks = recording.Ticks, renderer = view.Info };
     }
@@ -161,13 +161,16 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         if (Sounds != null) commands["sound"] = ["--scene", "--replay", "--ticks", "--name", "--from", "--limit"];
         if (Play != null) commands["play"] = ["--scene", "--record"];
         if (Window != null) commands["play"] = ["--scene", "--record", "--renderer", "--vsync"];
-        string[] renderers = Window == null ? Renderers : [Window.Name];
+        string[] renderers = Window == null ? Renderers : [.. Renderers, Window.Name];
         if (Capture != null) commands["capture"] = ["--scene", "--replay", "--ticks", "--out"];
         if (OpenView != null)
         {
-            commands["play"] = ["--scene", "--record", "--renderer", "--shader"];
+            commands["play"] = Window == null ? ["--scene", "--record", "--renderer", "--shader"] :
+                ["--scene", "--record", "--renderer", "--shader", "--vsync"];
             commands["capture"] = ["--scene", "--replay", "--ticks", "--out", "--renderer", "--shader"];
         }
+        if (Window != null && commands.TryGetValue("render", out var renderFlags))
+            commands["render"] = [.. renderFlags, "--renderer"];
         foreach (var (name, flags) in commands.ToArray())
         {
             if (flags.Contains("--replay")) commands[name] = [.. flags, "--scene-mismatch"];
@@ -198,6 +201,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         for (int i = 1; i < args.Length; i += 2)
         {
             string key = args[i];
+            if (key == "--shader" && Window != null && (command == "render" || command == "play" && OpenView == null))
+                throw new ArgumentException("SDL uses precompiled shaders. Use a Windows D3D11 view with --renderer warp --shader FILE.");
             if (!allowed.Contains(key)) throw new ArgumentException($"Invalid option '{key}' for {command}.");
             if (i + 1 == args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal) ||
                 string.IsNullOrWhiteSpace(args[i + 1]))
@@ -205,6 +210,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             if (!options.TryAdd(key, args[i + 1])) throw new ArgumentException($"Duplicate option '{key}'.");
         }
 
+        if (command == "render" && options.TryGetValue("--renderer", out var renderer) && renderer != Window?.Name)
+            throw new ArgumentException($"Expected --renderer {Window?.Name} for render.");
         if (command == "describe")
         {
             var description = new { ok = true, commands, renderers, support = IssueReport.Support, input = GameJson.Schema(typeof(TInput)),
@@ -389,15 +396,22 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         if (command == "play")
         {
             var mode = options.GetValueOrDefault("--renderer");
-            bool interactive = Window != null && (Play == null || mode != null);
-            if (interactive && mode != null && mode != Window!.Name)
-                throw new ArgumentException($"Expected --renderer {Window.Name}.");
+            bool interactive = Window != null && (mode == Window.Name || mode == null && Play == null && OpenView == null);
+            string[] renderers = Window == null ? Renderers : [.. Renderers, Window.Name];
+            if (mode != null && !renderers.Contains(mode))
+                throw new ArgumentException($"Expected --renderer {string.Join('|', renderers)}.");
+            if (interactive && options.ContainsKey("--shader"))
+                throw new ArgumentException("SDL uses precompiled shaders. Use --renderer warp --shader FILE on Windows.");
             if (options.ContainsKey("--vsync") && !interactive)
                 throw new ArgumentException($"Use --vsync with --renderer {Window!.Name}.");
             if (!bool.TryParse(options.GetValueOrDefault("--vsync", "true"), out bool sync))
                 throw new ArgumentException("Expected --vsync true or false.");
+            var target = options.GetValueOrDefault("--record");
+            if (target != null && !string.Equals(Path.GetExtension(target), ".json", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("--record requires a new .json file.");
+            using var pending = target == null ? null : new PendingFile(target, "--record");
             using var window = interactive ? Window!.Open(game, sync, message => diagnostics.Warn("play", message)) : null;
-            using var view = CreateView();
+            using var view = interactive ? null : CreateView();
             Action<TGame, Recording<TInput>?> play = window != null ? (_, tape) => window.Play(tape) :
                 view == null ? Play! : view.Play;
             object Result(object original)
@@ -414,7 +428,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 body["hash"] = game.StateHash();
                 return body;
             }
-            if (!options.TryGetValue("--record", out var target))
+            if (pending == null)
             {
                 try { play(game, null); }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -423,10 +437,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 }
                 return Result(view == null ? new { ok = true } : new { ok = true, renderer = view.Info });
             }
-            if (!string.Equals(Path.GetExtension(target), ".json", StringComparison.OrdinalIgnoreCase))
-                throw new ArgumentException("--record requires a new .json file.");
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(target))!);
-            return Result(PlayRecorded(game, target, initial!, play, view));
+            return Result(PlayRecorded(game, pending, initial!, play, view));
         }
         string? path = options.GetValueOrDefault("--out");
         if (command == "render" && !string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase))
@@ -494,7 +505,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             var frame = FrameQuery.Record<TGame, TInput>(game, DrawFrame!, out bool hashChecked);
             var (width, height) = RenderCommand.Size(options.GetValueOrDefault("--size"), frame);
             var current = State();
-            var info = Render!.Save(frame, width, height, image);
+            var info = Render!.Save(game, frame, width, height, image);
             foreach (string warning in info.Warnings) diagnostics.Warn("render", warning);
             return new
             {

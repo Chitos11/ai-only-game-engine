@@ -78,7 +78,7 @@ internal static class Program
             }
             string geometry = template == "skyway" ? "ThreeD" : "TwoD";
             foreach (string module in new[] { "Core", "Cli", "Controls", "Rendering", geometry }) CopyLibrary($"Engine.{module}");
-            if (template != "skyway") CopyRenderer(staging);
+            CopyRenderer(staging);
             CopyLibrary("Engine.Windows", windows: true);
             if (template == "skyway" || action2d)
             {
@@ -170,14 +170,14 @@ internal static class Program
             <None Update="data/**/*;ENGINE-LICENSE.txt;THIRD-PARTY-NOTICES.txt;REPORTING.md;ACTION2D.md;ACTION2D-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
             <None Update="data/**/*.hlsl" Condition="'$(EngineHeadless)' == 'true'" CopyToOutputDirectory="Never" />
           </ItemGroup>
-        {{(template == "skyway" ? "" : RendererFiles)}}</Project>
+        {{RendererFiles}}</Project>
         """;
 
     private const string ShaderInstructions = """
 
         ## Editing shaders on Windows
 
-        Edit data/Surface.hlsl or supply another trusted file with VSMain and PSMain.
+        SDL uses built-in shaders. Edit data/Surface.hlsl for D3D11.
         Use the same replay tick for both captures. Check renderer.backend in the JSON response.
 
             dotnet run -- capture --renderer gpu --ticks 100 --replay data/win.json --out day.png
@@ -243,7 +243,7 @@ internal static class Program
 
             dotnet run -- frame --replay data/win.json --ticks 15 --groups true
 
-        {{(template == "skyway" ? "" : RenderInstructions + "\n")}}Hash the state.
+        {{RenderInstructions + "\n"}}Hash the state.
 
             dotnet run -- snapshot --replay data/win.json --ticks 15
 
@@ -270,9 +270,11 @@ internal static class Program
 
             dotnet publish -c Release -o ../game-build
 
-        {{(template is "starter" or "relay" ? "On Linux desktop use play [--record round.json]. Alt+Enter toggles fullscreen.\n\n" : "")}}## Windows
+        On Linux desktop use play [--record round.json]. Alt+Enter toggles fullscreen.
 
-        {{(template is "starter" or "relay" ? "Use play --renderer sdl [--vsync false] for SDL. Record the last round." : "Play and record the last round as a v2 replay. Keep the starting scene and seed.")}}
+        ## Windows
+
+        Use play --renderer sdl [--vsync false] for SDL. Record the last round.
 
             dotnet run -- play --record round.json
 
@@ -280,7 +282,7 @@ internal static class Program
 
             dotnet run -- capture --replay data/win.json --ticks 15 --out preview.png
 
-        {{(template is "starter" or "relay" ? "" : "Linux is headless. ")}}EngineHeadless=false needs Microsoft.WindowsDesktop.App.Ref.
+        EngineHeadless=false needs Microsoft.WindowsDesktop.App.Ref.
         Keep Directory.Build.props, lib and ENGINE-LICENSE.txt. Use *.Windows.cs for desktop code.
 
         V2 checks scene hash, tick rate and seed. Use --scene-mismatch allow only for deliberate edits.

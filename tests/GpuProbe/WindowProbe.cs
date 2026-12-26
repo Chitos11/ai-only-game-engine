@@ -20,8 +20,10 @@ internal static partial class WindowProbe
         {
             Controls();
             Audio();
+            Timing();
             Interpolation();
         }
+        SkyTests.RunWindow();
         Pixels();
         Memory();
         Console.WriteLine("Window tests passed");
@@ -53,6 +55,41 @@ internal static partial class WindowProbe
         Require(Ship(.25) == Ship(null), "restart");
     }
 
+    static void Timing()
+    {
+        foreach (double rate in new[] { 0d, 60, 144, 240 })
+        {
+            double hz = rate == 0 ? 60 : rate;
+            double dt = .001;
+            double rest = SdlWindow.Rest(rate, dt);
+            Require(Math.Abs(1 / (dt + rest) - hz) < .01, "unpaced display");
+            Require(SdlWindow.Rest(rate, 1 / hz) == 0 && SdlWindow.Rest(rate, .25) == 0, "double wait");
+        }
+        // Request ten ms at a time, independently of the simulated display clock.
+        foreach (int fps in new[] { 12, 20, 60 })
+        {
+            var mix = new AudioMixer();
+            mix.Add(Enumerable.Repeat(.25f, 96000).ToArray());
+            float[] chunk = new float[960];
+            int sample = 0;
+            for (int frame = 1; frame <= fps; frame++)
+            {
+                int deadline = Math.Min(96000, frame * 96000 / fps + (frame >= fps / 2 ? 24000 : 0));
+                if (frame == fps / 2) mix.Add(Enumerable.Repeat(.5f, 960).ToArray());
+                bool first = true;
+                while (sample < deadline)
+                {
+                    mix.Mix(chunk);
+                    float expected = first && frame == fps / 2 ? .75f : .25f;
+                    Require(chunk.All(x => x == expected), "audio gap or late voice");
+                    sample += chunk.Length;
+                    first = false;
+                }
+            }
+            Require(sample == 96000, "mixed duration");
+        }
+    }
+
     static void Audio()
     {
         // A constant stereo sample lets us check exact sums and which voice was evicted.
@@ -82,7 +119,7 @@ internal static partial class WindowProbe
             ["a"] = Wave(8192), ["b"] = Wave(1024)
         }, _ => warnings++);
         folder.Delete(true);
-        Require(bank.Connected && GetCurrentAudioDriver() == "dummy", "dummy audio");
+        Require(bank.Connected && bank.Pause() && GetCurrentAudioDriver() == "dummy", "dummy audio");
         void Samples(float expected)
         {
             var data = new float[8];
@@ -100,7 +137,7 @@ internal static partial class WindowProbe
         bank.Disconnect();
         bank.Play("a");
         bank.Connect();
-        Require(bank.Connected && warnings == 1, "audio recovery");
+        Require(bank.Connected && bank.Pause() && warnings == 1, "audio recovery");
         Samples(0);
         bank.Play("a");
         Samples(.25f);

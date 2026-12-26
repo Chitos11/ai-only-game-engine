@@ -62,6 +62,24 @@ public sealed class ReplayCliTests : IDisposable
         return JsonNode.Parse((code >= 2 ? stderr : stdout).ToString())!.AsObject();
     }
 
+    [Fact]
+    public void RecordingIsOnlyPublishedAfterPlayAndCannotReplaceAnotherWriter()
+    {
+        bool visible = false;
+        Invoke(Cli(play: (_, tape) =>
+        {
+            visible = File.Exists(Tape);
+            tape!.Append(7);
+        }), 0, "play", "--record", Tape);
+        Assert.False(visible);
+        Assert.Equal(1, JsonNode.Parse(File.ReadAllText(Tape))!["inputs"]![0]!["ticks"]!.GetValue<int>());
+        File.Delete(Tape);
+
+        Invoke(Cli(play: (_, _) => File.WriteAllText(Tape, "another writer")), 2, "play", "--record", Tape);
+        Assert.Equal("another writer", File.ReadAllText(Tape));
+        Assert.Equal(3, Directory.GetFiles(_dir).Length);
+    }
+
     private JsonObject Record(long? seed = null)
     {
         Invoke(Cli(seed), 0, "play", "--record", Tape);

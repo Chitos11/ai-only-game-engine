@@ -3,13 +3,15 @@ using static SDL3.SDL;
 
 namespace Engine.Gpu;
 
-/// <summary>Short, preconverted WAVs. Only the main thread touches the voices and the SDL stream.</summary>
+/// <summary>The output device requests PCM on its own thread, independently of presentation.</summary>
 internal sealed class SdlAudio : IDisposable
 {
     static readonly AudioSpec Format = new() { Freq = 48000, Channels = 2, Format = AudioFormat.AudioF32LE };
     internal const int Limit = 16;
     readonly Dictionary<string, float[]> clips = new(StringComparer.Ordinal);
-    readonly List<ReadOnlyMemory<float>> voices = new(Limit);
+    readonly AudioMixer voices = new();
+    readonly AudioStreamCallback callback;
+    volatile bool failed;
     readonly float[] block = new float[960]; // ten milliseconds of stereo
     readonly Action<string> warn;
     nint stream;
@@ -20,6 +22,7 @@ internal sealed class SdlAudio : IDisposable
     public SdlAudio(IReadOnlyDictionary<string, string> files, Action<string> warn)
     {
         this.warn = warn;
+        callback = Supply;
         foreach (var (name, file) in files) clips.Add(name, Decode(file));
         Connect();
     }
@@ -46,8 +49,9 @@ internal sealed class SdlAudio : IDisposable
     public void Connect()
     {
         if (Connected) return;
+        failed = false;
         if (!active) active = InitSubSystem(InitFlags.Audio);
-        if (active) stream = OpenAudioDeviceStream(AudioDeviceDefaultPlayback, in Format, null!, 0);
+        if (active) stream = OpenAudioDeviceStream(AudioDeviceDefaultPlayback, in Format, callback, 0);
         if (!Connected || !ResumeAudioStreamDevice(stream)) Disconnect();
     }
 
@@ -63,43 +67,36 @@ internal sealed class SdlAudio : IDisposable
     public void Play(string name)
     {
         if (!Connected) return;
-        if (voices.Count == Limit) voices.RemoveAt(0);
         voices.Add(clips[name]);
     }
 
-    internal void Mix(Span<float> destination)
+    internal void Mix(Span<float> destination) => voices.Mix(destination);
+    internal bool Pause() => PauseAudioStreamDevice(stream);
+
+    // SDL owns the stream lock here. Never call a device operation while holding the mixer lock.
+    void Supply(nint _, nint output, int additional, int total)
     {
-        destination.Clear();
-        for (int i = voices.Count - 1; i >= 0; --i)
+        while (additional > 0)
         {
-            var voice = voices[i];
-            int count = Math.Min(voice.Length, destination.Length);
-            for (int j = 0; j < count; ++j) destination[j] += voice.Span[j];
-            if (count == voice.Length) voices.RemoveAt(i);
-            else voices[i] = voice[count..];
+            int count = Math.Min(block.Length, (additional + 7) / 8 * 2);
+            var samples = block.AsSpan(0, count);
+            voices.Mix(samples);
+            var bytes = MemoryMarshal.AsBytes(samples);
+            if (!PutAudioStreamData(output, bytes, bytes.Length)) { failed = true; break; }
+            additional -= bytes.Length;
         }
-        for (int i = 0; i < destination.Length; ++i) destination[i] = Math.Clamp(destination[i], -1, 1);
     }
 
     public void Pump()
     {
+        if (Connected && failed) Disconnect();
         if (!Connected && Environment.TickCount64 >= retryAt) Connect();
-        if (!Connected || voices.Count == 0) return;
-        int queued = GetAudioStreamQueued(stream);
-        if (queued < 0) { Disconnect(); return; }
-        var bytes = MemoryMarshal.AsBytes(block.AsSpan());
-        while (voices.Count != 0 && queued < 4 * bytes.Length)
-        {
-            Mix(block);
-            if (!PutAudioStreamData(stream, bytes, bytes.Length)) { Disconnect(); return; }
-            queued += bytes.Length;
-        }
     }
 
     void Close()
     {
-        voices.Clear();
         if (Connected) DestroyAudioStream(stream);
+        voices.Clear();
         stream = 0;
     }
 
@@ -108,5 +105,41 @@ internal sealed class SdlAudio : IDisposable
         Close();
         if (active) QuitSubSystem(InitFlags.Audio);
         active = false;
+    }
+}
+
+internal sealed class AudioMixer
+{
+    readonly List<ReadOnlyMemory<float>> voices = new(SdlAudio.Limit);
+
+    internal void Add(float[] clip)
+    {
+        lock (voices)
+        {
+            if (voices.Count == SdlAudio.Limit) voices.RemoveAt(0);
+            voices.Add(clip);
+        }
+    }
+
+    internal void Clear()
+    {
+        lock (voices) voices.Clear();
+    }
+
+    internal void Mix(Span<float> destination)
+    {
+        destination.Clear();
+        lock (voices)
+        {
+            for (int i = voices.Count - 1; i >= 0; --i)
+            {
+                var voice = voices[i];
+                int count = Math.Min(voice.Length, destination.Length);
+                for (int j = 0; j < count; ++j) destination[j] += voice.Span[j];
+                if (count == voice.Length) voices.RemoveAt(i);
+                else voices[i] = voice[count..];
+            }
+        }
+        for (int i = 0; i < destination.Length; ++i) destination[i] = Math.Clamp(destination[i], -1, 1);
     }
 }

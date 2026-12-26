@@ -98,11 +98,11 @@ public sealed partial class FrameDevice : IDisposable
         AddressModeW = GPUSamplerAddressMode.ClampToEdge
     }));
 
-    nint Shader(bool fragment)
+    nint Shader(bool fragment, string prefix = "", uint uniforms = 0)
     {
         string entry = fragment ? "PSMain" : "VSMain";
         bool spirv = driver == "vulkan";
-        string name = $"Engine.Gpu.Shaders.{entry}.{(spirv ? "spv" : "dxil")}";
+        string name = $"Engine.Gpu.Shaders.{prefix}{entry}.{(spirv ? "spv" : "dxil")}";
         using var stream = typeof(FrameDevice).Assembly.GetManifestResourceStream(name)
             ?? throw new InvalidOperationException("Missing embedded shader " + name);
         var code = new byte[stream.Length];
@@ -111,8 +111,9 @@ public sealed partial class FrameDevice : IDisposable
         {
             Stage = fragment ? GPUShaderStage.Fragment : GPUShaderStage.Vertex,
             Format = spirv ? GPUShaderFormat.SPIRV : GPUShaderFormat.DXIL,
-            NumSamplers = fragment ? 1u : 0,
-            NumStorageBuffers = fragment ? 1u : 0
+            NumSamplers = fragment && prefix == "" ? 1u : 0,
+            NumStorageBuffers = fragment && prefix == "" ? 1u : 0,
+            NumUniformBuffers = uniforms
         };
         return Need(CreateGPUShader(device, in info, code, entry));
     }
@@ -248,6 +249,7 @@ public sealed partial class FrameDevice : IDisposable
     FramePixels? RenderPrepared(int w, int h, ref nint cmd, nint swap, bool capture)
     {
         Resize(w, h);
+        scene?.Render(cmd);
         Stage();
         if (!batch.Vertices.IsEmpty) CopyBuffers(cmd);
         Draw(cmd);
@@ -310,6 +312,7 @@ public sealed partial class FrameDevice : IDisposable
         if (device != 0)
         {
             WaitForGPUIdle(device);
+            scene?.Dispose();
             fonts.Dispose();
             if (readback != 0) ReleaseGPUTransferBuffer(device, readback);
             if (upload != 0) ReleaseGPUTransferBuffer(device, upload);

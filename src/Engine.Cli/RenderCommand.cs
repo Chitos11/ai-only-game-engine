@@ -22,9 +22,15 @@ public sealed class RenderCommand
 {
     internal Type? Fonts { get; }
     internal string? Unavailable { get; }
-    readonly Func<Frame2D, int, int, Stream, RenderResult>? write;
+    readonly Func<object, Frame2D, int, int, Stream, RenderResult>? write;
 
     public RenderCommand(Type fonts, Func<Frame2D, int, int, Stream, RenderResult> writePng)
+    {
+        Fonts = fonts;
+        write = (_, frame, width, height, stream) => writePng(frame, width, height, stream);
+    }
+
+    public RenderCommand(Type fonts, Func<object, Frame2D, int, int, Stream, RenderResult> writePng)
     {
         Fonts = fonts;
         write = writePng;
@@ -42,25 +48,44 @@ public sealed class RenderCommand
         throw new ArgumentException("render --size requires positive dimensions WxH, for example 800x450.");
     }
 
-    internal RenderResult Save(Frame2D frame, int width, int height, string path)
+    internal RenderResult Save(object game, Frame2D frame, int width, int height, string path)
     {
-        if (File.Exists(path) || Directory.Exists(path))
-            throw new IOException("Choose a new --out path. The destination already exists.");
-        string directory = Path.GetDirectoryName(path)!;
+        using var output = new PendingFile(path, "--out");
+        var result = write!(game, frame, width, height, output.Stream);
+        output.Publish();
+        return result;
+    }
+}
+
+/// <summary>Test write access before starting work. Only expose a complete file, without replacing a racing writer.</summary>
+internal sealed class PendingFile : IDisposable
+{
+    readonly string temporary;
+    bool published;
+    internal string Path { get; }
+    internal FileStream Stream { get; }
+
+    internal PendingFile(string target, string option)
+    {
+        Path = System.IO.Path.GetFullPath(target);
+        if (File.Exists(Path) || Directory.Exists(Path))
+            throw new IOException($"Choose a new {option} path. The destination already exists.");
+        string directory = System.IO.Path.GetDirectoryName(Path)!;
         Directory.CreateDirectory(directory);
-        string temporary = Path.Combine(directory, Path.GetRandomFileName());
-        var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        try
-        {
-            RenderResult result;
-            using (output) result = write!(frame, width, height, output);
-            File.Move(temporary, path, overwrite: false);
-            return result;
-        }
-        catch
-        {
-            File.Delete(temporary);
-            throw;
-        }
+        temporary = System.IO.Path.Combine(directory, System.IO.Path.GetRandomFileName());
+        Stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+    }
+
+    internal void Publish()
+    {
+        Stream.Dispose();
+        File.Move(temporary, Path, overwrite: false);
+        published = true;
+    }
+
+    public void Dispose()
+    {
+        Stream.Dispose();
+        if (!published) File.Delete(temporary);
     }
 }

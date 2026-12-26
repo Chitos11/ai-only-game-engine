@@ -129,8 +129,7 @@ def check_guide(project, template, extra):
     require("dotnet publish -c Release -o ../game-build" in guide, "Missing publish command")
     for phrase in ("World", "Load", "static", "files", "--case ", "leak"):
         require(phrase in guide, f"{template} needs case isolation guidance: {phrase}")
-    if template in ("relay", "starter"):
-        require("play --renderer sdl" in guide and "Alt+Enter" in guide, "Missing SDL play instructions")
+    require("play --renderer sdl" in guide and "Alt+Enter" in guide, "Missing SDL play instructions")
     require("Only starter and RELAY" not in guide, "Stale frame guidance")
     require("dotnet run -- frame --replay data/win.json --ticks 15 --groups true" in guide, "Missing group example")
     require("--entity" in guide and "--name" in guide, "Missing group selectors")
@@ -143,8 +142,7 @@ def check_guide(project, template, extra):
     require(heading and "EngineHeadless=false" in windows and "mktemp" not in linux, template)
     require(commands and commands[0] == "dotnet run -- verify --cases data/cases.json".split(), commands)
     expected = COMMANDS | ({"sound"} if template != "starter" else set())
-    if template != "skyway":
-        expected.add("render")
+    expected.add("render")
     def game_command(cmd):
         return cmd[:3] == ["dotnet", "run", "--"] or cmd[:5] == ["dotnet", "run", "-c", "Release", "--"]
 
@@ -164,16 +162,13 @@ def samples():
         data = project / "data"
         build(project)
         build(project, f"-p:EngineHeadless={str(WINDOWS).lower()}")
-        check_portable(binary(project, name, False), render=name != "Skyway", window=name == "Relay")
+        check_portable(binary(project, name, False), render=True, window=True)
         require(binary(project, name, True).exists(), f"Missing Windows {name}")
         build(project, "--no-restore")
         app = binary(project, name)
         help_text = cli("run", "--project", project, "-c", "Release", "--no-build", "--", "--help")
         expected = COMMANDS | {"sound"} | ({"play", "capture"} if WINDOWS else set())
-        if name == "Relay":
-            expected.add("play")
-        if name != "Skyway":
-            expected.add("render")
+        expected.update(("play", "render"))
         require(set(help_text["commands"]) == expected, help_text)
         cli(app, "describe")
         cli(app, "validate", "--scene", data / "level.json")
@@ -250,8 +245,7 @@ def projects():
             # Use the native Linux default and exercise the override on Windows.
             build(project, *(["-p:EngineHeadless=true"] if WINDOWS else []))
             app = binary(project, "TestGame", False)
-            check_portable(app, sounds=template != "starter", render=template != "skyway",
-                           window=template in ("relay", "starter"))
+            check_portable(app, sounds=template != "starter", render=True, window=True)
             data = project / "data"
             replay = data / "win.json"
             cli(app, "validate")

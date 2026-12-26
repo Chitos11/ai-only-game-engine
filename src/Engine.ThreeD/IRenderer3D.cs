@@ -8,6 +8,11 @@ public interface IRenderer3D
     int Width { get; }
     int Height { get; }
     bool CullBackFaces { get; set; }
+    // Optional surface parameters. Fixed-function renderers keep their original shading.
+    float TimeSeconds { get => 0; set { } }
+    float FogDensity { get => 0; set { } }
+    float Ambient { get => .62f; set { } }
+    Vector4 Material { get => default; set { } }
     void Begin(Camera3D camera, int skyTop, int skyBottom);
     void Draw(Mesh3D mesh, Matrix4x4 model, int color, bool lit = true);
     ReadOnlySpan<int> Pixels { get; }

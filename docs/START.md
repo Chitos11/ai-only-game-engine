@@ -2,7 +2,7 @@
 
 Extract the entire ZIP. Playing requires .NET 10 Desktop Runtime x64. Creating a project requires the .NET 10 SDK or later.
 
-The packaged executables target Windows. A generated source project also runs headless on Linux. Copy the whole project including `Directory.Build.props` and `lib/windows`. Use `dotnet run -- --help` there. Only the Windows desktop build offers `play`, recording and `capture`.
+The packaged executables target Windows. A generated source project also runs headless on Linux. Copy the whole project including `Directory.Build.props` and `lib/windows`. Use `dotnet run -- --help` there. Use `play`, `play --record round.json` and `render --out view.png` on both x64 systems. Windows also supports `capture`. Choose `play --renderer sdl` for the SDL window on Windows.
 
 - Open `Games/Relay/Relay.exe`. Move with WASD or the arrow keys, collect the yellow cores and avoid drones.
 - Open `Games/Sunpost/Sunpost.exe`. Use A and D to run and Space to jump. Collect every envelope and reach the red mailbox. F5 saves the game, F9 loads it, and P resumes.

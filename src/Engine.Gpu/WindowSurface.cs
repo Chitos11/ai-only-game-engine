@@ -77,9 +77,14 @@ internal sealed class WindowSurface : IDisposable
     public PointF? Pointer(Size canvas)
     {
         GetMouseState(out float x, out float y);
+        return Pointer(new PointF(x, y), canvas);
+    }
+
+    public PointF? Pointer(PointF point, Size canvas)
+    {
         GetWindowSize(Handle, out int w, out int h);
         GetWindowSizeInPixels(Handle, out int width, out int height);
-        return WindowCoordinates.Pointer(new(x, y), new(w, h), new(width, height), canvas);
+        return WindowCoordinates.Pointer(point, new(w, h), new(width, height), canvas);
     }
 
     public void ToggleFullscreen()

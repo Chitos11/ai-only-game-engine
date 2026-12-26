@@ -1,0 +1,7 @@
+{
+  "fonts": [
+    { "name": "Segoe UI Bold Italic", "file": "data/fonts/NotoSansKR-Regular.otf", "fallback": 1 },
+    { "name": "Malgun Gothic", "file": "data/fonts/NotoSansKR-Regular.otf" },
+    { "name": "Consolas", "file": "data/fonts/NotoSansKR-Regular.otf" }
+  ]
+}

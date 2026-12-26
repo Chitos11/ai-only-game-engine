@@ -6,6 +6,8 @@ import shutil
 import subprocess
 import tempfile
 
+from window_signals import signals
+
 
 def run(*args, code=0, env=None):
     result = subprocess.run(["dotnet", *args], capture_output=True, encoding="utf-8",
@@ -15,9 +17,36 @@ def run(*args, code=0, env=None):
     return result.stderr if code else result.stdout
 
 
+def city_test(app, project):
+    def steps(label, args, slot):
+        trace = project / (label + ".log")
+        env = dict(os.environ, PROBE_CITY="1", PROBE_LOG=str(trace), PROBE_SLOT=str(slot))
+        if os.name != "nt":
+            env["XDG_DATA_HOME"] = str(slot)
+            if not slot:
+                env.pop("HOME", None)
+        run(app, "play", *args, env=env)
+        rows = trace.read_text(encoding="utf-8").splitlines()
+        assert len(rows) == 80 and rows[18].startswith("18 ") and "True" in rows[20] and "False" in rows[21], rows
+        return rows
+    sdl = steps("sdl", ["--renderer", "sdl"], project / "sdl-slot")
+    assert "저장 완료" in sdl[65] and "불러오기 완료" in sdl[70] and "True" in sdl[70]
+    assert sdl[65].split()[:2] == sdl[70].split()[:2] and "False" in sdl[72]
+    assert "꺼짐" in sdl[22] and "켜짐" in sdl[75]
+    unavailable = steps("missing", ["--renderer", "sdl"], "")
+    assert "확인" in unavailable[65] and "확인" in unavailable[70]
+    if os.name == "nt":
+        assert steps("desktop", [], project / "desktop-slot") == sdl, "WinForms and SDL diverged"
+    print("SUNPOST clicks, pause, mute, save, resume and unavailable storage passed")
+
+
 def game(tool, template, project):
-    run(tool, "new", "--name", "TestGame", "--template", template, "--out", project)
-    run("build", project, "-c", "Release")
+    module = template == "action2d"
+    run(tool, "new", "--name", "TestGame", "--template", "sunpost" if module else template, "--out", project,
+        *(["--modules", "action2d"] if module else []))
+    config = project.parent / "NuGet.Config"
+    config.write_text("<configuration><packageSources><clear/></packageSources></configuration>", encoding="utf-8")
+    run("build", project, "-c", "Release", "--configfile", config)
     target = "net10.0-windows" if os.name == "nt" else "net10.0"
     output = project / "bin/Release" / target
     published = project.parent / (template + "-original")
@@ -36,12 +65,43 @@ def game(tool, template, project):
             error = json.loads(run(original, "play", "--record", path, code=2, env=env))
             assert "render" in error["error"] and not path.exists(), error
 
+    if template == "starter":
+        signals(original, project)
     # Keep the generated entry point, controls, drawing, data and record path. Wrap only the opener.
     program = project / "Program.cs"
     source = program.read_text(encoding="utf-8")
     hook = next(line for line in source.splitlines() if "Window = SdlWindow.Command" in line)
-    source = source.replace(hook, "        Window = WindowDriver.Connect(" +
-                            hook.split(" = ")[1].removesuffix("),") + ", registerImages: WindowDriver.Register)),")
+    value = hook.split(" = ")[1].removesuffix(",")
+    if template in ("starter", "relay"):
+        value = value.removesuffix(")") + ", registerImages: WindowDriver.Register)"
+    source = source.replace(hook, "        Window = WindowDriver.Connect(" + value + "),")
+    if template in ("sunpost", "action2d"):
+        # Isolate the test slot and observe game, pause and notice after every real session step.
+        if os.name == "nt":
+            start = source.index("string root = Environment.GetFolderPath")
+            end = source.index(";", start)
+            source = source[:start] + 'string root = Environment.GetEnvironmentVariable("PROBE_SLOT") ?? ""' + source[end:]
+        source = source.replace("return new(() => game, Step, Restart,", """
+        void Observe(ControlState actions, Input input)
+        {
+            Step(actions, input);
+            if (actions.Pressed("load") && paused) CheckPosition();
+            if (Environment.GetEnvironmentVariable("PROBE_LOG") is string path)
+                File.AppendAllText(path, $"{game.Tick} {game.StateHash()} {paused} {Note()}\\n");
+        }
+        void CheckPosition()
+        {
+            if (motion.Sample(game, .5) != (game.Player.Center, game.Camera.Center))
+                throw new Exception("Stale position after restart or load");
+        }
+        return new(() => game, Observe, () => { Restart(); CheckPosition(); },""")
+        source = source.replace("Click = position => clicked = CityFrame.Pause.Contains(position),", """
+            Click = position =>
+            {
+                if (Environment.GetEnvironmentVariable("PROBE_CITY") == null)
+                    throw new Exception("Click survived focus loss, restart or a margin click");
+                clicked = CityFrame.Pause.Contains(position);
+            },""")
     source = source.replace("=> new GameCli<", "=> WindowDriver.Finish(new GameCli<").replace(
         "}.RunApp(args);", "}.RunApp(args));")
     program.write_text(source, encoding="utf-8")
@@ -60,7 +120,7 @@ def game(tool, template, project):
             inject = (f'if ({condition} && Environment.GetEnvironmentVariable("PROBE_FAULT") == "{fault}") '
                       f'throw new InvalidOperationException("{fault}");\n        ')
             file.write_text(body.replace(marker, inject + marker), encoding="utf-8")
-    else:
+    elif template == "relay":
         shutil.copyfile("tests/WindowRelay.cs", project / "WindowRelay.cs")
     shutil.copyfile("tests/WindowDriver.cs", project / "WindowDriver.cs")
     run("build", project, "-c", "Release", "-p:AssemblyName=GpuProbe")
@@ -80,10 +140,16 @@ def game(tool, template, project):
     assert actual["driver"] and actual["device"] and actual["vsync"]
     assert any("restored" in msg for msg in actual["warnings"]), actual
     print(template, actual["driver"], actual["tick"], actual["hash"], "record + run matched")
+    if template == "sunpost":
+        city_test(app, project)
     if os.name == "nt":
         legacy = project / "desktop.json"
         saved = json.loads(run(app, "play", "--record", legacy))
-        assert set(saved) == {"ok", "ticks", "recording"} and saved["ticks"] == actual["ticks"]
+        fields = {"ok", "ticks", "recording"}
+        if template == "skyway":
+            fields.add("renderer")
+            assert saved["renderer"]["backend"] in ("gpu", "cpu")
+        assert set(saved) == fields and saved["ticks"] == actual["ticks"]
         assert json.loads(run(original, "run", "--replay", legacy)) == expected
         assert json.loads(legacy.read_bytes()) == json.loads(path.read_bytes())
         print(template, "WinForms default and SDL recordings matched")
@@ -97,7 +163,7 @@ def game(tool, template, project):
             assert json.loads(run(original, "run", "--replay", path))["tick"] == 4
         result = json.loads(run(*play, "--vsync", "false"))
         assert not result["vsync"] or any("VSync" in warning for warning in result.get("warnings", []))
-    else:
+    elif template == "relay":
         silent = json.loads(run(*play, env=dict(os.environ, SDL_AUDIO_DRIVER="missing-device")))
         assert silent["hash"] == actual["hash"]
         assert sum("Audio output unavailable" in msg for msg in silent["warnings"]) == 1, silent
@@ -107,5 +173,5 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         run("publish", "src/Engine.Tool", "-c", "Release", "-o", root / "sdk")
-        for name in ("starter", "relay"):
+        for name in ("starter", "relay", "sunpost", "skyway", "action2d"):
             game(root / "sdk/engine.dll", name, root / name)

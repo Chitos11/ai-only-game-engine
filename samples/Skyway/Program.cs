@@ -1,4 +1,6 @@
 using Engine.Cli;
+using Engine.Core;
+using Engine.Gpu;
 using Engine.Controls;
 
 namespace Skyway;
@@ -13,6 +15,45 @@ internal static partial class Program
     private static readonly SoundProfile<SkyGame, Drive> Sounds = SkySounds.Create(
         Path.Combine(AppContext.BaseDirectory, "data", "sounds.json"));
 
+    static void Scene(FrameDevice device, Func<SkyGame> current) =>
+        device.RegisterScene("scene3d", SkyFrame.Width, SkyFrame.Height, renderer => new SkyScene(renderer).Draw(current()));
+
+    static PlaySession<SkyGame, Drive> CreateSession(SkyGame game, Recording<Drive>? tape, Action<string> play)
+    {
+        var track = Sounds.Start(game);
+        bool paused = false, clicked = false, muted = false;
+        System.Drawing.PointF? pointer = null;
+        void Restart()
+        {
+            game = game.Restart();
+            track = Sounds.Start(game);
+            tape?.Clear();
+            clicked = paused = false;
+        }
+        void Step(ControlState actions, Drive input)
+        {
+            if (actions.Pressed("mute")) muted = !muted;
+            bool pause = actions.Pressed("pause") || clicked;
+            clicked = false;
+            if (pause)
+            {
+                if (game.Finished) Restart();
+                else paused = !paused;
+                return;
+            }
+            if (paused || game.Finished) return;
+            tape?.Append(input);
+            game.Step(input);
+            foreach (string sound in track.Collect())
+                if (!muted) play(sound);
+        }
+        return new(() => game, Step, Restart, (current, frame) => SkyFrame.Draw(current, frame, paused, pointer, muted))
+        {
+            Click = position => clicked = SkyFrame.Pause.Contains(position),
+            Pointer = position => pointer = position
+        };
+    }
+
     [STAThread]
     private static int Main(string[] args) => new GameCli<SkyGame, Drive>
     {
@@ -23,7 +64,8 @@ internal static partial class Program
         Load = SkyGame.Load,
         Inspect = (game, id) => game.Snapshot(id),
         DrawFrame = (game, frame) => SkyFrame.Draw(game, frame),
-        Render = new("SKYWAY render is unavailable until M2-5e because its 3D scene requires the Windows renderer."),
+        Render = Offscreen.Command<SkyGame>((device, game) => Scene(device, () => game)),
+        Window = SdlWindow.Command<SkyGame, Drive>("SKYWAY", SkyFrame.Size, Controls, CreateSession, Sounds.Load, registerScene: Scene),
 #if WINDOWS
         Renderers = ["auto", "gpu", "warp", "cpu"],
         OpenView = SkyView.Open
