@@ -78,7 +78,9 @@ On a desktop, run `dotnet run -- play`. Windows opens the original WinForms wind
 
 Export a single non-interlaced PNG. Supported inputs are 8-bit grayscale, grayscale with alpha, RGB and RGBA, and 1-, 2-, 4- or 8-bit indexed color. All five PNG row filters and applicable `tRNS` transparency are supported. Convert 16-bit images, low-bit grayscale, interlaced images and APNG to single-frame 8-bit RGBA. Each dimension must be between 1 and 8192 and the image must contain at most 64,000,000 pixels.
 
-The managed reader checks chunk boundaries, order and CRC, streams consecutive `IDAT` payloads and verifies the exact expanded size before allocating the output pixels. It ignores color correction from `gAMA`, `iCCP` and `sRGB`. Samples are top-down RGBA with straight alpha. A profile loads its files once per launch. Restarting a game reuses the pixels. Relaunch the process after editing the files.
+The managed reader checks chunk boundaries and CRC, enforces the order of image data, streams consecutive `IDAT` payloads and verifies the exact expanded size before allocating the output pixels. For 8-bit grayscale and RGB, only the low byte of each `tRNS` sample determines transparency. The reader checks the lengths and CRCs of `gAMA`, `iCCP` and `sRGB` like other unused ancillary chunks. It ignores their contents, repetition and relative order. No color correction is applied.
+
+Samples are top-down RGBA with straight alpha. A profile loads its files once per launch. Restarting a game reuses the pixels. Relaunch the process after editing the files.
 
 For sharp pixel art, use a group with nearest-neighbor sampling.
 

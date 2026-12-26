@@ -59,7 +59,6 @@ public sealed record PngImage(int Width, int Height, ReadOnlyMemory<byte> Rgba)
         public PngImage Decode(Stream input)
         {
             long data = -1;
-            bool gamma = false, profile = false;
             while (true)
             {
                 switch (System.Text.Encoding.ASCII.GetString(chunks.Kind))
@@ -75,10 +74,8 @@ public sealed record PngImage(int Width, int Height, ReadOnlyMemory<byte> Rgba)
                             color == 3 && (chunks.Size == 0 || chunks.Size > palette.Length / 3) ||
                             color == 0 && chunks.Size != 2 || color == 2 && chunks.Size != 6)
                             throw chunks.Error("Invalid or misplaced tRNS.");
+                        // Expand compares only the low byte of each 8-bit grayscale or RGB sample.
                         transparent = chunks.Payload(256);
-                        if (color != 3)
-                            for (int i = 0; i < transparent.Length; i += 2)
-                                if (transparent[i] != 0) throw chunks.Error("tRNS samples must fit 8 bits.");
                         break;
                     case "IDAT":
                         if (data >= 0) throw chunks.Error("Expected consecutive IDAT chunks.");
@@ -105,14 +102,6 @@ public sealed record PngImage(int Width, int Height, ReadOnlyMemory<byte> Rgba)
                         return new(width, height, pixels);
                     case "acTL" or "fcTL" or "fdAT":
                         throw chunks.Error($"Animated PNG is unsupported. {Export}");
-                    case "gAMA" or "iCCP" or "sRGB":
-                        bool isGamma = chunks.Kind.SequenceEqual("gAMA"u8);
-                        if (data >= 0 || palette.Length != 0 || (isGamma ? gamma : profile) ||
-                            isGamma && chunks.Size != 4 || chunks.Kind.SequenceEqual("sRGB"u8) && chunks.Size != 1)
-                            throw chunks.Error("Invalid or misplaced color metadata.");
-                        if (isGamma) gamma = true;
-                        else profile = true;
-                        break;
                     default:
                         if (chunks.Critical) throw chunks.Error($"Unknown or misplaced critical chunk. {Export}");
                         break;

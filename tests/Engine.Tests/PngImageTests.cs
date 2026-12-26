@@ -168,6 +168,31 @@ public sealed class PngImageTests
     }
 
     [Fact]
+    public void GrayscaleTransparencyUsesOnlyTheLowByte()
+    {
+        var header = PngFixture.Header(color: 0);
+        var trns = PngFixture.Chunk("tRNS", [1, 9]);
+        Assert.Equal(new byte[] { 9, 9, 9, 0 }, Read(PngFixture.Image(header, [0, 9], trns)).Rgba.ToArray());
+        Assert.Equal(new byte[] { 1, 1, 1, 255 }, Read(PngFixture.Image(header, [0, 1], trns)).Rgba.ToArray());
+        Bad(PngFixture.Image(header, [0, 9], PngFixture.Chunk("tRNS", [9])));
+        Bad(PngFixture.Image(header, [0, 9], [.. trns, .. trns]));
+        trns[^1] ^= 1;
+        Assert.Contains("CRC", Bad(PngFixture.Image(header, [0, 9], trns)).Message);
+    }
+
+    [Fact]
+    public void RgbTransparencyUsesOnlyTheLowByteOfEachChannel()
+    {
+        var header = PngFixture.Header(2, color: 2);
+        byte[] row = [0, 9, 72, 135, 9, 72, 136];
+        var trns = PngFixture.Chunk("tRNS", [1, 9, 2, 72, 255, 135]);
+        Assert.Equal(new byte[] { 9, 72, 135, 0, 9, 72, 136, 255 },
+            Read(PngFixture.Image(header, row, trns)).Rgba.ToArray());
+        Bad(PngFixture.Image(header, row, PngFixture.Chunk("tRNS", [9, 72, 135])));
+        Bad([.. header, .. PngFixture.Chunk("IDAT", PngFixture.Compress(row)), .. trns, .. PngFixture.Chunk("IEND", [])]);
+    }
+
+    [Fact]
     public void ColorMetadataLeavesRawSamplesUntouched()
     {
         var gamma = PngFixture.Chunk("gAMA", [0, 0, 177, 143]);
@@ -176,8 +201,30 @@ public sealed class PngImageTests
         var expected = Read(PngFixture.Image()).Rgba.ToArray();
         foreach (var extra in new[] { srgb, profile })
             Assert.Equal(expected, Read(PngFixture.Image(extra: [.. gamma, .. extra])).Rgba.ToArray());
-        Bad(PngFixture.Image(extra: [.. gamma, .. gamma]));
-        Bad(PngFixture.Image(extra: [.. srgb, .. profile]));
+        Assert.Equal(expected, Read(PngFixture.Image(extra: [.. gamma, .. gamma])).Rgba.ToArray());
+        Assert.Equal(expected, Read(PngFixture.Image(extra: [.. srgb, .. profile])).Rgba.ToArray());
+        var rgb = PngFixture.Header(color: 2);
+        byte[] row = [0, 11, 22, 33];
+        Assert.Equal(Read(PngFixture.Image(rgb, row)).Rgba.ToArray(),
+            Read(PngFixture.Image(rgb, row, [.. srgb, .. profile])).Rgba.ToArray());
+    }
+
+    [Theory]
+    [InlineData("gAMA")]
+    [InlineData("iCCP")]
+    [InlineData("sRGB")]
+    public void ColorMetadataAfterPaletteStillRequiresCorrectLengthAndCrc(string name)
+    {
+        var indexed = PngFixture.Header(color: 3);
+        var palette = PngFixture.Chunk("PLTE", [11, 22, 33]);
+        var metadata = PngFixture.Chunk(name, [0, 0, 177, 143]);
+        var expected = Read(PngFixture.Image(indexed, [0, 0], palette)).Rgba.ToArray();
+        byte[] FileWithChunk() => PngFixture.Image(indexed, [0, 0], [.. palette, .. metadata]);
+        Assert.Equal(expected, Read(FileWithChunk()).Rgba.ToArray());
+        metadata[^1] ^= 1;
+        Assert.Contains("CRC", Bad(FileWithChunk()).Message);
+        BinaryPrimitives.WriteInt32BigEndian(metadata, int.MaxValue);
+        Assert.Contains("length", Bad(FileWithChunk()).Message);
     }
 
     [Fact]
