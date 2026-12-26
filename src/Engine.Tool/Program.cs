@@ -270,9 +270,9 @@ internal static class Program
 
             dotnet publish -c Release -o ../game-build
 
-        ## Windows
+        {{(template is "starter" or "relay" ? "On Linux desktop use play [--record round.json]. Alt+Enter toggles fullscreen.\n\n" : "")}}## Windows
 
-        Play and record the last round as a v2 replay. Keep the starting scene and seed.
+        {{(template is "starter" or "relay" ? "Use play --renderer sdl [--vsync false] for SDL. Record the last round." : "Play and record the last round as a v2 replay. Keep the starting scene and seed.")}}
 
             dotnet run -- play --record round.json
 
@@ -280,7 +280,7 @@ internal static class Program
 
             dotnet run -- capture --replay data/win.json --ticks 15 --out preview.png
 
-        Linux is headless. EngineHeadless=false needs Microsoft.WindowsDesktop.App.Ref.
+        {{(template is "starter" or "relay" ? "" : "Linux is headless. ")}}EngineHeadless=false needs Microsoft.WindowsDesktop.App.Ref.
         Keep Directory.Build.props, lib and ENGINE-LICENSE.txt. Use *.Windows.cs for desktop code.
 
         V2 checks scene hash, tick rate and seed. Use --scene-mismatch allow only for deliberate edits.

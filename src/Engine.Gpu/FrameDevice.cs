@@ -14,7 +14,9 @@ public sealed record FramePixels(int Width, int Height, byte[] Rgba, int Skipped
     public IReadOnlyList<string> SyntheticBoldFonts { get; init; } = [];
 }
 
-/// <summary>Offscreen renderer. Create, use and dispose on the same main thread. Owns all registered images.</summary>
+internal sealed class DeviceFailure(string message) : InvalidOperationException(message);
+
+/// <summary>Frame renderer. Create, use and dispose on the same main thread. Owns all registered images.</summary>
 public sealed partial class FrameDevice : IDisposable
 {
     const GPUTextureFormat Format = GPUTextureFormat.R8G8B8A8Unorm;
@@ -24,7 +26,7 @@ public sealed partial class FrameDevice : IDisposable
     readonly string driver = OperatingSystem.IsWindows() ? "direct3d12" : "vulkan";
     readonly int owner = Environment.CurrentManagedThreadId;
     bool video, disposed;
-    nint device, pipeline, point;
+    nint device, pipeline, point, window;
     Texture white, target;
     nint readback, upload, vertices, commands;
     uint uploadCapacity, vertexCapacity, commandCapacity;
@@ -57,7 +59,7 @@ public sealed partial class FrameDevice : IDisposable
 
     static void Check(bool ok)
     {
-        if (!ok) throw new InvalidOperationException("SDL GPU: " + GetError());
+        if (!ok) throw new DeviceFailure("SDL GPU: " + GetError());
     }
 
     static nint Need(nint handle)
@@ -198,23 +200,78 @@ public sealed partial class FrameDevice : IDisposable
         finally { fonts.Trim(); }
     }
 
+    internal bool Attach(nint handle, bool vsync)
+    {
+        CheckOwner();
+        Check(ClaimWindowForGPUDevice(device, handle));
+        window = handle;
+        // SDL claims a window in SDR with VSync. Some compositors only support that mode.
+        return vsync || !WindowSupportsGPUPresentMode(device, handle, GPUPresentMode.Immediate) ||
+            !SetGPUSwapchainParameters(device, handle, GPUSwapchainComposition.SDR, GPUPresentMode.Immediate);
+    }
+
+    internal bool Present(Frame2D frame, bool capture, out FramePixels? pixels)
+    {
+        CheckOwner();
+        pixels = null;
+        nint cmd = Need(AcquireGPUCommandBuffer(device)), swap = 0;
+        try
+        {
+            Check(AcquireGPUSwapchainTexture(cmd, window, out swap, out uint w, out uint h));
+            if (swap == 0) return false;
+            Prepare(frame, (int)w, (int)h);
+            fonts.UploadChanges();
+            pixels = RenderPrepared((int)w, (int)h, ref cmd, swap, capture);
+            return true;
+        }
+        finally
+        {
+            // An acquired swapchain texture must be submitted, even on a game drawing error.
+            if (cmd != 0)
+            {
+                if (swap == 0) CancelGPUCommandBuffer(cmd);
+                else SubmitGPUCommandBuffer(cmd);
+            }
+            fonts.Trim();
+        }
+    }
+
+    internal bool TextIncomplete => fonts.Skipped != 0 || fonts.Truncated != 0;
+
     FramePixels RenderPrepared(int w, int h)
+    {
+        var cmd = Need(AcquireGPUCommandBuffer(device));
+        try { return RenderPrepared(w, h, ref cmd, 0, true)!; }
+        finally { if (cmd != 0) CancelGPUCommandBuffer(cmd); }
+    }
+
+    FramePixels? RenderPrepared(int w, int h, ref nint cmd, nint swap, bool capture)
     {
         Resize(w, h);
         Stage();
-        var cmd = Need(AcquireGPUCommandBuffer(device));
-        try
+        if (!batch.Vertices.IsEmpty) CopyBuffers(cmd);
+        Draw(cmd);
+        // The swapchain is write-only. Present the very same RGBA image used for readback.
+        if (swap != 0)
         {
-            if (!batch.Vertices.IsEmpty) CopyBuffers(cmd);
-            Draw(cmd);
+            var blit = new GPUBlitInfo
+            {
+                Source = new() { Texture = target.Handle, W = (uint)w, H = (uint)h },
+                Destination = new() { Texture = swap, W = (uint)w, H = (uint)h },
+                LoadOp = GPULoadOp.DontCare, Filter = GPUFilter.Nearest
+            };
+            BlitGPUTexture(cmd, in blit);
+        }
+        if (capture)
+        {
             var pass = Need(BeginGPUCopyPass(cmd));
             var from = Region(target);
             var to = new GPUTextureTransferInfo { TransferBuffer = readback, PixelsPerRow = Pitch(w) / 4, RowsPerLayer = (uint)h };
             DownloadFromGPUTexture(pass, in from, in to);
             EndGPUCopyPass(pass);
-            Submit(ref cmd);
         }
-        finally { if (cmd != 0) CancelGPUCommandBuffer(cmd); }
+        Submit(ref cmd);
+        if (!capture) return null;
         var pixels = new byte[w * h * 4];
         Read(pixels, w, h);
         return fonts.Result(w, h, pixels, batch.Batches.Length);
@@ -263,6 +320,7 @@ public sealed partial class FrameDevice : IDisposable
             foreach (var image in images.Values) ReleaseGPUTexture(device, image.Handle);
             if (pipeline != 0) ReleaseGPUGraphicsPipeline(device, pipeline);
             if (point != 0) ReleaseGPUSampler(device, point);
+            if (window != 0) ReleaseWindowFromGPUDevice(device, window);
             DestroyGPUDevice(device);
         }
         if (video) QuitSubSystem(InitFlags.Video);

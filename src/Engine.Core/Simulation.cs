@@ -131,6 +131,13 @@ public sealed class FixedStepClock
         _tickRate = tickRate;
     }
 
+    /// <summary>Residual part of a tick for optional display interpolation.</summary>
+    public double Fraction => _remainder / (double)TimeSpan.TicksPerSecond;
+
+    /// <summary>Bound catch-up after a host stall. Offline stepping uses Advance directly.</summary>
+    public int AdvanceFrame(TimeSpan elapsed) =>
+        Advance(elapsed > TimeSpan.FromMilliseconds(250) ? TimeSpan.FromMilliseconds(250) : elapsed);
+
     public int Advance(TimeSpan elapsed)
     {
         if (elapsed < TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(elapsed));

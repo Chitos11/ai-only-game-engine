@@ -20,7 +20,9 @@ def game(tool, template, project):
     run("build", project, "-c", "Release")
     target = "net10.0-windows" if os.name == "nt" else "net10.0"
     output = project / "bin/Release" / target
-    original = output / "TestGame.dll"
+    published = project.parent / (template + "-original")
+    shutil.copytree(output, published)
+    original = published / "TestGame.dll"
     help_data = json.loads(run(original, "--help"))
     assert "--vsync" in help_data["commands"]["play"]
     assert "sdl" in help_data["renderers"]
@@ -40,7 +42,14 @@ def game(tool, template, project):
     hook = next(line for line in source.splitlines() if "Window = SdlWindow.Command" in line)
     source = source.replace(hook, "        Window = WindowDriver.Connect(" +
                             hook.split(" = ")[1].removesuffix("),") + ", registerImages: WindowDriver.Register)),")
+    source = source.replace("=> new GameCli<", "=> WindowDriver.Finish(new GameCli<").replace(
+        "}.RunApp(args);", "}.RunApp(args));")
     program.write_text(source, encoding="utf-8")
+    desktop = project / "Program.Windows.cs"
+    body = desktop.read_text(encoding="utf-8")
+    assert body.count("window.Run();") == 1
+    desktop.write_text(body.replace("window.Run();", "window.Shown += (_, _) => WindowDriver.Desktop(window);\n        window.Run();"),
+                       encoding="utf-8")
     if template == "starter":
         for name, marker, fault in (("Demo.cs", "if (input.Right)", "update"),
                                     ("DemoFrame.cs", "frame.Begin(", "draw")):
@@ -51,8 +60,12 @@ def game(tool, template, project):
             inject = (f'if ({condition} && Environment.GetEnvironmentVariable("PROBE_FAULT") == "{fault}") '
                       f'throw new InvalidOperationException("{fault}");\n        ')
             file.write_text(body.replace(marker, inject + marker), encoding="utf-8")
+    else:
+        shutil.copyfile("tests/WindowRelay.cs", project / "WindowRelay.cs")
     shutil.copyfile("tests/WindowDriver.cs", project / "WindowDriver.cs")
     run("build", project, "-c", "Release", "-p:AssemblyName=GpuProbe")
+    if os.name != "nt":
+        run("build", project, "-c", "Release", "-p:AssemblyName=GpuProbe", "-p:EngineHeadless=false")
     app = output / "GpuProbe.dll"
     play = [app, "play"]
     if os.name == "nt":
@@ -67,6 +80,13 @@ def game(tool, template, project):
     assert actual["driver"] and actual["device"] and actual["vsync"]
     assert any("restored" in msg for msg in actual["warnings"]), actual
     print(template, actual["driver"], actual["tick"], actual["hash"], "record + run matched")
+    if os.name == "nt":
+        legacy = project / "desktop.json"
+        saved = json.loads(run(app, "play", "--record", legacy))
+        assert set(saved) == {"ok", "ticks", "recording"} and saved["ticks"] == actual["ticks"]
+        assert json.loads(run(original, "run", "--replay", legacy)) == expected
+        assert json.loads(legacy.read_bytes()) == json.loads(path.read_bytes())
+        print(template, "WinForms default and SDL recordings matched")
     if template == "starter":
         for fault in ("lost", "draw", "update"):
             path = project / (fault + ".json")
@@ -77,6 +97,10 @@ def game(tool, template, project):
             assert json.loads(run(original, "run", "--replay", path))["tick"] == 4
         result = json.loads(run(*play, "--vsync", "false"))
         assert not result["vsync"] or any("VSync" in warning for warning in result.get("warnings", []))
+    else:
+        silent = json.loads(run(*play, env=dict(os.environ, SDL_AUDIO_DRIVER="missing-device")))
+        assert silent["hash"] == actual["hash"]
+        assert sum("Audio output unavailable" in msg for msg in silent["warnings"]) == 1, silent
 
 
 if __name__ == "__main__":

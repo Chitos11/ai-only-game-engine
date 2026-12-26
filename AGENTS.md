@@ -1,6 +1,6 @@
 # Using the engine from an AI agent
 
-Work from the repository root with the .NET 10 SDK. Windows and Linux use the same projects. Both support `describe`, `validate`, `run`, `verify`, `inspect`, `snapshot`, `trace`, `diff` and `report`. Only the Windows desktop build supports `play`, recording, audio output and `capture`.
+Work from the repository root with the .NET 10 SDK. Windows and Linux use the same projects. Both support `describe`, `validate`, `run`, `verify`, `inspect`, `snapshot`, `trace`, `diff` and `report`. Use `play` or `play --record round.json` on a Linux desktop with starter or RELAY. Windows keeps its default window and supports `capture`. Choose `play --renderer sdl` on Windows for the same SDL window.
 
 1. Read [README](README.md) and the sample [game rules](samples/Relay.Game/RelayGame.cs). For an engine change, first run `dotnet test tests/Engine.Tests -c Release`.
 2. Run `dotnet run --project samples/Relay -- --help` for the machine-readable command list. Pass `--scene` to validate a file directly. Use `run --replay FILE --ticks N --entity ID` to inspect one entity at a specific tick.
@@ -9,7 +9,7 @@ Work from the repository root with the .NET 10 SDK. Windows and Linux use the sa
 
 After a visual change to RELAY, SUNPOST or starter, inspect a PNG at the same replay tick before and after the edit. For example, run `dotnet run --project samples/Sunpost -- render --replay samples/Sunpost/data/win.json --ticks 205 --out sunpost.png`. Choose a fresh file each time. Check `warnings`, `truncatedLines` and `missingCodePoints`. Use Windows `capture` for the desktop view and SKYWAY. Keep SDL in Engine.Gpu. See [offscreen setup and fonts](docs/offscreen-gpu.md).
 
-Default startup opens a window on Windows and prints help on Linux. Use `-p:EngineHeadless=true` before `--` to test the headless target on Windows. Put presentation code in `*.Windows.cs` and keep game registration, loading and inspection shared. See [platform checks](docs/platforms.md) for the exact replay coverage and commands.
+Default startup opens a window on Windows and prints help on Linux. Use `-p:EngineHeadless=true` before `--` to test the headless target on Windows. Put Windows-only presentation code in `*.Windows.cs` and keep game registration, loading and inspection shared. See [platform checks](docs/platforms.md) for the exact replay coverage and commands.
 
 For platformers see [SUNPOST](samples/Sunpost.Game/CourierGame.cs). For the perspective camera, collision and mesh API see [SKYWAY](docs/3d.md). On Windows, run `./tools/Package-Windows.ps1 -CheckOnly` to verify generated projects without distributing a build.
 

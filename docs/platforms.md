@@ -11,8 +11,22 @@ Use the .NET 10 SDK. Each sample or generated game targets one framework per bui
 | `frame`, `input` (all four templates) | Yes | Yes |
 | `render` (starter, RELAY, SUNPOST) | D3D12 on x64 | Vulkan on Linux x64, D3D12 on Windows x64 |
 | `sound` (RELAY, SUNPOST, SKYWAY) | Yes | Yes |
-| `play`, `play --record`, `capture` | Yes | Hidden from help, exit 2 if requested |
-| Windows Forms, audio output and D3D11 | Available | Excluded |
+| `play`, `play --record` | All games | starter and RELAY on a desktop |
+| `capture`, Windows Forms, D3D11 | Available | Excluded |
+
+### Interactive 2D window
+
+On a Linux x64 desktop run `dotnet run --project samples/Relay -- play --record round.json`.
+Use `play --renderer sdl` on Windows x64 to opt into the same host. Without a display use
+`render --out frame.png`. The SDL window needs Vulkan on Linux or D3D12 on Windows.
+VSync is on by default. Request `--vsync false` for immediate presentation. Check `driver`,
+`device`, `vsync` and any `warnings` on exit. Alt+Enter toggles borderless fullscreen.
+Alt+F4 closes the window. Losing focus pauses simulation and clears held keys.
+
+Restart clears the recording. Exit saves the last round. RELAY interpolates actor positions
+between ticks for display. Replays, hashes, `frame` and `render` always use tick state.
+The first connected gamepad controls the game until removed. RELAY mixes up to 16 WAV effects
+and drops the oldest voice at capacity. When audio is unavailable, play continues silently.
 
 From the repository root, run the same command on either system.
 

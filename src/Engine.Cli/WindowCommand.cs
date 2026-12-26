@@ -1,0 +1,16 @@
+using Engine.Core;
+
+namespace Engine.Cli;
+
+/// <summary>Optional interactive renderer. A desktop Play delegate still owns default startup.</summary>
+public sealed record WindowCommand<TGame, TInput>(string Name,
+    Func<TGame, bool, Action<string>, IPlayWindow<TGame, TInput>> Open) where TInput : struct;
+
+public interface IPlayWindow<TGame, TInput> : IDisposable where TInput : struct
+{
+    TGame Game { get; }
+    string Driver { get; }
+    string Device { get; }
+    bool Vsync { get; }
+    void Play(Recording<TInput>? tape);
+}

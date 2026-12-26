@@ -27,7 +27,7 @@ public sealed partial class FrameDevice
     void Resize(int w, int h)
     {
         if (target.Width == w && target.Height == h) return;
-        var next = CreateTexture(w, h, GPUTextureUsageFlags.ColorTarget);
+        var next = CreateTexture(w, h, GPUTextureUsageFlags.ColorTarget | GPUTextureUsageFlags.Sampler);
         nint download;
         try
         {

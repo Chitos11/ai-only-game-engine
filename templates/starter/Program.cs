@@ -1,4 +1,6 @@
 using Engine.Cli;
+using Engine.Core;
+using Engine.Gpu;
 using Engine.Controls;
 #if WINDOWS
 using Engine.Windows;
@@ -12,6 +14,22 @@ internal static partial class Program
         ["right", "restart", "close"], [],
         state => new Input(state.Down("right")));
 
+    private static PlaySession<Demo, Input> CreateSession(Demo game, Recording<Input>? tape, Action<string> play)
+    {
+        void Step(ControlState actions, Input input)
+        {
+            if (game.Finished || game.Tick == 0 && !input.Right) return;
+            tape?.Append(input);
+            game.Step(input);
+        }
+        void Restart()
+        {
+            game = game.Restart();
+            tape?.Clear();
+        }
+        return new(() => game, Step, Restart, DemoFrame.Draw);
+    }
+
     [STAThread]
     private static int Main(string[] args) => new GameCli<Demo, Input>
     {
@@ -22,6 +40,7 @@ internal static partial class Program
         Inspect = (game, id) => game.Snapshot(id),
         Render = Engine.Gpu.Offscreen.Command(),
         DrawFrame = DemoFrame.Draw,
+        Window = SdlWindow.Command<Demo, Input>("First run", DemoFrame.Size, Controls, CreateSession),
 #if WINDOWS
         Play = Play,
         Capture = (game, path) => GameWindow.SavePng(Size, path, g => Draw(g, game))

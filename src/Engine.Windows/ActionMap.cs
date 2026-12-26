@@ -1,4 +1,5 @@
 using System.Numerics;
+using Engine.Controls;
 using System.Runtime.InteropServices;
 
 namespace Engine.Windows;
@@ -37,17 +38,12 @@ public static class Gamepad
     public static PadState Read(int slot = 0)
     {
         if (XInputGetState(Index(slot), out var pad) != 0) return default;
-        return new(pad.Buttons, Stick(pad.LX, pad.LY, 7849), Stick(pad.RX, pad.RY, 8689),
+        return new(pad.Buttons, Stick(pad.LX, pad.LY, StickInput.LeftDeadZone),
+            Stick(pad.RX, pad.RY, StickInput.RightDeadZone),
             pad.LT / 255f, pad.RT / 255f, true);
     }
 
-    private static Vector2 Stick(short x, short y, int deadzone)
-    {
-        var raw = new Vector2(x, -(float)y);
-        float length = raw.Length();
-        if (length <= deadzone) return Vector2.Zero;
-        return raw / length * Math.Min(1, (length - deadzone) / (32767 - deadzone));
-    }
+    private static Vector2 Stick(short x, short y, int deadzone) => StickInput.Normalize(x, -y, deadzone);
 
     /// <summary>Set both motors to zero when the effect ends or focus is lost.</summary>
     public static bool Vibrate(int slot, float left, float right)

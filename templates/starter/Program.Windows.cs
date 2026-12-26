@@ -20,12 +20,9 @@ internal static partial class Program
     {
         ApplicationConfiguration.Initialize();
         var frame = new Frame2D();
-        using var window = GameWindow.WithControls("First run", Size, game.TickRate, Controls, (_, input) =>
-        {
-            if (game.Finished || game.Tick == 0 && !input.Right) return;
-            tape?.Append(input);
-            game.Step(input);
-        }, g => Draw(g, game, frame), () => { game = game.Restart(); tape?.Clear(); });
+        var session = CreateSession(game, tape, _ => { });
+        using var window = GameWindow.WithControls("First run", Size, game.TickRate, Controls, session.Step,
+            g => Draw(g, session.Current(), frame), session.Restart);
         window.Run();
     }
 }

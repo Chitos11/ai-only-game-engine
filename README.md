@@ -1,6 +1,6 @@
 # AI-Only Game Engine
 
-A modular C# game engine for AI agents. Build and test 2D and basic 3D games on Windows or Linux. Replay inputs, inspect JSON state and compare ticks without an editor. Render 2D frames to PNG on both x64 platforms. Play and capture the desktop view on Windows.
+A modular C# game engine for AI agents. Build and test 2D and basic 3D games on Windows or Linux. Replay inputs, inspect JSON state and compare ticks without an editor. Render 2D frames to PNG on both x64 platforms. Play starter and RELAY on either desktop. Windows supports all templates and desktop capture.
 
 [Agent guide](AGENTS.md) · [Hybrid API](docs/hybrid.md) · [Issue guide](docs/REPORTING.md) · [Report an issue](https://github.com/Chitos11/ai-only-game-engine/issues/new?template=agent-report.yml) · [MIT license](LICENSE)
 
@@ -28,9 +28,9 @@ Use [render](docs/offscreen-gpu.md#save-a-png) with starter, RELAY and SUNPOST t
 
 All four templates support [headless screen queries](docs/platforms.md#query-a-frame). Start with `frame --groups true`, then use `--entity ID` or `--name NAME` with `--detail true` for geometry and styles. Add [screen checks](docs/platforms.md#verify-a-frame) to `verify` to catch UI regressions. SKYWAY presents its 3D scene as one image.
 
-Both systems support `describe`, `validate`, `run`, `verify`, `inspect`, `snapshot`, `perf`, `trace`, `diff` and `report`. Only the Windows desktop build supports `play`, `capture` and audio output. Without arguments the desktop build starts play and the headless build prints help. See [build selection and cross-platform replay checks](docs/platforms.md).
+Both systems support `describe`, `validate`, `run`, `verify`, `inspect`, `snapshot`, `perf`, `trace`, `diff` and `report`. Use `play` for starter and RELAY on a Linux desktop or `play --renderer sdl` on Windows. Windows keeps the original window by default and supports `capture`. Without arguments the desktop build starts play and the headless build prints help. See [build selection and cross-platform replay checks](docs/platforms.md).
 
-On Windows use `dotnet run -- play --record round.json` to save a new v2 recording. Replay it on either system with `dotnet run -- run --replay round.json`. Keep the original scene. The bundled v1 input arrays also work. See [recording and replay](docs/hybrid.md#recording-and-replay) for the file format, compatibility checks and seed support.
+In games with a window use `dotnet run -- play --record round.json` to save a new v2 recording. Replay it on either system with `dotnet run -- run --replay round.json`. Keep the original scene. The bundled v1 input arrays also work. See [recording and replay](docs/hybrid.md#recording-and-replay) for the file format, compatibility checks and seed support.
 
 Before editing, run `dotnet run -- trace --replay data/win.json --out before.jsonl`.
 After editing, run `dotnet run -- diff --before before.jsonl --replay data/win.json` to find the first changed tick, entity and field. See [comparing traces](docs/hybrid.md#comparing-traces).
@@ -68,7 +68,7 @@ dotnet test tests/Engine.Tests -c Release
 
 RELAY, SUNPOST, starter는 Windows와 Linux x64에서 창 없이 PNG를 저장한다. 예를 들어 `dotnet run --project samples/Relay -- render --replay samples/Relay/data/win.json --ticks 120 --out relay.png`로 화면을 확인한다. 출력 파일은 새 이름을 쓰고 글자 누락은 JSON의 `warnings`에서 확인한다. SKYWAY의 3D 장면은 Windows `capture`를 쓴다.
 
-`play`, `play --record`, `capture`, 창과 소리 출력은 Windows 데스크톱 빌드에서만 지원한다. 녹화한 입력은 Linux에서도 재생할 수 있다. [두 OS에서 비교한 틱과 검증 범위](docs/platforms.md)를 참고한다.
+starter와 RELAY는 Linux에서도 `play`와 `play --record`를 지원한다. Windows에서는 기본 창을 유지하며 `play --renderer sdl`로 새 창을 선택한다. `capture`는 Windows 전용이다. 녹화한 입력은 Linux에서도 재생할 수 있다. [두 OS에서 비교한 틱과 검증 범위](docs/platforms.md)를 참고한다.
 
 ### Windows에서 플레이
 

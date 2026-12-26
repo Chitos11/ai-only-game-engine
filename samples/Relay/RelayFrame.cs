@@ -5,6 +5,27 @@ using Engine.TwoD;
 
 namespace Relay;
 
+internal sealed class RelayMotion
+{
+    readonly Dictionary<string, Vector2> previous = new();
+
+    internal void Clear() => previous.Clear();
+
+    internal void Remember(RelayGame game)
+    {
+        foreach (var entity in game.Actors)
+            previous[entity.Id] = entity.Get<CircleBody2D>().Position;
+    }
+
+    internal Vector2 At(string id, Vector2 position, double fraction)
+    {
+        // The fastest drone moves ten pixels per axis per tick. Snap larger jumps.
+        if (!previous.TryGetValue(id, out var start) || Vector2.DistanceSquared(start, position) > 15 * 15)
+            return position;
+        return Vector2.Lerp(start, position, (float)fraction);
+    }
+}
+
 internal static class RelayFrame
 {
     internal static readonly Size Canvas = new(1200, 760);
@@ -15,7 +36,9 @@ internal static class RelayFrame
     private static readonly Color Gold = Color.FromArgb(255, 207, 87);
     private static readonly Color Red = Color.FromArgb(255, 83, 108);
 
-    internal static void Draw(RelayGame game, Frame2D g)
+    internal static void Draw(RelayGame game, Frame2D g) => Draw(game, g, null, 0);
+
+    internal static void Draw(RelayGame game, Frame2D g, RelayMotion? motion, double fraction)
     {
         g.Begin(Canvas.Width, Canvas.Height);
         g.Rectangle(new(0, 0, Canvas.Width, Canvas.Height), Ink);
@@ -33,7 +56,8 @@ internal static class RelayFrame
                 {
                     Kind.Node => "node", Kind.Drone => "drone", _ => "ship"
                 });
-                using var local = g.Translate(body.Position.X, body.Position.Y);
+                var position = game.Finished || motion == null ? body.Position : motion.At(entity.Id, body.Position, fraction);
+                using var local = g.Translate(position.X, position.Y);
                 if (actor.Kind == Kind.Node) DrawNode(g, actor.Collected, game.Tick);
                 else if (actor.Kind == Kind.Drone) DrawDrone(g, body.Velocity);
                 else DrawShip(g, body.Velocity, game.Tick);

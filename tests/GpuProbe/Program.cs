@@ -14,6 +14,11 @@ static void Fails<T>(Action run, params string[] words) where T : Exception
     throw new Exception("Expected " + typeof(T).Name + " with " + string.Join(", ", words));
 }
 
+if (args is ["window"])
+{
+    WindowProbe.Run();
+    return;
+}
 if (args is ["render", var directory])
 {
     RenderProbe.Run(directory);

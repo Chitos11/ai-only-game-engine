@@ -40,7 +40,7 @@ def binary(project, name, desktop=WINDOWS):
     return project / "bin/Release" / ("net10.0-windows" if desktop else "net10.0") / f"{name}.dll"
 
 
-def check_portable(app, tool=False, sounds=True, render=True):
+def check_portable(app, tool=False, sounds=True, render=True, window=False):
     require(app.exists(), f"Missing portable build of {app.name}")
     config = app.with_suffix(".runtimeconfig.json").read_text(encoding="utf-8")
     deps = app.with_suffix(".deps.json").read_text(encoding="utf-8")
@@ -53,13 +53,19 @@ def check_portable(app, tool=False, sounds=True, render=True):
         return
     help_text = cli(app, "--help")
     expected = COMMANDS | ({"sound"} if sounds else set()) | ({"render"} if render else set())
-    require(set(help_text["commands"]) == expected and not help_text["renderers"], help_text)
+    if window:
+        expected.add("play")
+    require(set(help_text["commands"]) == expected and help_text["renderers"] == (["sdl"] if window else []), help_text)
     require((app.parent / "data/pickup.wav").is_file() == sounds, "Unexpected WAV inventory")
     require(not list(app.parent.rglob("*.hlsl")), "Headless games must exclude shaders")
     require(cli(app) == help_text, "Headless startup must show help")
     for name in ("play", "capture"):
-        error = cli(app, name, codes=(2,))
-        require("Windows build" in error["error"], error)
+        if window and name == "play":
+            error = cli(app, name, "--renderer", "unavailable", codes=(2,))
+            require("sdl" in error["error"], error)
+        else:
+            error = cli(app, name, codes=(2,))
+            require("Windows build" in error["error"], error)
 
 
 def verify(app, data, relay):
@@ -123,6 +129,8 @@ def check_guide(project, template, extra):
     require("dotnet publish -c Release -o ../game-build" in guide, "Missing publish command")
     for phrase in ("World", "Load", "static", "files", "--case ", "leak"):
         require(phrase in guide, f"{template} needs case isolation guidance: {phrase}")
+    if template in ("relay", "starter"):
+        require("play --renderer sdl" in guide and "Alt+Enter" in guide, "Missing SDL play instructions")
     require("Only starter and RELAY" not in guide, "Stale frame guidance")
     require("dotnet run -- frame --replay data/win.json --ticks 15 --groups true" in guide, "Missing group example")
     require("--entity" in guide and "--name" in guide, "Missing group selectors")
@@ -156,12 +164,14 @@ def samples():
         data = project / "data"
         build(project)
         build(project, f"-p:EngineHeadless={str(WINDOWS).lower()}")
-        check_portable(binary(project, name, False), render=name != "Skyway")
+        check_portable(binary(project, name, False), render=name != "Skyway", window=name == "Relay")
         require(binary(project, name, True).exists(), f"Missing Windows {name}")
         build(project, "--no-restore")
         app = binary(project, name)
         help_text = cli("run", "--project", project, "-c", "Release", "--no-build", "--", "--help")
         expected = COMMANDS | {"sound"} | ({"play", "capture"} if WINDOWS else set())
+        if name == "Relay":
+            expected.add("play")
         if name != "Skyway":
             expected.add("render")
         require(set(help_text["commands"]) == expected, help_text)
@@ -240,7 +250,8 @@ def projects():
             # Use the native Linux default and exercise the override on Windows.
             build(project, *(["-p:EngineHeadless=true"] if WINDOWS else []))
             app = binary(project, "TestGame", False)
-            check_portable(app, sounds=template != "starter", render=template != "skyway")
+            check_portable(app, sounds=template != "starter", render=template != "skyway",
+                           window=template in ("relay", "starter"))
             data = project / "data"
             replay = data / "win.json"
             cli(app, "validate")

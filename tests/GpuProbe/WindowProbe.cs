@@ -1,0 +1,243 @@
+using System.Diagnostics;
+using Color = System.Drawing.Color;
+using System.Numerics;
+using Engine.Gpu;
+using Engine.Rendering;
+using Relay;
+using Starter;
+using static SDL3.SDL;
+
+internal static partial class WindowProbe
+{
+    static void Require(bool ok, string what)
+    {
+        if (!ok) throw new InvalidDataException(what + " " + GetError());
+    }
+
+    public static void Run()
+    {
+        using (var surface = new WindowSurface("Input", new(160, 96), false, Console.WriteLine))
+        {
+            Controls();
+            Audio();
+            Interpolation();
+        }
+        Pixels();
+        Memory();
+        Console.WriteLine("Window tests passed");
+    }
+
+    static void Interpolation()
+    {
+        var game = RelayGame.Load("samples/Relay/data/level.json");
+        var motion = new RelayMotion();
+        float Ship(double? fraction)
+        {
+            var f = new Frame2D();
+            if (fraction.HasValue) RelayFrame.Draw(game, f, motion, fraction.Value);
+            else RelayFrame.Draw(game, f);
+            f.End();
+            return Enumerable.Range(0, f.Count).Select(i => f[i]).First(c => c.Entity == "player").World.M31;
+        }
+        motion.Remember(game);
+        game.Step(new(1, 0));
+        string hash = game.StateHash();
+        float start = Ship(0), end = Ship(null);
+        Require(end > start && Math.Abs(Ship(.5) - (start + end) / 2) < .001, "interpolated display list");
+        Require(hash == game.StateHash() && game.Tick == 1, "interpolation mutated the simulation");
+        game.Ship.Position += new Vector2(150, 0);
+        Require(Ship(.25) == Ship(null), "teleport");
+        motion.Remember(game);
+        game = game.Restart();
+        motion.Clear();
+        Require(Ship(.25) == Ship(null), "restart");
+    }
+
+    static void Audio()
+    {
+        // A constant stereo sample lets us check exact sums and which voice was evicted.
+        var folder = Directory.CreateTempSubdirectory();
+        string Wave(short value)
+        {
+            string file = Path.Combine(folder.FullName, value + ".wav");
+            using var writer = new BinaryWriter(File.Create(file));
+            writer.Write("RIFF"u8);
+            writer.Write(52);
+            writer.Write("WAVEfmt "u8);
+            writer.Write(16);
+            writer.Write((short)1);
+            writer.Write((short)2);
+            writer.Write(48000);
+            writer.Write(192000);
+            writer.Write((short)4);
+            writer.Write((short)16);
+            writer.Write("data"u8);
+            writer.Write(16);
+            for (int i = 0; i < 8; ++i) writer.Write(value);
+            return file;
+        }
+        int warnings = 0;
+        using var bank = new SdlAudio(new Dictionary<string, string>
+        {
+            ["a"] = Wave(8192), ["b"] = Wave(1024)
+        }, _ => warnings++);
+        folder.Delete(true);
+        Require(bank.Connected && GetCurrentAudioDriver() == "dummy", "dummy audio");
+        void Samples(float expected)
+        {
+            var data = new float[8];
+            bank.Mix(data);
+            Require(data.All(x => Math.Abs(x - expected) < .0001), $"mix expected {expected}, got {data[0]}");
+        }
+        bank.Play("a");
+        bank.Play("b");
+        Samples(.28125f);
+        bank.Play("a");
+        for (int i = 0; i < SdlAudio.Limit; i++) bank.Play("b");
+        Samples(.5f);
+        bank.Play("a");
+        bank.Disconnect();
+        bank.Disconnect();
+        bank.Play("a");
+        bank.Connect();
+        Require(bank.Connected && warnings == 1, "audio recovery");
+        Samples(0);
+        bank.Play("a");
+        Samples(.25f);
+        bank.Play("b");
+        bank.Pump();
+        Require(bank.Connected, "queued to dummy output");
+    }
+
+    static void Pixels()
+    {
+        foreach (float scale in new[] { 1.5f, 2f })
+        {
+            var pixels = new Size((int)(640 * scale), (int)(480 * scale));
+            Require(WindowCoordinates.Pointer(new(320, 240), new(640, 480), pixels, new(800, 450)) ==
+                new PointF(400, 225), "HiDPI center");
+            Require(WindowCoordinates.Pointer(new(79, 20), new(640, 480), pixels, new(800, 450)) == null, "letterbox");
+        }
+        byte[] font = File.ReadAllBytes("assets/fonts/NotoSansKR-Regular.otf");
+        void Load(FrameDevice d)
+        {
+            d.RegisterImage("spot", 1, 1, [127, 80, 19, 255]);
+            d.RegisterFont("Segoe UI", font);
+        }
+        var frame = Scenes.List(f =>
+        {
+            f.Sprite("spot", new(0, 0, 1, 1), new(15, 15, 20, 40));
+            f.Text("한글 ABC", new(40, 10, 110, 60), "Segoe UI", 16, Color.White);
+        });
+        using var surface = new WindowSurface("Pixels", new(320, 200), true, Console.WriteLine, Load);
+        Require(surface.Vsync, "VSync default");
+        using var offscreen = new FrameDevice();
+        Load(offscreen);
+        var demo = new Demo(File.ReadAllText("templates/starter/data/level.json"));
+        FramePixels Compare()
+        {
+            SyncWindow(surface.Handle);
+            for (int i = 0; i < 200; i++)
+            {
+                PumpEvents();
+                if (surface.Present(frame, true, out var displayed))
+                {
+                    Require(GetWindowSizeInPixels(surface.Handle, out int w, out int h), "drawable dimensions");
+                    if (w == displayed!.Width && h == displayed.Height)
+                    {
+                        var expected = offscreen.Render(frame, w, h);
+                        Require(expected.Rgba.AsSpan().SequenceEqual(displayed.Rgba), $"RGBA mismatch {w}x{h}");
+                        return displayed;
+                    }
+                }
+                Delay(8);
+            }
+            throw new InvalidDataException("No visible frame");
+        }
+        Compare();
+        var original = frame;
+        frame = new Frame2D();
+        for (int i = 0; i < 30; ++i) demo.Step(new(true));
+        DemoFrame.Draw(demo, frame);
+        frame.End();
+        Compare();
+        frame = original;
+        Require(SetWindowSize(surface.Handle, 421, 307), "resize");
+        var odd = Compare();
+        Require(odd.Width == 421 && odd.Height == 307, "odd dimensions");
+        surface.Invalidate();
+        Require(odd.Rgba.AsSpan().SequenceEqual(Compare().Rgba), "reloaded font and sprite");
+        surface.ToggleFullscreen();
+        Compare();
+        Require((GetWindowFlags(surface.Handle) & WindowFlags.Fullscreen) != 0, "enter fullscreen");
+        surface.ToggleFullscreen();
+        Compare();
+        Require((GetWindowFlags(surface.Handle) & WindowFlags.Fullscreen) == 0, "leave fullscreen");
+        Require(MinimizeWindow(surface.Handle), "minimize");
+        PumpEvents();
+        Require(RestoreWindow(surface.Handle), "restore");
+        Compare();
+        Console.WriteLine("Window RGBA, resize, recovery, fullscreen and restore matched render");
+    }
+
+    static void Memory()
+    {
+        var frame = Scenes.List(f => f.Rectangle(new(0, 0, 100, 60), Color.Blue));
+        void Fonts(FrameDevice device) =>
+            device.RegisterFont("Segoe UI", File.ReadAllBytes("assets/fonts/NotoSansKR-Regular.otf"));
+        using (var surface = new WindowSurface("Frames", new(96, 64), false, Console.WriteLine, Fonts))
+        {
+            var demo = new Demo(File.ReadAllText("templates/starter/data/level.json"));
+            long Draw(int count, bool record = false)
+            {
+                long deadline = Environment.TickCount64 + 90000;
+                long start = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < count; i++)
+                {
+                    while (PollEvent(out _)) { }
+                    if (record)
+                    {
+                        DemoFrame.Draw(demo, frame);
+                        frame.End();
+                    }
+                    if (!surface.Present(frame))
+                    {
+                        Require(Environment.TickCount64 < deadline, "no available swapchain image");
+                        Delay(1);
+                        i--;
+                    }
+                }
+                return (GC.GetAllocatedBytesForCurrentThread() - start) / count;
+            }
+            Draw(100);
+            var first = Draw(1800);
+            var last = Draw(1800);
+            Console.WriteLine($"3600 displayed frames, allocated bytes/frame {first}, {last}");
+            Require(last <= first + 16, "allocation growth");
+            Draw(100, true);
+            first = Draw(1800, true);
+            last = Draw(1800, true);
+            Console.WriteLine($"3600 starter redraws, allocated bytes/frame {first}, {last}");
+            Require(last <= first + 32, "starter allocation growth");
+        }
+        frame = Scenes.List(f => f.Rectangle(new(0, 0, 100, 60), Color.Blue));
+        using var process = Process.GetCurrentProcess();
+        var managed = new List<long>();
+        var resident = new List<long>();
+        for (int i = 1; i <= 50; ++i)
+        {
+            using (var surface = new WindowSurface("Lifetime", new(96, 64), false, Console.WriteLine))
+            {
+                PumpEvents();
+                surface.Present(frame);
+            }
+            Require(WasInit(InitFlags.Video) == 0, "leaked video subsystem");
+            if (i % 10 != 0) continue;
+            managed.Add(GC.GetTotalMemory(true));
+            process.Refresh();
+            resident.Add(process.WorkingSet64);
+        }
+        Console.WriteLine($"10 through 50 opens, managed {string.Join(',', managed)}, resident {string.Join(',', resident)}");
+        Require(managed[^1] - managed[0] < 1024 * 1024 && resident[^1] - resident[0] < 96L * 1024 * 1024, "window leak");
+    }
+}

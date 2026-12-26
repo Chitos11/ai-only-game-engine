@@ -39,6 +39,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     /// <summary>Use the game's registration method to discover components without loading a scene.</summary>
     public Action<ComponentRegistry>? RegisterComponents { get; init; }
     public Action<TGame, Recording<TInput>?>? Play { get; init; }
+    public WindowCommand<TGame, TInput>? Window { get; init; }
     public InputProfile<TInput>? Controls { get; init; }
     public SoundProfile<TGame, TInput>? Sounds { get; init; }
     public Action<TGame, Frame2D>? DrawFrame { get; init; }
@@ -159,6 +160,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         if (Controls != null) commands["input"] = ["--keys", "--stick", "--input"];
         if (Sounds != null) commands["sound"] = ["--scene", "--replay", "--ticks", "--name", "--from", "--limit"];
         if (Play != null) commands["play"] = ["--scene", "--record"];
+        if (Window != null) commands["play"] = ["--scene", "--record", "--renderer", "--vsync"];
+        string[] renderers = Window == null ? Renderers : [Window.Name];
         if (Capture != null) commands["capture"] = ["--scene", "--replay", "--ticks", "--out"];
         if (OpenView != null)
         {
@@ -181,7 +184,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                     : null,
                 replay = new { formats = new[] { 1, 2 }, recordFormat = 2, sceneMismatch = "--scene-mismatch allow",
                     seed = LoadWithSeed == null ? null : new { minimum = 0, maximum = RandomStreams.MaxSeed, defaultValue = 0 } },
-                Renderers, captureRequires = commands.ContainsKey("capture") ? "--out FILE.png" : null };
+                renderers, captureRequires = commands.ContainsKey("capture") ? "--out FILE.png" : null };
 
         string command = args[0];
         if (!commands.TryGetValue(command, out var allowed))
@@ -204,7 +207,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
 
         if (command == "describe")
         {
-            var description = new { ok = true, commands, Renderers, support = IssueReport.Support, input = GameJson.Schema(typeof(TInput)),
+            var description = new { ok = true, commands, renderers, support = IssueReport.Support, input = GameJson.Schema(typeof(TInput)),
                 perf = PerfQuery.Description,
                 components = registry?.Describe() ?? [], resources = registry?.DescribeResources() ?? [],
                 scene = SceneType == null ? registry?.DescribeScene() : GameJson.Schema(SceneType),
@@ -385,21 +388,45 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
 
         if (command == "play")
         {
+            var mode = options.GetValueOrDefault("--renderer");
+            bool interactive = Window != null && (Play == null || mode != null);
+            if (interactive && mode != null && mode != Window!.Name)
+                throw new ArgumentException($"Expected --renderer {Window.Name}.");
+            if (options.ContainsKey("--vsync") && !interactive)
+                throw new ArgumentException($"Use --vsync with --renderer {Window!.Name}.");
+            if (!bool.TryParse(options.GetValueOrDefault("--vsync", "true"), out bool sync))
+                throw new ArgumentException("Expected --vsync true or false.");
+            using var window = interactive ? Window!.Open(game, sync, message => diagnostics.Warn("play", message)) : null;
             using var view = CreateView();
-            Action<TGame, Recording<TInput>?> play = view == null ? Play! : view.Play;
+            Action<TGame, Recording<TInput>?> play = window != null ? (_, tape) => window.Play(tape) :
+                view == null ? Play! : view.Play;
+            object Result(object original)
+            {
+                if (window == null) return original;
+                game = window.Game;
+                var body = JsonObject.Create(GameJson.ToElement(original))!;
+                body["driver"] = window.Driver;
+                body["device"] = window.Device;
+                body["vsync"] = window.Vsync;
+                body["tick"] = game.Tick;
+                body["finished"] = game.Finished;
+                body["state"] = JsonNode.Parse(State().GetRawText());
+                body["hash"] = game.StateHash();
+                return body;
+            }
             if (!options.TryGetValue("--record", out var target))
             {
                 try { play(game, null); }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
-                    throw new GameFailure(ex, Simulation<TInput>.FailedTick(ex) ?? game.Tick, "play");
+                    throw new GameFailure(ex, Simulation<TInput>.FailedTick(ex) ?? window?.Game.Tick ?? game.Tick, "play");
                 }
-                return view == null ? new { ok = true } : new { ok = true, renderer = view.Info };
+                return Result(view == null ? new { ok = true } : new { ok = true, renderer = view.Info });
             }
             if (!string.Equals(Path.GetExtension(target), ".json", StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("--record requires a new .json file.");
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(target))!);
-            return PlayRecorded(game, target, initial!, play, view);
+            return Result(PlayRecorded(game, target, initial!, play, view));
         }
         string? path = options.GetValueOrDefault("--out");
         if (command == "render" && !string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase))
