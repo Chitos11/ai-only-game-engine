@@ -101,9 +101,16 @@ def create_game(session, directory, seed, task):
         configure_game(seed, task)
         return
     if task != "engine-save":
-        # These games replace both Demo and its Windows view with a different scene and controls.
+        # Board, Harbor and Ridge replace the entire starter scene, controls and view.
+        # Drop both hooks into the discarded DemoFrame, including the starter's play session.
         (seed / "DemoFrame.cs").unlink()
-        replace(seed / "Program.cs", "        DrawFrame = DemoFrame.Draw,\n", "")
+        program = seed / "Program.cs"
+        source = program.read_text()
+        start = source.index("    private static PlaySession<Demo, Input> CreateSession(")
+        end = source.index("    [STAThread]", start)
+        replace(program, source[start:end], "")
+        replace(program, "        DrawFrame = DemoFrame.Draw,\n", "")
+        replace(program, '        Window = SdlWindow.Command<Demo, Input>("First run", DemoFrame.Size, Controls, CreateSession),\n', "")
     if task in HARBOR + RIDGE:
         add_game(seed, task, "engine")
         return
