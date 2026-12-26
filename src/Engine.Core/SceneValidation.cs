@@ -2,23 +2,33 @@ using System.Text.Json.Serialization;
 
 namespace Engine.Core;
 
+/// <summary>One effective reference, with its source location and the entity using it.</summary>
+public sealed record AssetUse(string Kind, string Name, string Path, string? Entity, string? Component,
+    string? Prefab, string? Scene = null);
+
 public sealed record SceneError(string Path, string Message,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Entity = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Component = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Allowed = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Scene = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Scene = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Kind { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? AllowedCount { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Prefab { get; init; }
+}
 
 public sealed class SceneLoadException : Exception
 {
-    internal SceneLoadException(int count, SceneError[] errors)
+    public SceneLoadException(int count, SceneError[] errors)
         : base($"{errors[0].Path}: {errors[0].Message} ({count} scene error(s))")
         => (ErrorCount, Errors) = (count, errors);
 
     public int ErrorCount { get; }
     public IReadOnlyList<SceneError> Errors { get; }
+    public IReadOnlyList<AssetUse> AssetReferences { get; internal init; } = [];
 }
 
-internal readonly record struct SceneLocation(string Path, string? Entity = null, string? Component = null)
+internal readonly record struct SceneLocation(string Path, string? Entity = null, string? Component = null, string? Prefab = null)
 {
     public SceneLocation Field(string name) => this with
     {
@@ -27,7 +37,7 @@ internal readonly record struct SceneLocation(string Path, string? Entity = null
     };
 
     public SceneLocation Index(int index) => this with { Path = $"{Path}[{index}]" };
-    public SceneLocation Named(string name) => new(Path + Key(name), Entity, name);
+    public SceneLocation Named(string name) => new(Path + Key(name), Entity, name, Prefab);
 
     private static string Key(string name) =>
         "['" + name.Replace("\\", "\\\\").Replace("'", "\\'") + "']";
@@ -49,10 +59,13 @@ public sealed class SceneValidation
 
     internal HashSet<(SceneLocation Location, string Target)>? References { get; private set; }
 
-    internal void Reference(SceneLocation at, string target)
+    internal List<AssetUse>? AssetReferences { get; private set; }
+
+    internal void Reference(SceneLocation at, string target, string kind)
     {
         var (source, _) = Origin(at);
-        (References ??= []).Add((source, target));
+        if (kind == "scene") (References ??= []).Add((source, target));
+        (AssetReferences ??= []).Add(new(kind, target, source.Path, at.Entity, source.Component, source.Prefab));
     }
 
     /// <summary>Some input could not be installed. Check available values without inferring missing ones.</summary>
@@ -120,6 +133,9 @@ public sealed class SceneValidation
 
     internal void ThrowIfInvalid()
     {
-        if (Count > 0) throw new SceneLoadException(Count, _first.Select(x => x.Error).ToArray());
+        if (Count > 0) throw new SceneLoadException(Count, _first.Select(x => x.Error).ToArray())
+        {
+            AssetReferences = AssetReferences ?? []
+        };
     }
 }

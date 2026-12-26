@@ -92,6 +92,34 @@ internal sealed class SoundMixer : IDisposable
     private readonly List<Layer> layers = new(MusicLimit);
     private readonly Queue<Task> closing = new(MusicLimit);
     private int elapsed, duration;
+    private VolumeRamp master, background, effects;
+    private bool started;
+
+    // Advance once per stereo frame. Derive each gain from the endpoints so rounding
+    // cannot accumulate across callbacks or move the final frame of a ramp.
+    private struct VolumeRamp
+    {
+        private const int Length = 480;
+        private float start, target, value;
+        private int remaining;
+
+        public void Set(float next, bool initial)
+        {
+            if (initial) value = target = next;
+            else if (next != target)
+            {
+                start = value;
+                target = next;
+                remaining = Length;
+            }
+        }
+
+        public float Next()
+        {
+            if (remaining == 0) return value;
+            return value = --remaining == 0 ? target : start + (target - start) * ((Length - remaining) / (float)Length);
+        }
+    }
     private string? current;
     private volatile bool underrun, paused;
     internal bool Underrun => underrun;
@@ -226,7 +254,7 @@ internal sealed class SoundMixer : IDisposable
     {
         if ((samples.Length & 1) != 0) throw new ArgumentException("Expected whole stereo frames.");
         samples.Clear();
-        if (paused) return;
+        if (paused || samples.IsEmpty) return;
         lock (voices)
         {
             for (int i = voices.Count - 1; i >= 0; --i)
@@ -238,7 +266,10 @@ internal sealed class SoundMixer : IDisposable
                 else voices[i] = voice[size..];
             }
             var levels = Levels;
-            float master = levels.Muted ? 0 : levels.Master, bg = levels.Music, fx = levels.Effects;
+            master.Set(levels.Muted ? 0 : levels.Master, !started);
+            background.Set(levels.Music, !started);
+            effects.Set(levels.Effects, !started);
+            started = true;
             for (int i = 0; i < samples.Length; i += 2)
             {
                 float left = 0, right = 0, t = Progress;
@@ -249,8 +280,9 @@ internal sealed class SoundMixer : IDisposable
                     left += l * gain;
                     right += r * gain;
                 }
-                samples[i] = Clip((samples[i] * fx + left * bg) * master);
-                samples[i + 1] = Clip((samples[i + 1] * fx + right * bg) * master);
+                float gainAll = master.Next(), bg = background.Next(), fx = effects.Next();
+                samples[i] = Clip((samples[i] * fx + left * bg) * gainAll);
+                samples[i + 1] = Clip((samples[i + 1] * fx + right * bg) * gainAll);
                 if (elapsed < duration && ++elapsed == duration) Retire();
             }
         }

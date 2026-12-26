@@ -60,6 +60,7 @@ public abstract partial class Simulation<TInput>
         World = Components.CreateWorldFromScene(json, (world, errors) =>
         {
             _references = errors.References;
+            AssetReferences = errors.AssetReferences ?? [];
             validate?.Invoke(world, errors);
         });
         _sceneSource = json;

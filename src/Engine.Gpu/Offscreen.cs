@@ -9,14 +9,11 @@ namespace Engine.Gpu;
 /// <summary>Creates a CLI hook without loading SDL or opening any game files.</summary>
 public static class Offscreen
 {
-    sealed record Entry(string Name, string File, bool Bold = false, int? Fallback = null);
-    sealed record Manifest(Entry[] Fonts);
-
     public static RenderCommand Command(Action<FrameDevice>? registerImages = null) =>
         Command<object>((device, _) => registerImages?.Invoke(device));
 
     public static RenderCommand Command<TGame>(Action<FrameDevice, TGame> register) =>
-        new(typeof(Manifest), (game, frame, width, height, output) =>
+        new(typeof(FontManifest), (game, frame, width, height, output) =>
         {
             try
             {
@@ -92,8 +89,8 @@ public static class Offscreen
     {
         const string path = "data/fonts.json";
         if (!File.Exists(Path.Combine(root, path))) return;
-        Manifest manifest;
-        try { manifest = GameJson.Read<Manifest>(LocalFile(root, path)); }
+        FontManifest manifest;
+        try { manifest = GameJson.Read<FontManifest>(LocalFile(root, path)); }
         catch (JsonException e) { throw new InvalidDataException($"{path} line {e.LineNumber + 1}, {e.Path}: {e.Message}", e); }
         catch (InvalidDataException e) { throw new InvalidDataException($"{path}: {e.Message}", e); }
         var fallbacks = new SortedDictionary<int, string>();

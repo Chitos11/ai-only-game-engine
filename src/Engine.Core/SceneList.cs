@@ -41,6 +41,28 @@ public sealed class SceneList
     /// <summary>Returns null for ordinary scenes, leaving syntax diagnostics to the game's loader.</summary>
     public static SceneList? Parse(string json, Func<string, string> readScene)
     {
+        var manifest = ParseManifest(json);
+        if (manifest == null) return null;
+        var sources = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (name, path) in manifest.Files)
+        {
+            try { sources.Add(name, readScene(path)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
+                or ArgumentException or NotSupportedException)
+            {
+                throw Error(Location(name), ex is InvalidDataException ? ex.Message : "Cannot read scene file.", name);
+            }
+        }
+        return new(manifest.Start, sources);
+    }
+
+    private static string Location(string name) => new SceneLocation("$.scenes").Named(name).Path;
+
+    public sealed record Manifest(string Start, IReadOnlyDictionary<string, string> Files);
+
+    /// <summary>Validate the list without requiring every referenced scene to be readable.</summary>
+    public static Manifest? ParseManifest(string json)
+    {
         JsonElement root;
         try { root = JsonElement.Parse(json); }
         catch (JsonException) { return null; }
@@ -73,21 +95,9 @@ public sealed class SceneList
             if (start == null || !files.ContainsKey(start))
                 throw Error("$.start", "Expected the name of a scene in the list.", start, files.Keys.ToArray());
 
-            var sources = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var (name, path) in files)
-            {
-                try { sources.Add(name, readScene(path)); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
-                    or ArgumentException or NotSupportedException)
-                {
-                    throw Error(Location(name), ex is InvalidDataException ? ex.Message : "Cannot read scene file.", name);
-                }
-            }
-            return new(start, sources);
+            return new(start, files);
         }
         catch (InvalidOperationException) { throw Error("$", "Invalid string in scene list."); }
-
-        static string Location(string name) => new SceneLocation("$.scenes").Named(name).Path;
     }
 
     internal string Select(string? name)

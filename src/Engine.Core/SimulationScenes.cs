@@ -7,6 +7,7 @@ public abstract partial class Simulation<TInput>
     private Type[] _carry = [];
     private string? _requested;
 
+    public IReadOnlyList<AssetUse> AssetReferences { get; private set; } = [];
     public SceneList? Scenes { get; private set; }
     public string? Scene { get; private set; }
     public string? StartScene { get; private set; }
@@ -29,6 +30,7 @@ public abstract partial class Simulation<TInput>
         var summaries = new Dictionary<string, SceneSummary>(StringComparer.Ordinal);
         var initial = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         var errors = new List<SceneError>();
+        var uses = new List<AssetUse>();
         int count = 0;
         int? tickRate = null;
         TGame? game = null;
@@ -41,6 +43,7 @@ public abstract partial class Simulation<TInput>
                     throw SceneList.Error("$", "Load each scene with LoadScene on a fresh game.", name);
                 tickRate ??= item.TickRate;
                 if (tickRate != item.TickRate) throw SceneList.Error("$", "All scenes must use the same tick rate.", name);
+                foreach (var use in item.AssetReferences) uses.Add(use with { Scene = name });
                 HashSet<string> targets = new(StringComparer.Ordinal);
                 foreach (var (at, target) in item._references ?? [])
                 {
@@ -60,6 +63,7 @@ public abstract partial class Simulation<TInput>
             }
             catch (SceneLoadException ex)
             {
+                foreach (var use in ex.AssetReferences) uses.Add(use with { Scene = name });
                 count += ex.ErrorCount;
                 errors.AddRange(ex.Errors.Take(20 - errors.Count).Select(e => e with { Scene = name }));
             }
@@ -69,7 +73,7 @@ public abstract partial class Simulation<TInput>
                 if (errors.Count < 20) errors.Add(new("$", ex.Message, Scene: name));
             }
         }
-        if (count > 0) throw new SceneLoadException(count, errors.ToArray());
+        if (count > 0) throw new SceneLoadException(count, errors.ToArray()) { AssetReferences = uses };
 
         var reached = new HashSet<string>(StringComparer.Ordinal) { selected };
         Queue<string> queue = new();
@@ -78,7 +82,8 @@ public abstract partial class Simulation<TInput>
             foreach (string target in summaries[name].References)
                 if (reached.Add(target)) queue.Enqueue(target);
 
-        game!.Scenes = scenes;
+        game!.AssetReferences = uses;
+        game.Scenes = scenes;
         game.SceneSummaries = summaries;
         game.UnreachableScenes = summaries.Keys.Except(reached).Order(StringComparer.Ordinal).ToArray();
         game.StartScene = selected;

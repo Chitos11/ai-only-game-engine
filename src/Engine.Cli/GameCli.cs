@@ -64,11 +64,11 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         {
             var result = Execute(args, diagnostics, error);
             string json = diagnostics.Serialize(result);
-            if (args.FirstOrDefault() is "frame" or "input" or "sound" or "perf" or "scene" or "images" ||
+            if (args.FirstOrDefault() is "frame" or "input" or "sound" or "perf" or "scene" or "images" or "assets" ||
                 args.FirstOrDefault() == "validate" && Images?.Load().Entries.Count > 0) output.Write(json + "\n");
             else output.WriteLine(json);
             if (result is VerificationSummary summary) return summary.ExitCode;
-            return result is Mismatch or TraceComparison { Ok: false } ? 1 : 0;
+            return result is Mismatch or TraceComparison { Ok: false } or AssetPage { Ok: false } ? 1 : 0;
         }
         catch (GameFailure failure) when (failure.Error is SpriteImageException sprite)
         {
@@ -132,7 +132,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     }
 
     private static bool IsInputError(Exception ex) => ex is ArgumentException or IOException or InvalidDataException
-        or JsonException or UnauthorizedAccessException or KeyNotFoundException or SceneLoadException or SoundManifestException;
+        or JsonException or UnauthorizedAccessException or KeyNotFoundException or SceneLoadException or SoundManifestException or ImageManifestException;
 
     private static bool IsGameError(Exception ex) => ex is not (OutOfMemoryException or GameFailure) &&
         (!IsInputError(ex) || Simulation<TInput>.FailedTick(ex) != null);
@@ -171,6 +171,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             ["report"] = ["--out", "--scene", "--replay", "--checks", "--entity", "--ticks"],
             ["verify"] = ["--scene", "--replay", "--checks", "--entity", "--cases", "--case"],
             ["validate"] = ["--scene", "--replay"],
+            ["assets"] = ["--scene", "--kind", "--name", "--entity", "--unused", "--from", "--limit"],
             ["scene"] = ["--scene", "--prefab", "--entity", "--from", "--limit"],
             ["perf"] = ["--scene", "--replay", "--ticks"],
             ["run"] = ["--scene", "--replay", "--ticks", "--entity"]
@@ -224,7 +225,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             verify = "Check music by name or null at a tick. Each case can specify startScene."
         };
         if (args.Length == 0 || args[0] is "help" or "--help")
-            return new { ok = true, commands, audio = audioHelp, support = IssueReport.Support, defaultScene = DefaultScene,
+            return new { ok = true, commands, assets = AssetQuery.Description, audio = audioHelp, support = IssueReport.Support, defaultScene = DefaultScene,
                 perf = PerfQuery.Description,
                 cases = "verify --cases FILE [--case NAME] checks and observes independent replays in one invocation.",
                 workflow = commands.ContainsKey("trace")
@@ -277,7 +278,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             throw new ArgumentException($"Expected --renderer {Window?.Name} for render.");
         if (command == "describe")
         {
-            var description = new { ok = true, commands, audio = audioHelp, renderers, support = IssueReport.Support, input = GameJson.Schema(typeof(TInput)),
+            var description = new { ok = true, commands, assets = AssetQuery.Description, audio = audioHelp, renderers, support = IssueReport.Support, input = GameJson.Schema(typeof(TInput)),
                 perf = PerfQuery.Description,
                 components = registry?.Describe() ?? [], resources = registry?.DescribeResources() ?? [],
                 scene = SceneType == null ? registry?.DescribeScene() : GameJson.Schema(SceneType),
@@ -298,7 +299,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         if (command == "input") return InputQuery.Read(Controls!, options);
         if (command == "images") return Images!.Query(options, () =>
             (LoadWithSeed == null ? Load(DefaultScene) : LoadWithSeed(DefaultScene, 0)).TickRate);
-        if (command is "validate" or "frame" or "render" or "play" or "capture" or "verify" or "perf")
+        if (command is "validate" or "frame" or "render" or "play" or "capture" or "perf")
             Images?.Load();
         if (command == "scene" && SceneType != null)
             throw new ArgumentException("This game uses a custom format instead of the common scene format.");
@@ -320,6 +321,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             (!long.TryParse(requested, NumberStyles.None, CultureInfo.InvariantCulture, out seed) ||
                 seed > RandomStreams.MaxSeed))
             throw new ArgumentException($"Expected --seed from 0 to {RandomStreams.MaxSeed}.");
+        if (command == "assets") return AssetQuery.Read(this, options, seed);
         if (command == "report")
             return IssueReport.Write(options, nested => Execute(nested, diagnostics), diagnostics);
         if (command == "diff")
@@ -434,16 +436,34 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 diagnostics.CheckScene(recorded, hash, list, options.ContainsKey("--scene-mismatch"));
         }
 
+        bool checkAssets = command is "validate" or "play";
+        var audio = checkAssets ? Sounds?.Assets() : null;
+        var names = checkAssets ? new AssetNames(scene, Images?.Load(), audio) : null;
+
+        TGame Checked(Func<TGame> load)
+        {
+            TGame result;
+            try { result = load(); }
+            catch (SceneLoadException ex)
+            {
+                names?.Check(ex.AssetReferences, ex);
+                throw;
+            }
+            names?.Check(result.AssetReferences);
+            return result;
+        }
+
         TGame game;
         SceneWatch<TGame, TInput>? watch = null;
         try
         {
             if (list != null)
-                game = Simulation<TInput>.FromScenes(list, json => LoadSceneText!(json, seed), recorded?.StartScene ?? start);
+                game = Checked(() => Simulation<TInput>.FromScenes(list, json => LoadSceneText!(json, seed), recorded?.StartScene ?? start));
             else if (watchOutput != null)
-                watch = new(scene, seed, LoadSceneText!, watchOutput, out game, DrawFrame == null ? null :
+                watch = new(scene, seed, (text, s) => Checked(() => LoadSceneText!(text, s)), watchOutput, out game,
+                    DrawFrame == null ? null :
                     next => FrameQuery.Record<TGame, TInput>(next, DrawFrame, out _, Images?.Load()));
-            else game = LoadWithSeed == null ? Load(scene) : LoadWithSeed(scene, seed);
+            else game = Checked(() => LoadWithSeed == null ? Load(scene) : LoadWithSeed(scene, seed));
         }
         catch (Exception ex) when (IsGameError(ex)) { throw new GameFailure(ex, 0, "load"); }
 
@@ -452,7 +472,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             var initial = watch?.Metadata ?? (hash == null ? null : ReplayMetadata.Capture(game, hash));
             if (recorded != null) diagnostics.CheckGame(recorded, initial!);
             var result = RunGame(game, command, options, replay?.Inputs ?? test?.Inputs ?? [], initial, diagnostics, before,
-                test, observations, perf, watch);
+                test, observations, perf, watch, audio);
             return list != null && command is "run" or "inspect" or "snapshot" or "trace" or "frame" or "scene" or "validate"
                 ? SceneQuery.WithScene(game, command, result) : result;
         }
@@ -464,7 +484,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
 
     private object RunGame(TGame game, string command, Dictionary<string, string> options,
         Segment<TInput>[] replay, ReplayMetadata? initial, ReplayDiagnostics diagnostics, TraceFile? before,
-        VerificationCase<TInput>? test, JsonArray? observations, PerfQuery? perf, SceneWatch<TGame, TInput>? watch)
+        VerificationCase<TInput>? test, JsonArray? observations, PerfQuery? perf, SceneWatch<TGame, TInput>? watch,
+        SoundAssets? audio)
     {
         if (command == "scene") return SceneQuery.Read(game, options);
         if (command is "inspect" or "snapshot" or "trace" or "diff" && game.Components.Count == 0)
@@ -476,11 +497,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
 
         if (command == "validate")
         {
-            if (Sounds != null)
-            {
-                var assets = Sounds.Assets();
-                if (Sounds.Music != null) new SoundLog(Sounds.Names).Select(game.Tick, Sounds.Start(game).Music, assets);
-            }
+            if (Sounds?.Music != null) new SoundLog(Sounds.Names).Select(game.Tick, Sounds.Start(game).Music, audio!);
             // An explicit v1 replay keeps its original response byte for byte.
             int entities = game.World.Entities.Count;
             object result = initial == null ? new { ok = true, game.TickRate, entities, replayTicks = ticks } :
@@ -505,7 +522,6 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         {
             var mode = options.GetValueOrDefault("--renderer");
             bool interactive = Window != null && (mode == Window.Name || mode == null && Play == null && OpenView == null);
-            var audio = Sounds?.Assets();
             if (!interactive && audio?.Music.Count > 0)
                 diagnostics.Warn("play", "Background music requires --renderer sdl.");
             string[] renderers = Window == null ? Renderers : [.. Renderers, Window.Name];

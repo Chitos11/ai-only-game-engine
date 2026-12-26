@@ -26,6 +26,7 @@ public sealed class SoundProfile<TGame, TInput> where TGame : Simulation<TInput>
     }
 
     public IReadOnlyDictionary<string, string> Load() => Assets();
+    internal string Manifest => _file;
     internal SoundAssets Assets() => SoundFiles.Load(_file, Names);
 
     public Session Start(TGame game) => new(this, game);

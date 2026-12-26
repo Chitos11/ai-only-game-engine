@@ -109,7 +109,7 @@ public sealed partial class ComponentRegistry
         {
             foreach (var (name, value, at) in Fields(data, new("$.prefabs"), names: true))
             {
-                var location = at with { Component = null };
+                var location = at with { Component = null, Prefab = name };
                 if (string.IsNullOrWhiteSpace(name)) _errors.Add(location, "Expected a non-empty prefab name.");
                 _prefabs.Add(name, ReadLayer(value, location, isEntity: false));
             }

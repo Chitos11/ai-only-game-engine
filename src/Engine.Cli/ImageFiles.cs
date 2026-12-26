@@ -43,6 +43,11 @@ internal sealed class ImageManifestException(int total, IReadOnlyList<ImageError
 
 internal sealed partial class ImageFiles
 {
+    // An inventory isolates bad files. A normal load still aggregates every error in the manifest.
+    internal sealed record Sheet(string Name, string? File, IEnumerable<string> Regions,
+        IEnumerable<string> Clips, string? Error);
+    internal Action<Sheet>? Inspect { get; init; }
+
     private readonly List<ImageError> errors = [];
     private int count;
 
@@ -140,29 +145,40 @@ internal sealed partial class ImageFiles
         foreach (var (name, value, path) in Entries(images, "$.images"))
         {
             if (!Object(value, path, "file", "regions", "grid", "clips")) continue;
-            string? file = value.TryGetProperty("file", out var f) && f.ValueKind == JsonValueKind.String ? f.GetString() : null;
-            string at = path + ".file";
-            PngImage? pixels = null;
-            string hash = "";
-            if (string.IsNullOrWhiteSpace(file)) Error(at, "Expected a relative PNG path.");
-            else
+            var reader = Inspect == null ? this : new ImageFiles();
+            reader.ReadSheet(name, value, path, directory, entries, Inspect);
+        }
+    }
+
+    private void ReadSheet(string name, JsonElement value, string path, string directory,
+        List<SpriteImage> entries, Action<Sheet>? inspect)
+    {
+        string? file = value.TryGetProperty("file", out var f) && f.ValueKind == JsonValueKind.String ? f.GetString() : null;
+        string at = path + ".file";
+        PngImage? pixels = null;
+        string hash = "";
+        if (string.IsNullOrWhiteSpace(file)) Error(at, "Expected a relative PNG path.");
+        else
+        {
+            try
             {
-                try
+                string full = AssetPath.Resolve(directory, file, "Image", "PNG");
+                using var input = File.OpenRead(full);
+                pixels = PngImage.Read(input);
+                if (inspect == null)
                 {
-                    string full = AssetPath.Resolve(directory, file, "Image", "PNG");
-                    using var input = File.OpenRead(full);
-                    pixels = PngImage.Read(input);
                     input.Position = 0;
                     hash = Convert.ToHexStringLower(SHA256.HashData(input));
                 }
-                catch (InvalidDataException e) { Error(at, e.Message); }
-                catch (Exception e) when (Unreadable(e)) { Error(at, "Missing or unreadable PNG file."); }
             }
-            var regions = value.TryGetProperty("regions", out var r) ? Regions(r, path + ".regions", pixels) : [];
-            var grid = value.TryGetProperty("grid", out var g) ? Grid(g, path, pixels, regions) : null;
-            var clips = value.TryGetProperty("clips", out var c) ? Clips(c, path + ".clips", grid, regions) : [];
-            if (pixels != null && count == 0)
-                entries.Add(new(name, file!, hash, pixels, regions) { Grid = grid, Clips = clips });
+            catch (InvalidDataException e) { Error(at, e.Message); }
+            catch (Exception e) when (Unreadable(e)) { Error(at, "Missing or unreadable PNG file."); }
         }
+        var regions = value.TryGetProperty("regions", out var r) ? Regions(r, path + ".regions", pixels) : [];
+        var grid = value.TryGetProperty("grid", out var g) ? Grid(g, path, pixels, regions) : null;
+        var clips = value.TryGetProperty("clips", out var c) ? Clips(c, path + ".clips", grid, regions) : [];
+        if (inspect != null) inspect(new(name, file, regions.Keys, clips.Keys, errors.FirstOrDefault()?.Message));
+        else if (pixels != null && count == 0)
+            entries.Add(new(name, file!, hash, pixels, regions) { Grid = grid, Clips = clips });
     }
 }

@@ -112,7 +112,7 @@ public sealed partial class MusicTests
             mixer.Mix(pair);
             return pair[0];
         }
-        float A(int i) => (8192 + i) / 32768f;
+        float A(int i) => (8192 + i % 1000) / 32768f;
         mixer.SetMusic("a");
         Assert.Equal(A(0), Sample());
         mixer.Paused = true;
@@ -120,21 +120,28 @@ public sealed partial class MusicTests
         mixer.Paused = false;
         mixer.Levels.Muted = true;
         mixer.Play("hit");
-        for (int i = 1; i < 11; ++i) Assert.Equal(0, Sample());
+        for (int i = 1; i <= 480; ++i) Assert.Equal(A(i) * (1 - i / 480f), Sample(), 6);
+        for (int i = 481; i < 491; ++i) Assert.Equal(0, Sample());
         mixer.SetMusic("a");
         mixer.Levels.Muted = false;
-        Assert.Equal(A(11), Sample());
+        for (int i = 1; i <= 480; ++i) Assert.Equal(A(i + 490) * (i / 480f), Sample(), 6);
+        Assert.Equal(A(971), Sample());
         mixer.SetMusic("b");
         for (int i = 0; i < 240; ++i)
-            Assert.InRange(Math.Abs(A(i + 12) * (1 - i / 480f) + .75f * i / 480 - Sample()), 0, 1e-6f);
+            Assert.InRange(Math.Abs(A(i + 972) * (1 - i / 480f) + .75f * i / 480 - Sample()), 0, 1e-6f);
         mixer.SetMusic("c");
         for (int i = 0; i <= 480; ++i)
-            Assert.InRange(Math.Abs((.5f * A(i + 252) + .375f) * (1 - i / 480f) + A(i) * i / 480 - Sample()), 0, 1e-6f);
+            Assert.InRange(Math.Abs((.5f * A(i + 1212) + .375f) * (1 - i / 480f) + A(i) * i / 480 - Sample()), 0, 1e-6f);
         mixer.Levels.Music = .5f;
         mixer.Levels.Master = .5f;
         mixer.Levels.Effects = .25f;
+        for (int i = 1; i <= 480; ++i)
+        {
+            float gain = 1 - .5f * (i / 480f);
+            Assert.Equal(A(480 + i) * gain * gain, Sample(), 6);
+        }
         mixer.Play("hit");
-        Assert.Equal((A(481) * .5f + .75f * .25f) * .5f, Sample(), 5);
+        Assert.Equal((A(961) * .5f + .75f * .25f) * .5f, Sample(), 5);
         Assert.Throws<ArgumentOutOfRangeException>(() => mixer.Levels.Master = float.NaN);
     }
 

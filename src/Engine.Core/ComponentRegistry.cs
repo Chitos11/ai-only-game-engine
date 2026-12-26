@@ -16,6 +16,13 @@ public sealed class ComponentRangeAttribute(double minimum, double maximum) : At
     public double Maximum { get; } = maximum;
 }
 
+/// <summary>Marks a string member as a scene-level asset name. Null selects no asset.</summary>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
+public sealed class AssetReferenceAttribute(string kind) : Attribute
+{
+    public string Kind { get; } = kind;
+}
+
 public sealed record ComponentDescription(string Name, int Version, JsonNode Schema);
 public sealed record InspectedEntity(string Id, IReadOnlyDictionary<string, JsonElement> Components);
 public sealed record UnregisteredComponent(string Entity, string Type);
@@ -178,6 +185,15 @@ public sealed partial class ComponentRegistry
                 if (context.PropertyInfo.PropertyType != typeof(string))
                     throw new InvalidOperationException("Mark string fields with SceneReference.");
                 node["sceneReference"] = true;
+            }
+            if (context.PropertyInfo?.AttributeProvider is MemberInfo assetField &&
+                assetField.GetCustomAttribute<AssetReferenceAttribute>() is { } asset)
+            {
+                if (context.PropertyInfo.PropertyType != typeof(string) || assetField.IsDefined(typeof(SceneReferenceAttribute)))
+                    throw new InvalidOperationException("Use AssetReference on a single string without SceneReference.");
+                if (asset.Kind is not ("image" or "region" or "clip" or "sound" or "music"))
+                    throw new InvalidOperationException("AssetReference expects image, region, clip, sound or music.");
+                node["assetReference"] = asset.Kind;
             }
             return node;
         }

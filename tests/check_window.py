@@ -51,12 +51,15 @@ def city_test(app, project):
 
 def check_watch(app, original, project):
     level = (project / "data/level.json").read_text(encoding="utf-8")
-    for case in ("edit", "internal", "close"):
+    for case in ("edit", "internal", "close", "asset"):
+        replay_app = app if case == "asset" else original
         scene, record = project / f"{case}-level.json", project / f"{case}-record.json"
         scene.write_text(level, encoding="utf-8")
         env = dict(os.environ, PROBE_WATCH=str(scene))
         if case == "close":
             env["PROBE_CLOSE"] = "1"
+        if case == "asset":
+            env["PROBE_ASSET"] = "1"
         args = ["dotnet", app, "play", "--renderer", "sdl", "--scene", scene, "--watch", "true"]
         if case != "internal":
             args.extend(["--record", record])
@@ -67,19 +70,27 @@ def check_watch(app, original, project):
             assert not p.stderr and end["tick"] == 36000 and end["state"]["goal"] == 120, end
             scene.write_text(level, encoding="utf-8")
         else:
-            ok, bad = map(json.loads, p.stderr.splitlines())
+            if case == "asset":
+                bad, ok = map(json.loads, p.stderr.splitlines())
+                error, = bad["errors"]
+                assert error["kind"] == "region" and error["entity"] == "player" and "hero/idle" in error["allowed"]
+                assert error["path"] == "$.entities[0].components['starter.icon'].region", bad
+                assert "hero/idle" in scene.read_text(encoding="utf-8")
+            else:
+                ok, bad = map(json.loads, p.stderr.splitlines())
+                assert scene.read_text() == "{"
+                scene.write_text(level.replace('"goal": 120', '"goal": 240'), encoding="utf-8")
             assert ok["ok"] and ok["tick"] == 60 and not ok["finished"] and ok["hash"] == end["hash"]
-            assert not bad["ok"] and bad["errors"] and scene.read_text() == "{"
+            assert not bad["ok"] and bad["errors"]
             assert end["state"]["goal"] == 240 and end["state"]["x"] == 60
-            scene.write_text(level.replace('"goal": 120', '"goal": 240'), encoding="utf-8")
-            assert json.loads(run(original, "validate", "--scene", scene))["sceneHash"] == ok["sceneHash"]
+            assert json.loads(run(replay_app, "validate", "--scene", scene))["sceneHash"] == ok["sceneHash"]
         if case == "internal":
             assert "recording" not in end
             continue
         args = ["--replay", record, "--scene", scene]
-        assert json.loads(run(original, "run", *args))["state"] == end["state"]
-        assert json.loads(run(original, "snapshot", *args))["hash"] == end["hash"]
-    print("watch SDL pixels, result lines, internal inputs, replay and close during 36000 ticks passed")
+        assert json.loads(run(replay_app, "run", *args))["state"] == end["state"]
+        assert json.loads(run(replay_app, "snapshot", *args))["hash"] == end["hash"]
+    print("watch SDL pixels, asset rejection and repair, result lines, internal inputs, replay and close during 36000 ticks passed")
 
 
 def game(tool, template, project):
@@ -163,6 +174,10 @@ def game(tool, template, project):
         program.write_text(code, encoding="utf-8")
         simulation = project / "Demo.cs"
         source = simulation.read_text(encoding="utf-8")
+        source = source.replace("internal sealed class Demo",
+                                'internal sealed record Icon([property: AssetReference("region")] string? Region);\n'
+                                'internal sealed class Demo').replace("registry.Register<Position>",
+                                'registry.Register<Icon>("starter.icon");\n        registry.Register<Position>')
         simulation.write_text(source.replace("if (input.Right)", """
         if (Tick == 300 && Goal == 240 && Environment.GetEnvironmentVariable("PROBE_CLOSE") != null)
         {

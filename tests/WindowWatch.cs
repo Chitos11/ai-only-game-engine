@@ -25,6 +25,7 @@ internal static partial class WindowDriver
                     throw new Exception($"SDL clip differs from region at tick {host.Game.Tick}");
         }
         bool closing = Environment.GetEnvironmentVariable("PROBE_CLOSE") != null;
+        bool asset = Environment.GetEnvironmentVariable("PROBE_ASSET") != null;
         bool edited = false, invalid = false;
         var timer = System.Diagnostics.Stopwatch.StartNew();
         host.NextFrame = () =>
@@ -39,8 +40,26 @@ internal static partial class WindowDriver
             {
                 key(Keycode.D, false);
                 if (!closing) Pixel(.5);
-                File.WriteAllText(file, File.ReadAllText(file).Replace("\"goal\": 120", "\"goal\": 240"));
+                string next = File.ReadAllText(file).Replace("\"goal\": 120", "\"goal\": 240");
+                if (asset)
+                    next = next.Replace("\"starter.position\"", "\"starter.icon\":{\"region\":\"hero/wrong\"},\"starter.position\"");
+                File.WriteAllText(file, next);
                 edited = true;
+            }
+            else if (asset && FailedEdit && !invalid)
+            {
+                if (host.Game.Goal != 120 || host.Game.Tick != 60) throw new Exception("Bad asset replaced the game");
+                Pixel(.5);
+                File.WriteAllText(file, File.ReadAllText(file).Replace("hero/wrong", "hero/idle"));
+                FailedEdit = false;
+                invalid = true;
+            }
+            else if (asset && host.Game.Goal == 240)
+            {
+                if (!invalid) throw new Exception("Asset validation did not run");
+                Pixel(.25);
+                key(Keycode.Escape, true);
+                return TimeSpan.FromTicks(166667);
             }
             else if (host.Game.Goal == 240 && !invalid)
             {

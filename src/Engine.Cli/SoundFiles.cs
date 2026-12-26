@@ -71,7 +71,8 @@ internal static class SoundFiles
         };
     }
 
-    public static SoundAssets Load(string file, IReadOnlyList<string> names)
+    public static SoundAssets Load(string file, IReadOnlyList<string> names,
+        Action<string, string, string, string?>? inspect = null)
     {
         using var document = Open(file);
         var root = document.RootElement;
@@ -161,6 +162,7 @@ internal static class SoundFiles
                 else { Error(path, "Expected a sound definition."); continue; }
                 string location = shorthand ? path : path + ".file";
                 if (string.IsNullOrWhiteSpace(relative)) { Error(location, "Expected a relative file path."); continue; }
+                string? problem = null;
                 try
                 {
                     var full = AssetPath.Resolve(directory, relative, "Sound", track ? "Music" : "WAV");
@@ -170,11 +172,13 @@ internal static class SoundFiles
                     if (start >= source.Frames) Error(path + ".loopStart", "Loop start must be within the file.");
                     (track ? music : effects).Add(item.Name, new(source, volume, loop, start, fade * 48));
                 }
-                catch (InvalidDataException ex) { Error(location, ex.Message); }
+                catch (InvalidDataException ex) { problem = ex.Message; }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
                 {
-                    Error(location, "Missing or unreadable audio file.");
+                    problem = "Missing or unreadable audio file.";
                 }
+                if (inspect != null) inspect(track ? "music" : "sound", item.Name, relative, problem);
+                else if (problem != null) Error(location, problem);
             }
             if (!track)
                 foreach (string name in names)

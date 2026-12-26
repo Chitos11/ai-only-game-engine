@@ -16,7 +16,7 @@ GAMES = {
     "Sunpost": {"win": (410, "delivered"), "fall": (103, "fell")},
     "Skyway": {"win": (380, "won"), "fall": (87, "fell")},
 }
-COMMANDS = {"describe", "validate", "scene", "run", "verify", "inspect", "snapshot", "trace", "diff", "report", "frame", "input", "perf"}
+COMMANDS = {"describe", "validate", "assets", "scene", "run", "verify", "inspect", "snapshot", "trace", "diff", "report", "frame", "input", "perf"}
 
 
 def require(condition, message):
@@ -258,7 +258,9 @@ def projects():
         require(set(templates) == {"starter", "relay", "sunpost", "skyway"}, templates)
         manifest = {}
         from check_scenes import check
-        queries = {"scene-tick-hashes": check(tool, Path(temp) / "scenes")}
+        from check_assets import check_assets
+        queries = {"scene-tick-hashes": check(tool, Path(temp) / "scenes"),
+                   "asset-bytes": check_assets(tool, Path(temp) / "assets")}
         for key in [*templates, "action2d"]:
             project = Path(temp) / ("New " + key)
             template = "sunpost" if key == "action2d" else key

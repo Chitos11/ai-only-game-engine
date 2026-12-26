@@ -220,7 +220,7 @@ internal static class Program
 
             {"name":"start","replay":"data/win.json","observe":[0,1]}
 
-        Use unique names and project-relative paths. Pair replay or inputs with checks, observe or both.
+        Use unique names and relative paths. Pair replay or inputs with checks or observe.
         Initialize World in Load. Avoid static state and shared files. Check --case start for leaks.
 
         ## Linux and Windows
@@ -234,9 +234,11 @@ internal static class Program
             dotnet run -- input --keys D,Space
 
         {{(template == "starter" ? ImageInstructions : SoundInstructions) + "\n"}}Check data/level.json. Keep entities in spawn order.
-        For multiple scenes, see docs/scenes.md in the engine repo. Use --scene LIST --start-scene NAME.
+        For lists use --scene LIST --start-scene NAME (docs/scenes.md).
 
             dotnet run -- validate --scene data/level.json
+
+            dotnet run -- assets
 
         Share components with prefabs. Add --entity ID for sources.
 
