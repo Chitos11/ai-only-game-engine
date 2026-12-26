@@ -110,7 +110,10 @@ def create_game(session, directory, seed, task):
         end = source.index("    [STAThread]", start)
         replace(program, source[start:end], "")
         replace(program, "        DrawFrame = DemoFrame.Draw,\n", "")
-        replace(program, '        Window = SdlWindow.Command<Demo, Input>("First run", DemoFrame.Size, Controls, CreateSession),\n', "")
+        replace(program, '        Window = SdlWindow.Command<Demo, Input>("First run", DemoFrame.Size, Controls, CreateSession, images: Images),\n', "")
+        # These views keep their own Draw(Graphics, Demo) instead of the starter's bitmap set.
+        replace(program, "        Capture = Capture\n",
+                "        Capture = (game, path) => GameWindow.SavePng(Size, path, g => Draw(g, game))\n")
     if task in HARBOR + RIDGE:
         add_game(seed, task, "engine")
         return
