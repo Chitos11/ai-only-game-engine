@@ -30,10 +30,10 @@ internal sealed class Display : IDisplay
     public bool? Vsync => window.Vsync;
     public int? Calls => device.LastDrawCalls;
 
-    public Display(Results result, Scene? scene, bool sync)
+    public Display(Results result, Scene? scene, bool sync, bool controlsOnly = false)
     {
         this.scene = scene;
-        size = result.Quick || scene == null ? new(320, 180) : new(1920, 1080);
+        size = result.Quick || controlsOnly ? new(320, 180) : new(1920, 1080);
         window = new WindowSurface("DesktopCheck", size, sync, Console.WriteLine, d =>
         {
             if (device != null) invalid = "Graphics device recreated";
@@ -42,13 +42,15 @@ internal sealed class Display : IDisplay
         });
         SetWindowBordered(window.Handle, false);
         SetWindowSize(window.Handle, size.Width, size.Height);
+        int center = (int)WindowPosCentered();
+        SetWindowPosition(window.Handle, center, center);
         RaiseWindow(window.Handle);
         SyncWindow(window.Handle);
         PumpEvents();
         var mode = GetCurrentDisplayMode(GetDisplayForWindow(window.Handle));
         string? resolution = mode == null ? null : $"{mode.Value.W}x{mode.Value.H}";
         double? refresh = mode?.RefreshRate > 0 ? mode.Value.RefreshRate : null;
-        if (result.Driver == null)
+        if (scene == null)
         {
             result.Resolution = resolution;
             result.RefreshHz = refresh;
@@ -68,8 +70,10 @@ internal sealed class Display : IDisplay
         {
             switch ((EventType)ev.Type)
             {
-                case EventType.Quit:
-                case EventType.WindowCloseRequested: throw new OperationCanceledException();
+                case EventType.Quit: throw new OperationCanceledException();
+                case EventType.WindowCloseRequested:
+                    if (ev.Window.WindowID == GetWindowID(window.Handle)) throw new OperationCanceledException();
+                    break;
                 case EventType.WindowMinimized:
                 case EventType.WindowOccluded:
                 case EventType.WindowFocusLost:
@@ -81,8 +85,15 @@ internal sealed class Display : IDisplay
         }
         GetWindowSizeInPixels(window.Handle, out int w, out int h);
         if (window.Suspended) return "Minimized, hidden or occluded";
-        if ((GetWindowFlags(window.Handle) & WindowFlags.InputFocus) == 0) return "Covered or lost focus";
         if (w != size.Width || h != size.Height) return $"Drawable changed to {w}x{h}";
+        if (GetDisplayBounds(GetDisplayForWindow(window.Handle), out var bounds))
+        {
+            GetWindowPosition(window.Handle, out int x, out int y);
+            GetWindowSize(window.Handle, out int width, out int height);
+            if (x < bounds.X || y < bounds.Y || x + width > bounds.X + bounds.W || y + height > bounds.Y + bounds.H)
+                return "Window outside display";
+        }
+        if ((GetWindowFlags(window.Handle) & WindowFlags.InputFocus) == 0) return "Covered or lost focus";
 #if WINDOWS
         nint hwnd = GetPointerProperty(GetWindowProperties(window.Handle), Props.WindowWin32HWNDPointer, 0);
         if (Covered(hwnd, size)) return "Covered window";
@@ -151,6 +162,7 @@ internal sealed class Legacy : IDisplay, IMessageFilter
         };
         Application.AddMessageFilter(this);
         window.Show();
+        window.BringToFront();
         window.Activate();
     }
 

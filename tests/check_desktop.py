@@ -9,17 +9,23 @@ import subprocess
 import tempfile
 
 
-def run(*args, answers=None):
-    before = set(Path().glob("desktop-check-*.json"))
-    result = subprocess.run(["dotnet", "run", "--project", "tests/DesktopCheck", "-c", "Release",
-                             "--no-build", "--", *args],
+target = "net10.0-windows" if os.name == "nt" else "net10.0"
+app = Path("tests/DesktopCheck/bin/Release", target, "DesktopCheck.dll").resolve()
+
+
+def run(*args, answers=None, cwd=Path("."), messages=()):
+    before = set(cwd.glob("desktop-check-*.json"))
+    command = ["run", "--project", "tests/DesktopCheck", "-c", "Release", "--no-build", "--"] if cwd == Path(".") else [app]
+    result = subprocess.run(["dotnet", *command, *args], cwd=cwd,
                             input=answers, encoding="utf-8", errors="replace", capture_output=True, timeout=180)
     if result.returncode:
         raise RuntimeError(result.stdout[-800:] + result.stderr[-800:])
-    [path] = set(Path().glob("desktop-check-*.json")) - before
+    [path] = set(cwd.glob("desktop-check-*.json")) - before
     try:
         raw = path.read_text(encoding="utf-8")
         assert path.name in result.stdout and "요약" in result.stdout
+        for message in messages:
+            assert message in result.stdout, message
         data = json.loads(raw)
         for value in (getpass.getuser(), socket.gethostname(), str(Path.cwd()), "sample-secret", "SN12345678"):
             assert value.lower() not in raw.lower()
@@ -34,12 +40,32 @@ def run(*args, answers=None):
 
 
 def measure():
-    data = run("measure", "--quick")
+    data = run("measure", "--quick", messages=("요청", "실제", "재측정", "미지원"))
     assert data["completed"] and data["quick"] and not data["reference"]
     if re.search("llvmpipe|lavapipe|Microsoft Basic Render", data["gpu"], re.I):
         assert data["software"]
     cover = data["coverageProbe"]
     assert not cover["valid"] and re.search("focus|covered|occluded", cover["reason"], re.I)
+    assert not cover["retried"]
+    memory = data["memoryTrials"]
+    assert len(memory) == 2 and {m["scene"] for m in memory} == {"Skyway", "alternating"}
+    segments = data["trials"] + memory
+    valid = sum(t["valid"] for t in segments)
+    invalid = [t for t in segments if not t["valid"] and not t["unsupported"]]
+    retried = sum(t["retried"] for t in segments)
+    unsupported = sum(t["unsupported"] for t in segments)
+    print(f"DesktopCheck valid={valid} invalid={len(invalid)} retried={retried} unsupported={unsupported} "
+          f"memory={len(memory)} covered=1", flush=True)
+    assert not invalid, [(t["scene"], t["reason"], t["retryReason"]) for t in invalid]
+    assert valid + unsupported == len(segments)
+    for t in segments:
+        assert t["retried"] == bool(t["retryReason"])
+        assert t["unsupported"] == (t["vsync"] is not None and t["vsync"] != t["requestedVsync"])
+        if t["unsupported"]:
+            assert not t["retried"] and t["passReason"] == "Requested present mode unavailable"
+    for m in memory:
+        assert not m["requestedVsync"] and m["memoryPass"] is None and m["passReason"]
+        assert m["initialBytes"] > 0 and m["finalBytes"] > 0 and m["frames"] > 0
     sdl = [trial for trial in data["trials"] if trial["renderer"] == "sdl"]
     games = {"Relay", "Sunpost", "Skyway"}
     scenes = games | {"single", "alternating", "alpha", "gradient"}
@@ -54,7 +80,7 @@ def measure():
         assert not legacy and data["legacyReason"]
     for t in data["trials"]:
         assert t["pass"] is None and t["memoryPass"] is None
-        assert t["valid"] or t["reason"]
+        assert t["valid"] or t["unsupported"] and t["passReason"]
         assert t["gpuMs"] is None and t["gpuReason"]
         assert t["startBytes"] > 0 and t["endBytes"] > 0
         assert t["frames"] > 0
@@ -76,6 +102,10 @@ def controls():
     assert partial["answersOnly"] and not partial["completed"]
     assert [a["answer"] for a in partial["answers"]] == ["y", "n", "s"]
     assert partial["answers"][1]["note"] == "소리가 늦음"
+    retry = run("controls", "--answers-only", answers="n\nfullscreen\n창 전환 오류\nn\na/b\n\ns\nq\n",
+                messages=("다시 입력",))
+    assert [a["answer"] for a in retry["answers"]] == ["n", "n", "s"]
+    assert [a["note"] for a in retry["answers"]] == ["창 전환 오류", None, None]
     sensitive = f"n\n{socket.gethostname()} {getpass.getuser()} {Path.cwd()} C:\\sample-secret SN12345678\n"
     eof = run("controls", "--answers-only", answers=sensitive)
     assert len(eof["answers"]) == 1 and not eof["completed"]
@@ -83,6 +113,46 @@ def controls():
     assert full["completed"] and len(full["answers"]) >= 14
     assert {a["game"] for a in full["answers"]} == {"Relay", "Sunpost", "Skyway"}
     print("DesktopCheck y/n/note/s, privacy, interrupted answers and summary passed")
+
+
+def play_exits():
+    # Exercise the real subprocess and save path without touching the built games.
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        project = root / "Stub.csproj"
+        project.write_text("<Project Sdk='Microsoft.NET.Sdk'><PropertyGroup><OutputType>Exe</OutputType>"
+                           "<TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>", encoding="utf-8")
+        (root / "Program.cs").write_text(r'''
+using System;
+if (args is not ["play", "--renderer", "sdl", "--vsync", "true"]) return 42;
+Console.Error.WriteLine(new string('x', 100000) + " sample-secret");
+if (AppContext.BaseDirectory.Contains("Relay"))
+{
+    Console.WriteLine("""{"error":"sample-secret","stackTrace":"C:\\sample-secret"}""");
+    return 17;
+}
+if (AppContext.BaseDirectory.Contains("Sunpost") && Environment.GetEnvironmentVariable("SUNPOST_DESKTOP_CHECK") == null)
+    return 43;
+Console.WriteLine("""{"ok":true,"driver":"vulkan","vsync":true,"warnings":["Graphics device restored. Reloaded images and fonts.","Could not switch fullscreen mode. C:\\sample-secret"],"device":"SN12345678"}""");
+return 0;
+''', encoding="utf-8")
+        subprocess.run(["dotnet", "build", project, "-c", "Release", "-o", root / "out", "-v:q"], check=True)
+        for game in ("Relay", "Sunpost", "Skyway"):
+            dest = root / "samples" / game / "bin/Release" / target
+            dest.mkdir(parents=True)
+            for suffix in (".dll", ".runtimeconfig.json"):
+                (dest / (game + suffix)).write_bytes((root / "out" / ("Stub" + suffix)).read_bytes())
+        stopped = run("controls", cwd=root, answers="\nq\n", messages=("비정상 종료",))
+        assert not stopped["completed"] and not stopped["answers"]
+        assert stopped["plays"][0]["abnormal"] and stopped["plays"][0]["exitCode"] == 17
+        data = run("controls", cwd=root, answers="\n" + "y\n" * 11 + "\n" + "s\n" * 4 + "\ns\ns\n")
+        assert data["completed"] and len(data["answers"]) == 17
+        assert [p["game"] for p in data["plays"]] == ["Relay", "Sunpost", "Skyway"]
+        for p in data["plays"][1:]:
+            assert p["exitCode"] == 0 and not p["abnormal"]
+            assert p["driver"] == "vulkan" and p["vsync"] and "restored" in p["warnings"][0]
+            assert p["warnings"][1] == "Could not switch fullscreen mode."
+        print("DesktopCheck saved abnormal exit, continued checklist and kept safe play diagnostics")
 
 
 if __name__ == "__main__":
@@ -97,6 +167,7 @@ if __name__ == "__main__":
     try:
         measure()
         controls()
+        play_exits()
         assert sentinel.read_bytes() == b"preserve"
         assert (save.read_bytes() if save.exists() else None) == original
     finally:

@@ -41,8 +41,12 @@ internal sealed class Results(bool quick, bool answersOnly)
     public string? LegacyReason => OperatingSystem.IsWindows() ? null : "Windows only";
     public string LegacyScope => "GameWindow.Refresh including paint and double buffering. No observable scanout or forced VSync. Same requested pacing. Do not compare directly.";
     public List<Trial> Trials { get; } = [];
+    public List<MemoryTrial> MemoryTrials { get; } = [];
+    public List<PlayResult> Plays { get; } = [];
     public List<Response> Answers { get; } = [];
     public Trial? CoverageProbe { get; set; }
+    public string? PreflightSkippedReason { get; set; }
+    public bool TimedOut { get; set; }
 
     public void IdentifyAdapter(string name, string? version)
     {
@@ -92,14 +96,29 @@ internal sealed class Results(bool quick, bool answersOnly)
         created = true;
     }
 
+    public static string ExitSummary(PlayResult play) =>
+        $"{play.Game} {(play.Abnormal ? "비정상 종료" : "정상 종료")} (종료 코드 {play.ExitCode?.ToString() ?? "확인 불가"})";
+
     public void Summary()
     {
         Console.WriteLine($"\n요약  {file}");
-        if (Trials.Count > 0) Console.WriteLine("장면          창       회차  요청     프레임  p99(ms)  성능  메모리");
+        if (Trials.Count > 0) Console.WriteLine("장면          창        회차  VSync 요청  실제   프레임  p99(ms)  성능");
         static string Grade(bool? value) => value switch { true => "통과", false => "실패", _ => "—" };
+        static string Mode(bool? value) => value switch { true => "켬", false => "끔", _ => "—" };
+        static string Verdict(Segment t, bool? pass) =>
+            (t.Unsupported ? "미지원" : t.Valid ? Grade(pass) : $"무효 ({t.Reason})") +
+            (t.Retried ? " 재측정" : "");
         foreach (Trial t in Trials)
-            Console.WriteLine($"{t.Scene,-12} {t.Renderer,-9} {t.Round}   {(t.RequestedVsync ? "켜기" : "끄기")}  {t.Frames,7}  {t.IntervalMs?.P99,7:F2}  " +
-                (t.Valid ? $"{Grade(t.Pass)}  {Grade(t.MemoryPass)}" : $"무효 ({t.Reason})"));
+            Console.WriteLine($"{t.Scene,-12} {t.Renderer,-9} {t.Round}        {Mode(t.RequestedVsync)}     {Mode(t.Vsync)}   " +
+                $"{t.Frames,6}  {t.IntervalMs?.P99,7:F2}  {Verdict(t, t.Pass)}");
+        foreach (var m in MemoryTrials)
+            Console.WriteLine($"{m.Scene,-12} 메모리  VSync 요청 {Mode(m.RequestedVsync)} 실제 {Mode(m.Vsync)}  " +
+                $"{m.InitialBytes / 1048576:F1} → {m.FinalBytes / 1048576:F1} MiB  {Verdict(m, m.MemoryPass)}");
+        Segment[] all = [.. Trials, .. MemoryTrials];
+        if (all.Length > 0)
+            Console.WriteLine($"유효 {all.Count(t => t.Valid)}  무효 {all.Count(t => !t.Valid && !t.Unsupported)}  " +
+                $"미지원 {all.Count(t => t.Unsupported)}  재측정 {all.Count(t => t.Retried)}");
+        foreach (var play in Plays) Console.WriteLine(ExitSummary(play));
         foreach (var group in Answers.GroupBy(a => a.Game))
             Console.WriteLine($"{group.Key,-12} 정상 {group.Count(a => a.Answer == "y")}  이상 {group.Count(a => a.Answer == "n")}  건너뜀 {group.Count(a => a.Answer == "s")}");
     }

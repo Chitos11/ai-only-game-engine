@@ -5,7 +5,7 @@ using static SDL3.SDL;
 
 namespace DesktopCheck;
 
-internal static class Measure
+internal sealed class Measure(Results result) : IDisposable
 {
     [DllImport("kernel32.dll")] static extern nint GetCurrentThread();
     [DllImport("kernel32.dll")] static extern bool GetThreadTimes(nint thread, out long start,
@@ -24,53 +24,172 @@ internal static class Measure
             ? time.Seconds * 1000 + time.Nanoseconds / 1e6 : null;
     }
 
-    public static void Run(Results result)
+    const int LimitMs = 165_000;
+    readonly Stopwatch total = new();
+    IDisplay? current;
+
+    public void Dispose() => current?.Dispose();
+
+    // Show and activate the next window while our process still owns the foreground.
+    // Release the old renderer before warming up or sampling the new one.
+    string? SwitchTo(IDisplay next)
     {
-        var total = Stopwatch.StartNew();
-        using var process = Process.GetCurrentProcess();
-        if (result.Quick)
+        var previous = current;
+        current = next;
+        previous?.Dispose();
+        var wait = Stopwatch.StartNew();
+        while (next.Check() is string reason)
         {
-            var probe = new Trial("single", "sdl", 1, true);
-            Sample(probe, result, process, cover: true);
-            probe.Grade(false, null);
-            result.CoverageProbe = probe;
+            if (wait.ElapsedMilliseconds >= 750) return reason;
+            Thread.Sleep(15);
         }
-        for (int round = 1; round <= 2; round++)
+        return null;
+    }
+
+    public void Prepare(bool controlsOnly)
+    {
+        while (true)
         {
-            var order = new List<Trial>();
-            foreach (bool sync in new[] { true, false })
+            string? problem = SwitchTo(new Display(result, null, false, controlsOnly));
+            if (controlsOnly || result.Quick || problem == null) return;
+            // Uncover the terminal so the user can read the prompt.
+            current?.Dispose();
+            current = null;
+            Console.WriteLine(problem switch
             {
-                foreach (string name in Scene.All) order.Add(new(name, "sdl", round, sync));
-#if WINDOWS
-                foreach (string name in Scene.Games) order.Add(new(name, "winForms", round, sync));
-#endif
-            }
-            Random.Shared.Shuffle(CollectionsMarshal.AsSpan(order));
-            foreach (Trial trial in order)
+                "Window outside display" or "WindowDisplayChanged" =>
+                    "측정 창이 화면을 벗어났습니다. 1920×1080 이상인 모니터를 기본 화면으로 설정하세요.",
+                "Minimized, hidden or occluded" or "WindowMinimized" or "WindowHidden" or "WindowOccluded" =>
+                    "창이 최소화되거나 가려졌습니다. 바탕 화면을 복원하고 위에 떠 있는 창을 닫으세요.",
+                _ when problem.StartsWith("Drawable") =>
+                    "창 크기가 맞지 않습니다. 해상도를 1920×1080 이상으로 설정하고 화면 배율을 확인하세요.",
+                _ => "측정 창이 가려졌거나 초점이 없습니다. 다른 창을 치우고 이 터미널을 선택하세요."
+            });
+            Console.Write("Enter로 다시 확인하거나 s를 입력해 그대로 진행하세요. ");
+            if (Console.ReadLine()?.Trim().ToLowerInvariant() is "s" or null)
             {
-                if (total.Elapsed.TotalSeconds >= 165) throw new TimeoutException();
-                Console.WriteLine($"{round}/2 {trial.Scene} {trial.Renderer}  VSync 요청 {(trial.RequestedVsync ? "켬" : "끔")}");
-                Sample(trial, result, process);
-                trial.Grade(result.Reference, result.Trials.Find(t => t.Scene == trial.Scene &&
-                    t.Renderer == trial.Renderer && t.RequestedVsync == trial.RequestedVsync));
-                result.Trials.Add(trial);
-                result.Save();
+                result.PreflightSkippedReason = problem;
+                return;
             }
         }
     }
 
-    static void Sample(Trial trial, Results result, Process process, bool cover = false)
+    bool Expired(int neededMs = 0)
     {
+        if (total.ElapsedMilliseconds + neededMs >= LimitMs) result.TimedOut = true;
+        return result.TimedOut;
+    }
+
+    public void Run()
+    {
+        total.Start();
+        using var process = Process.GetCurrentProcess();
+        if (result.Quick)
+        {
+            var probe = new Trial("single", "sdl", 1, true);
+            Sample(probe, process, cover: true);
+            probe.Grade(false);
+            result.CoverageProbe = probe;
+        }
+        for (int round = 1; round <= 2; round++)
+        {
+            var order = new List<(string Scene, string Renderer, bool Sync)>();
+            foreach (bool sync in new[] { true, false })
+            {
+                foreach (string name in Scene.All) order.Add((name, "sdl", sync));
+#if WINDOWS
+                foreach (string name in Scene.Games) order.Add((name, "winForms", sync));
+#endif
+            }
+            Random.Shared.Shuffle(CollectionsMarshal.AsSpan(order));
+            foreach (var (name, renderer, sync) in order)
+            {
+                var trial = Segment.Collect(() => new Trial(name, renderer, round, sync),
+                    t => Sample(t, process), () => Expired());
+                trial.Grade(result.Reference);
+                result.Trials.Add(trial);
+                result.Save();
+            }
+        }
+        int second = result.Quick ? 100 : 1000;
+        foreach (string name in new[] { "Skyway", "alternating" })
+        {
+            var memory = Segment.Collect(() => new MemoryTrial(name, second), SampleMemory,
+                () => Expired(10 * second));
+            memory.Grade(result.Reference);
+            result.MemoryTrials.Add(memory);
+            result.Save();
+        }
+        if (result.TimedOut) Console.WriteLine("시간 제한에 도달했습니다. 남은 구간은 미측정(Not measured)으로 저장했습니다.");
+    }
+
+    void SampleMemory(MemoryTrial trial)
+    {
+        Console.WriteLine($"{trial.Scene} 메모리  VSync 요청 끔");
+        var scene = new Scene(trial.Scene);
+        scene.Reset();
+        var display = new Display(result, scene, false);
+        trial.Vsync = display.Vsync;
+        trial.Reason = SwitchTo(display);
+        if (trial.Reason != null) return;
+        if (Expired(trial.DurationMs))
+        {
+            trial.Reason = "Not measured";
+            return;
+        }
+
+        // Slow submissions can take most of a second. Sample independently of frame boundaries.
+        using var stop = new ManualResetEventSlim();
+        var timer = Stopwatch.StartNew();
+        var sampler = Task.Run(() =>
+        {
+            using var process = Process.GetCurrentProcess();
+            while (timer.ElapsedMilliseconds < trial.DurationMs)
+            {
+                process.Refresh();
+                long bytes = process.WorkingSet64;
+                trial.Record(timer.ElapsedMilliseconds, bytes);
+                if (stop.Wait(result.Quick ? 10 : 50)) break;
+            }
+        });
+        try
+        {
+            while (timer.ElapsedMilliseconds < trial.DurationMs)
+            {
+                trial.Reason = display.Check();
+                if (trial.Reason != null) break;
+                scene.Next();
+                if (!display.Present())
+                {
+                    trial.Reason = "Presentation unavailable";
+                    break;
+                }
+                trial.Frames++;
+            }
+            trial.Reason ??= display.Check();
+        }
+        finally
+        {
+            stop.Set();
+            sampler.GetAwaiter().GetResult();
+        }
+        trial.Finish();
+    }
+
+    void Sample(Trial trial, Process process, bool cover = false)
+    {
+        Console.WriteLine($"{trial.Round}/2 {trial.Scene} {trial.Renderer}  VSync 요청 {(trial.RequestedVsync ? "켬" : "끔")}");
         var scene = new Scene(trial.Scene);
         scene.Reset();
         scene.Next();
-        using IDisplay display =
+        IDisplay display =
 #if WINDOWS
             trial.Renderer == "winForms" ? new Legacy(trial.Scene, scene, result.Quick) :
 #endif
             new Display(result, scene, trial.RequestedVsync);
         trial.Vsync = display.Vsync;
-        if (trial.Vsync != null && trial.Vsync != trial.RequestedVsync) trial.Reason = "Requested present mode unavailable";
+        trial.Reason = SwitchTo(display);
+        if (trial.Reason != null) return;
         var timer = Stopwatch.StartNew();
         do
         {
@@ -93,12 +212,17 @@ internal static class Measure
         {
             long start = Stopwatch.GetTimestamp();
             double? begin = CpuTime();
-            string? invalid = display.Check();
-            if (invalid != null) trial.Reason = invalid;
+            if (Expired())
+            {
+                trial.Reason = "Time limit reached";
+                break;
+            }
+            trial.Reason = display.Check();
+            if (trial.Reason != null) break;
             scene.Next();
             if (!display.Present())
             {
-                trial.Reason ??= "Presentation unavailable";
+                trial.Reason = "Presentation unavailable";
                 break;
             }
             long now = Stopwatch.GetTimestamp();
@@ -120,8 +244,8 @@ internal static class Measure
         process.Refresh();
         trial.EndBytes = process.WorkingSet64;
         trial.Frames = intervals.Count;
+        trial.Reason ??= display.Check();
         if (trial.Frames == 0) trial.Reason ??= "No presentation interval";
-        if (display.Check() is string reason) trial.Reason = reason;
         trial.IntervalMs = Stats.Of(intervals);
         trial.CpuMs = cpu.Count == trial.Frames ? Stats.Of(cpu) : null;
         trial.DrawCalls = Stats.Of(calls);

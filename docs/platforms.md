@@ -51,20 +51,31 @@ dotnet run --project tests/DesktopCheck -c Release
 
 The check uses the existing project dependencies. After the first restore it needs no
 administrator privileges, extra tools or network service. Append `-- measure` or
-`-- controls` to run just one part. Leave the window visible for about two minutes.
+`-- controls` to run just one part. The initial 1920×1080 window checks size, focus and
+visibility. If prompted, clear other windows and check the display settings, then press
+Enter to retry or type `s` to continue. Leave the window visible for up to three minutes.
 The Korean checklist then opens RELAY, SUNPOST and SKYWAY through `play --renderer sdl --vsync true`.
 Press Enter to open each game, try the listed actions, then press Esc and answer each prompt.
 Use `y` for working, `n` for a problem (optional one-line note), `s` to skip and `q` to stop.
 SUNPOST uses a fresh temporary save directory for this session and removes it on exit.
-Keep names, paths and device identifiers out of notes.
+Keep names, paths and device identifiers out of notes. If the privacy filter rejects a note,
+rephrase it or press Enter to omit it. The answer itself has already been saved.
 
 Each run creates a new `desktop-check-<UTC time>.json` in the current directory.
-Answers and finished trials are saved as you go. Check `completed`, then inspect `trials` in order.
-The terminal summary shows each round separately. Rerun any `valid: false` row after addressing
-its `reason`. Minimizing, losing focus, detected occlusion or a different drawable size invalidates
-the trial. Some overlays do not take focus or generate occlusion events.
+Check `completed` for the end of the session. Each game adds a `plays` entry with its exit code,
+`abnormal`, driver, actual VSync and warnings before the first question. An abnormal exit is
+shown in the summary and the checklist continues. Skip actions you could not try. Error output
+and unrecognized warning details are excluded for privacy.
 
-* Two shuffled rounds request VSync on and off at 1920×1080. Read `vsync` for the actual mode.
+Inspect `trials` and `memoryTrials` separately. Minimizing, losing focus, detected occlusion
+or a different drawable size invalidates a measurement. Some overlays do not take focus or
+generate occlusion events. An invalid segment gets one retry while time remains. Read
+`retryReason` for the first failure and `reason` for any remaining problem. A time limit sets
+`timedOut` and marks remaining segments `Not measured`. The checklist can still complete.
+
+* Two shuffled rounds request VSync on and off at 1920×1080. Compare `requestedVsync` with
+  the actual `vsync`. A mismatch keeps the measurements with `unsupported: true` and a null
+  verdict. It is counted separately and does not trigger a retry.
   Each scene warms up for 300 ms, then samples for two seconds. The synthetic scenes draw
   10,000 sprites with one or alternating textures, or overlap 50 half-screen translucent sprites
   or gradients. Game scenes advance one tick of the matching `win.json` per frame, looping as needed.
@@ -72,7 +83,7 @@ the trial. Some overlays do not take focus or generate occlusion events.
   `cpuMs` measures main-thread CPU time for input replay, drawing and submission before pacing.
   OS thread timers can be coarse, especially on Windows. `drawCalls` counts 2D batches and 3D
   draws, excluding the final blit. Read the median, nearest-rank p95 and p99, and maximum.
-  `startBytes` and `endBytes` are process working sets. Missing values have reasons.
+  `startBytes` and `endBytes` are informational process working sets. Missing values have reasons.
   GPU execution time is unavailable. The interval does not measure physical scanout.
 * Windows also runs the same game scenes through `GameWindow.Refresh` with the same pacing
   requests. This includes the existing paint and double buffering. Native draw count and
@@ -81,11 +92,15 @@ the trial. Some overlays do not take focus or generate occlusion events.
   1920×1080 at 240 Hz). Software rendering sets `software: true`. For immediate mode,
   `pass` requires p99 at most 16.7 ms for the sprite tests or 8.3 ms for games.
   For synchronized games at most 1% of intervals may exceed 1.5 refresh periods
-  (`missed`, `missRatio`). Round two's `memoryPass` allows 10% growth over the same
-  scene and mode in round one. The two overdraw scenes are informational.
+  (`missed`, `missRatio`). The two overdraw scenes are informational.
+* Each `memoryTrials` entry draws SKYWAY or alternating textures continuously in one SDL window
+  for ten seconds with VSync requested off. Working set samples are independent of frame rate.
+  The first two seconds are discarded. On the reference PC, `memoryPass` allows the median
+  from 9 to 10 seconds (`finalBytes`) to exceed the median from 2 to 3 seconds (`initialBytes`)
+  by up to 10%. Both intervals exclude the upper endpoint. Timing rounds have no memory verdict.
 
-CI uses `-- measure --quick` at 320×180 with three intervals and a separate covered-window
-probe. `-- controls --answers-only` tests input and saving without opening the games.
+CI uses `-- measure --quick` at 320×180 with three frame intervals, one-second memory trials
+and a separate covered-window probe. `-- controls --answers-only` tests input and saving without opening the games.
 Neither mode certifies hardware performance or physical controls.
 
 ### Run a replay

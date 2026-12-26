@@ -26,13 +26,73 @@ internal sealed record Stats(double Median, double P95, double P99, double Max)
     }
 }
 
-internal sealed record Trial(string Scene, string Renderer, int Round, bool RequestedVsync)
+internal abstract record Segment(string Scene, bool RequestedVsync)
 {
     public bool? Vsync { get; set; }
-    public string? VsyncReason => Vsync == null ? "WinForms does not expose swapchain synchronization" : null;
+    public bool Unsupported => Vsync.HasValue && Vsync != RequestedVsync;
     public string? Reason { get; set; }
-    public bool Valid => Reason == null;
+    public bool Valid => Reason == null && !Unsupported;
+    public string? RetryReason { get; private set; }
+    public bool Retried => RetryReason != null;
     public int Frames { get; set; }
+    public string? PassReason { get; protected set; }
+
+    protected string? SkipReason(bool reference) =>
+        Unsupported ? "Requested present mode unavailable" :
+        Reason ?? (reference ? null : "Not a reference PC run");
+
+    public static T Collect<T>(Func<T> create, Action<T> sample, Func<bool> expired) where T : Segment
+    {
+        var run = create();
+        if (expired())
+        {
+            run.Reason = "Not measured";
+            return run;
+        }
+        sample(run);
+        if (run.Valid || run.Unsupported || expired()) return run;
+        var retry = create();
+        retry.RetryReason = run.Reason;
+        sample(retry);
+        return retry;
+    }
+}
+
+internal sealed record MemoryTrial(string Scene, int SecondMs = 1000) : Segment(Scene, false)
+{
+    readonly List<double> initial = [], final = [];
+    public int DurationMs => 10 * SecondMs;
+    public double? InitialBytes { get; private set; }
+    public double? FinalBytes { get; private set; }
+    public int InitialSamples => initial.Count;
+    public int FinalSamples => final.Count;
+    public bool? MemoryPass { get; private set; }
+
+    public void Record(long ms, long bytes)
+    {
+        if (ms >= 2 * SecondMs && ms < 3 * SecondMs) initial.Add(bytes);
+        if (ms >= 9 * SecondMs && ms < DurationMs) final.Add(bytes);
+    }
+
+    public void Finish()
+    {
+        InitialBytes = Stats.Of(initial)?.Median;
+        FinalBytes = Stats.Of(final)?.Median;
+        if (InitialSamples < 3 || FinalSamples < 3) Reason ??= "Insufficient working set samples";
+    }
+
+    public void Grade(bool reference)
+    {
+        PassReason = SkipReason(reference);
+        if (InitialBytes == null || FinalBytes == null) PassReason ??= "No working set comparison";
+        MemoryPass = PassReason == null ? FinalBytes * 10 <= InitialBytes * 11 : null;
+    }
+}
+
+internal sealed record Trial(string Scene, string Renderer, int Round, bool RequestedVsync)
+    : Segment(Scene, RequestedVsync)
+{
+    public string? VsyncReason => Vsync == null ? Reason ?? "WinForms does not expose swapchain synchronization" : null;
     public Stats? IntervalMs { get; set; }
     public string? IntervalReason => IntervalMs == null ? "No presentation interval" : null;
     public Stats? CpuMs { get; set; }
@@ -41,31 +101,24 @@ internal sealed record Trial(string Scene, string Renderer, int Round, bool Requ
     public string? DrawCallsReason => DrawCalls == null ? "Native draw count unavailable" : null;
     public double? GpuMs => null;
     public string GpuReason => "No GPU timestamps on this presentation path";
-    public long StartBytes { get; set; }
-    public long EndBytes { get; set; }
+    public long? StartBytes { get; set; }
+    public long? EndBytes { get; set; }
     public int? Missed { get; set; }
     public double? MissRatio => Frames > 0 ? (double?)Missed / Frames : null;
     public string? MissReason => MissRatio == null ? "Requires VSync, known refresh and completed frames" : null;
     public bool? Pass { get; set; }
-    public bool? MemoryPass { get; set; }
-    public string? PassReason { get; set; }
-    public string? MemoryReason { get; set; }
+    public bool? MemoryPass => null;
+    public string MemoryReason => "See memoryTrials for continuous working set measurements";
 
-    public void Grade(bool reference, Trial? previous)
+    public void Grade(bool reference)
     {
-        Pass = MemoryPass = null;
-        string? skip = !Valid ? Reason :
-            !reference ? "Not a reference PC run" :
-            Renderer != "sdl" ? "Legacy cost only" :
-            Scene is "alpha" or "gradient" ? "Overdraw cost only" : null;
-        PassReason = skip;
-        MemoryReason = skip;
-        if (skip != null) return;
+        Pass = null;
+        PassReason = SkipReason(reference) ?? (Renderer != "sdl" ? "Legacy cost only" :
+            Scene is "alpha" or "gradient" ? "Overdraw cost only" : null);
+        if (PassReason != null) return;
         bool game = Scene is "Relay" or "Sunpost" or "Skyway";
-        if (Vsync == false) Pass = IntervalMs!.P99 <= (game ? 8.3 : 16.7);
-        else if (game && MissRatio.HasValue) Pass = MissRatio <= .01;
+        if (Vsync == false && IntervalMs != null) Pass = IntervalMs.P99 <= (game ? 8.3 : 16.7);
+        else if (Vsync == true && game && MissRatio.HasValue) Pass = MissRatio <= .01;
         else PassReason = "No VSync target for this scene";
-        if (previous?.Valid == true) MemoryPass = EndBytes <= previous.EndBytes * 1.10;
-        else MemoryReason = "Requires a valid first round";
     }
 }

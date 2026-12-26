@@ -1,8 +1,43 @@
 using System.Diagnostics;
 using System.Reflection;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace DesktopCheck;
+
+internal sealed record PlayResult(string Game, int? ExitCode, string? Driver, bool? Vsync,
+    string[] Warnings, string? Reason)
+{
+    public bool Abnormal => ExitCode != 0 || Reason != null;
+
+    sealed record Output(string? Driver, bool? Vsync, string[]? Warnings);
+
+    public static PlayResult Read(string game, int exitCode, string output)
+    {
+        try
+        {
+            var data = JsonSerializer.Deserialize<Output>(output, JsonSerializerOptions.Web);
+            if (data?.Driver is "direct3d12" or "vulkan" && data.Vsync.HasValue)
+                return new(game, exitCode, data.Driver, data.Vsync,
+                    (data.Warnings ?? []).Select(SafeWarning).ToArray(), null);
+        }
+        catch (JsonException) { } // A terminated process can leave partial JSON.
+        return new(game, exitCode, null, null, [], "No complete play result");
+    }
+
+    // The fullscreen warning can end with a native error containing a path.
+    static string SafeWarning(string message) => message switch
+    {
+        "Graphics device restored. Reloaded images and fonts." or
+        "This display requires VSync. Leaving VSync enabled." or
+        "Some text could not be displayed. Check fonts and text boxes with render." or
+        "Gamepad input unavailable. Keyboard input is still enabled." or
+        "Audio output unavailable. Continuing silently until a device is available." => message,
+        _ when message?.StartsWith("Could not switch fullscreen mode.", StringComparison.Ordinal) == true
+            => "Could not switch fullscreen mode.",
+        _ => "Warning details omitted for privacy"
+    };
+}
 
 internal static class Controls
 {
@@ -45,7 +80,11 @@ internal static class Controls
             {
                 Console.WriteLine("Enter로 시작하세요. 확인 후 Esc로 게임을 닫고 답하세요. 종료하려면 q를 입력하세요.");
                 if (Console.ReadLine()?.Trim().ToLowerInvariant() is null or "q") return false;
-                Play(game);
+                var play = Play(game);
+                result.Plays.Add(play);
+                result.Save();
+                Console.WriteLine(Results.ExitSummary(play));
+                if (play.Abnormal) Console.WriteLine("확인하지 못한 항목은 s로 건너뛰고 다음 게임을 계속하세요.");
             }
             foreach (string task in items)
             {
@@ -61,7 +100,7 @@ internal static class Controls
                 if (code == "n")
                 {
                     Console.Write("증상 한 줄 (이름, 경로, 일련번호 제외, Enter로 생략) ");
-                    result.Answers[^1] = result.Answers[^1] with { Note = Note(Console.ReadLine()) };
+                    result.Answers[^1] = result.Answers[^1] with { Note = Note() };
                     result.Save();
                 }
             }
@@ -69,20 +108,25 @@ internal static class Controls
         return true;
     }
 
-    static string? Note(string? input)
+    static string? Note()
     {
-        if (string.IsNullOrWhiteSpace(input)) return null;
-        if (input.Contains(Environment.UserName, StringComparison.OrdinalIgnoreCase) ||
-            input.Contains(Environment.MachineName, StringComparison.OrdinalIgnoreCase) ||
-            Regex.IsMatch(input, @"[\\/@:]|(?i:serial|일련번호|s/n)|[A-Za-z0-9_-]{8,}|\d{4}|[a-zA-Z]{2,}\d{2,}"))
+        while (true)
         {
-            Console.WriteLine("개인 정보가 포함될 수 있어 설명을 저장하지 않았습니다.");
-            return null;
+            string? input = Console.ReadLine();
+            if (string.IsNullOrWhiteSpace(input)) return null;
+            if (input.Contains(Environment.UserName, StringComparison.OrdinalIgnoreCase) ||
+                input.Contains(Environment.MachineName, StringComparison.OrdinalIgnoreCase) ||
+                Regex.IsMatch(input, @"[\\/@:]|(?i:serial|일련번호|s/n)|[A-Za-z0-9_-]{8,}|\d{4}|[a-zA-Z]{2,}\d{2,}"))
+            {
+                Console.WriteLine("이름, 경로 기호, 긴 영문이나 숫자 등 개인 정보로 보이는 내용이 있어 저장하지 않았습니다.");
+                Console.Write("짧은 한글로 다시 입력하세요. Enter를 누르면 설명을 생략합니다. ");
+                continue;
+            }
+            return input[..Math.Min(240, input.Length)].Trim();
         }
-        return input[..Math.Min(240, input.Length)].Trim();
     }
 
-    static void Play(string game)
+    static PlayResult Play(string game)
     {
         string config = typeof(Controls).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()!.Configuration;
         string target = OperatingSystem.IsWindows() ? "net10.0-windows" : "net10.0";
@@ -90,6 +134,8 @@ internal static class Controls
         var start = new ProcessStartInfo("dotnet")
         {
             UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
             ArgumentList = { dll, "play", "--renderer", "sdl", "--vsync", "true" }
         };
         DirectoryInfo? scratch = null;
@@ -104,15 +150,26 @@ internal static class Controls
                 scratch = Directory.CreateTempSubdirectory("desktop-check-");
                 start.Environment["SUNPOST_DESKTOP_CHECK"] = scratch.Name;
             }
-            using var child = Process.Start(start) ?? throw new InvalidOperationException();
+            using var child = Process.Start(start)!;
+            var output = child.StandardOutput.ReadToEndAsync();
+            var discard = child.StandardError.BaseStream.CopyToAsync(Stream.Null);
             child.WaitForExit();
+            discard.GetAwaiter().GetResult();
             if (interrupted) throw new OperationCanceledException();
-            if (child.ExitCode != 0) throw new InvalidOperationException($"{game} 실행 실패");
+            return PlayResult.Read(game, child.ExitCode, output.GetAwaiter().GetResult());
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException)
+        {
+            return new(game, null, null, null, [], "Could not run play");
         }
         finally
         {
             Console.CancelKeyPress -= Cancel;
-            scratch?.Delete(recursive: true);
+            try { scratch?.Delete(recursive: true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine("SUNPOST의 임시 저장 폴더를 정리하지 못했습니다.");
+            }
         }
     }
 }
