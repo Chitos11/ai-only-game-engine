@@ -4,12 +4,17 @@ namespace Engine.Rendering;
 
 public readonly record struct ImageRegion(int X, int Y, int Width, int Height);
 public sealed record SpriteImage(string Name, string File, string Sha256, PngImage Pixels,
-    IReadOnlyDictionary<string, ImageRegion> Regions);
+    IReadOnlyDictionary<string, ImageRegion> Regions)
+{
+    public ImageGrid? Grid { get; init; }
+    public IReadOnlyDictionary<string, ImageClip> Clips { get; init; } = new Dictionary<string, ImageClip>();
+}
 
 /// <summary>Maps the manifest's full names to texture names and source rectangles once, at load time.</summary>
 public sealed class SpriteImages
 {
     private readonly Dictionary<string, (string Image, RectangleF Source)> areas = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string Image, ImageClip Clip)> clips = new(StringComparer.Ordinal);
     public IReadOnlyList<SpriteImage> Entries { get; }
 
     public SpriteImages(IEnumerable<SpriteImage> entries)
@@ -20,7 +25,17 @@ public sealed class SpriteImages
             areas.Add(sheet.Name, (sheet.Name, new(0, 0, sheet.Pixels.Width, sheet.Pixels.Height)));
             foreach (var (name, region) in sheet.Regions)
                 areas.Add(sheet.Name + "/" + name, (sheet.Name, new(region.X, region.Y, region.Width, region.Height)));
+            foreach (var (name, clip) in sheet.Clips)
+                clips.Add(sheet.Name + "/" + name, (sheet.Name, clip));
         }
+    }
+
+    public ImageClip GetClip(string name) => ResolveClip(name, 0, null).Clip;
+
+    internal (string Image, ImageClip Clip) ResolveClip(string name, int index, string? entity)
+    {
+        if (name != null && clips.TryGetValue(name, out var result)) return result;
+        throw new SpriteImageException(index, entity, name, clips.Keys.ToArray(), "unknown clip");
     }
 
     internal (string Image, RectangleF Source) Resolve(string name, RectangleF? source, int index, string? entity)

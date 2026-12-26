@@ -72,12 +72,16 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         }
         catch (GameFailure failure) when (failure.Error is SpriteImageException sprite)
         {
-            error.Write(diagnostics.Serialize(new
+            bool suggest = Images?.Load().Entries.Any(s => s.Grid != null || s.Clips.Count > 0) == true;
+            var allowed = suggest ? ImageError.Suggestions(sprite.Image ?? "", sprite.Allowed) : sprite.Allowed;
+            var body = JsonObject.Create(GameJson.ToElement(new
             {
                 ok = false, error = sprite.Message, exception = sprite.GetType().Name, tick = sprite.Tick ?? failure.Tick, failure.Phase,
-                sprite.Index, sprite.Entity, sprite.Image, sprite.Allowed, failure.RecordingSaved, failure.RecordingError,
+                sprite.Index, sprite.Entity, sprite.Image, allowed, failure.RecordingSaved, failure.RecordingError,
                 issueGuide = IssueReport.Support
-            }) + "\n");
+            }))!;
+            if (suggest) body["allowedCount"] = sprite.Allowed.Count;
+            error.Write(diagnostics.Serialize(body) + "\n");
             return 3;
         }
         catch (GameFailure failure)
@@ -183,7 +187,11 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         if (DrawFrame != null && Render is { Fonts: not null })
             commands["render"] = ["--scene", "--replay", "--ticks", "--out", "--size"];
         if (Controls != null) commands["input"] = ["--keys", "--stick", "--input"];
-        if (Images != null) commands["images"] = ["--name", "--from", "--limit"];
+        bool animation = Images != null &&
+            (args.FirstOrDefault() == "images" || (args.FirstOrDefault() is null or "help" or "--help" or "describe")
+                && Images.UsesAnimationFields());
+        if (Images != null) commands["images"] = animation
+            ? ["--name", "--from", "--limit", "--clip"] : ["--name", "--from", "--limit"];
         if (Sounds != null) commands["sound"] = ["--scene", "--replay", "--ticks", "--name", "--from", "--limit"];
         if (Play != null) commands["play"] = ["--scene", "--record"];
         if (Window != null) commands["play"] = ["--scene", "--record", "--renderer", "--vsync"];
@@ -197,6 +205,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         }
         if (Window != null && commands.TryGetValue("render", out var renderFlags))
             commands["render"] = [.. renderFlags, "--renderer"];
+        if (Window?.Name == "sdl" && LoadSceneText != null)
+            commands["play"] = [.. commands["play"], "--watch"];
         foreach (var (name, flags) in commands.ToArray())
         {
             if (flags.Contains("--replay")) commands[name] = [.. flags, "--scene-mismatch"];
@@ -223,8 +233,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 throw new ArgumentException($"'{command}' requires a Windows build with presentation support.");
             throw new ArgumentException($"Unknown command '{command}'. Use --help.");
         }
-        // Keep existing machine-readable help and describe output byte-compatible.
-        if (command == "play") allowed = [.. allowed, "--watch"];
+        // Unsupported hosts still provide a specific diagnostic for an explicit request.
+        if (command == "play" && !allowed.Contains("--watch")) allowed = [.. allowed, "--watch"];
         var options = new Dictionary<string, string>();
         for (int i = 1; i < args.Length; i += 2)
         {
@@ -267,13 +277,14 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             if (DrawFrame != null) result["frame"] = FrameQuery.Description;
             if (commands.ContainsKey("render")) result["fonts"] = GameJson.Schema(Render!.Fonts!);
             if (Controls != null) result["inputBindings"] = InputQuery.Schema();
-            if (Images != null) result["images"] = ImageProfile.Schema();
+            if (Images != null) result["images"] = ImageProfile.Schema(animation);
             if (Sounds != null) result["sounds"] = SoundFiles.Schema(Sounds.Names);
             return result;
         }
 
         if (command == "input") return InputQuery.Read(Controls!, options);
-        if (command == "images") return Images!.Query(options);
+        if (command == "images") return Images!.Query(options, () =>
+            (LoadWithSeed == null ? Load(DefaultScene) : LoadWithSeed(DefaultScene, 0)).TickRate);
         if (command is "validate" or "frame" or "render" or "play" or "capture" or "verify" or "perf")
             Images?.Load();
         if (command == "scene" && SceneType != null)

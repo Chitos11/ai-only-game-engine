@@ -1,25 +1,54 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using Engine.Core;
+using System.Text.Json.Serialization;
 using Engine.Rendering;
 
 namespace Engine.Cli;
 
-internal sealed class ImageManifestException(int total, IReadOnlyList<SceneError> errors) :
+internal sealed record ImageError(string Path, string Message,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Allowed = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? AllowedCount = null)
+{
+    public static string[] Suggestions(string name, IEnumerable<string> names) =>
+        names.OrderBy(key => Distance(name, key)).Take(20).ToArray();
+
+    // Bound the edit-distance table even for a malformed, exceptionally long name.
+    private static int Distance(string name, string key)
+    {
+        if (name == key) return 0;
+        if (name.Length > 64 || key.Length > 64) return Math.Max(name.Length, key.Length);
+        Span<int> row = stackalloc int[key.Length + 1];
+        for (int j = 0; j <= key.Length; j++) row[j] = j;
+        for (int i = 0; i < name.Length; i++)
+        {
+            int diagonal = row[0]++;
+            for (int j = 0; j < key.Length; j++)
+            {
+                int above = row[j + 1];
+                int cost = char.ToUpperInvariant(name[i]) == char.ToUpperInvariant(key[j]) ? 0 : 1;
+                row[j + 1] = Math.Min(diagonal + cost, Math.Min(row[j], above) + 1);
+                diagonal = above;
+            }
+        }
+        return row[^1];
+    }
+}
+
+internal sealed class ImageManifestException(int total, IReadOnlyList<ImageError> errors) :
     Exception($"{errors[0].Path}: {errors[0].Message} ({total} image error(s))")
 {
     public int ErrorCount => total;
-    public IReadOnlyList<SceneError> Errors => errors;
+    public IReadOnlyList<ImageError> Errors => errors;
 }
 
-internal sealed class ImageFiles
+internal sealed partial class ImageFiles
 {
-    private readonly List<SceneError> errors = [];
+    private readonly List<ImageError> errors = [];
     private int count;
 
-    private void Error(string path, string message, string[]? allowed = null)
+    private void Error(string path, string message, string[]? allowed = null, int? allowedCount = null)
     {
-        if (++count <= 20) errors.Add(new(path, message, Allowed: allowed));
+        if (++count <= 20) errors.Add(new(path, message, allowed, allowedCount));
     }
 
     private static string Named(string path, string name) =>
@@ -66,15 +95,8 @@ internal sealed class ImageFiles
         {
             if (!Object(value, at, "x", "y", "width", "height")) continue;
 
-            int Number(string key, int min)
-            {
-                if (value.TryGetProperty(key, out var field) && field.ValueKind == JsonValueKind.Number &&
-                    field.TryGetInt32(out int n) && n >= min) return n;
-                Error(at + "." + key, $"Expected an integer of at least {min}.");
-                return -1;
-            }
-
-            int x = Number("x", 0), y = Number("y", 0), w = Number("width", 1), h = Number("height", 1);
+            int x = Integer(value, at, "x", 0), y = Integer(value, at, "y", 0);
+            int w = Integer(value, at, "width"), h = Integer(value, at, "height");
             if (image != null)
             {
                 if (x >= image.Width) Error(at + ".x", "Origin outside image.");
@@ -117,7 +139,7 @@ internal sealed class ImageFiles
         root.TryGetProperty("images", out var images);
         foreach (var (name, value, path) in Entries(images, "$.images"))
         {
-            if (!Object(value, path, "file", "regions")) continue;
+            if (!Object(value, path, "file", "regions", "grid", "clips")) continue;
             string? file = value.TryGetProperty("file", out var f) && f.ValueKind == JsonValueKind.String ? f.GetString() : null;
             string at = path + ".file";
             PngImage? pixels = null;
@@ -137,7 +159,10 @@ internal sealed class ImageFiles
                 catch (Exception e) when (Unreadable(e)) { Error(at, "Missing or unreadable PNG file."); }
             }
             var regions = value.TryGetProperty("regions", out var r) ? Regions(r, path + ".regions", pixels) : [];
-            if (pixels != null && count == 0) entries.Add(new(name, file!, hash, pixels, regions));
+            var grid = value.TryGetProperty("grid", out var g) ? Grid(g, path, pixels, regions) : null;
+            var clips = value.TryGetProperty("clips", out var c) ? Clips(c, path + ".clips", grid, regions) : [];
+            if (pixels != null && count == 0)
+                entries.Add(new(name, file!, hash, pixels, regions) { Grid = grid, Clips = clips });
         }
     }
 }

@@ -206,6 +206,11 @@ internal static class FrameQuery
         }
         if (c.Kind == Shape.Sprite)
         {
+            if (c.Clip != null)
+            {
+                row["clip"] = c.Clip;
+                row["clipIndex"] = c.ClipIndex;
+            }
             row["source"] = Box(c.Source);
             row["flipX"] = c.FlipX;
             row["flipY"] = c.FlipY;

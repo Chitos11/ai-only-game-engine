@@ -177,7 +177,7 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>
             TimeSpan elapsed = NextFrame();
             if (!Events()) return;
             bool redraw = false;
-            if (scenes != null && scenes.Pump(Environment.TickCount64, session.Replace!))
+            if (scenes != null && scenes.Pump(Environment.TickCount64, session.Replace!, session.Current))
             {
                 // Replay uses Simulation.Step directly. No live input, sound rules or catch-up time.
                 if (focused && !minimized)

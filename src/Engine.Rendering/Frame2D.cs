@@ -37,6 +37,8 @@ public readonly record struct DrawCommand(Shape Kind, RectangleF Box, Color Colo
     public Gradient? Gradient { get; init; }
     public Lettering? Text { get; init; }
     public string? Image { get; init; }
+    public string? Clip { get; init; }
+    public int ClipIndex { get; init; }
     public RectangleF Source { get; init; }
     public bool FlipX { get; init; }
     public bool FlipY { get; init; }
@@ -213,6 +215,20 @@ public sealed class Frame2D
             ?? throw new SpriteImageException(Count, _scope?.Entity, name, [], "no image manifest");
         Add(new(Shape.Sprite, destination, tint ?? Color.White)
             { Image = area.Image, Source = area.Source, FlipX = flipX, FlipY = flipY });
+    }
+
+    public void SpriteClip(string name, long elapsedTicks, int tickRate, RectangleF destination,
+        bool flipX = false, bool flipY = false, Color? tint = null)
+    {
+        var (image, clip) = Images?.ResolveClip(name, Count, _scope?.Entity)
+            ?? throw new SpriteImageException(Count, _scope?.Entity, name, [], "no image manifest");
+        int index = clip.IndexAt(elapsedTicks, tickRate);
+        var area = clip[index].Source;
+        Add(new(Shape.Sprite, destination, tint ?? Color.White)
+        {
+            Image = image, Source = new(area.X, area.Y, area.Width, area.Height), FlipX = flipX, FlipY = flipY,
+            Clip = name, ClipIndex = index
+        });
     }
 
     private void Add(DrawCommand command)

@@ -69,6 +69,8 @@ public sealed class SceneWatch<TGame, TInput> where TGame : Simulation<TInput> w
     private readonly Action<TGame>? validate;
     private readonly TextWriter output;
     private readonly long seed;
+    private TGame active;
+    private bool failed;
     private Replay? replay;
 
     public Recording<TInput> Recording { get; private set; } = new();
@@ -84,7 +86,7 @@ public sealed class SceneWatch<TGame, TInput> where TGame : Simulation<TInput> w
         this.load = load;
         this.output = output;
         this.validate = validate;
-        game = load(text, seed);
+        active = game = load(text, seed);
         Metadata = ReplayMetadata.Capture(game, Hash(text));
         this.seed = Metadata.Seed ?? seed;
     }
@@ -118,8 +120,13 @@ public sealed class SceneWatch<TGame, TInput> where TGame : Simulation<TInput> w
         }
     }
 
-    /// <summary>Call from the update thread with monotonic milliseconds. True suspends live input this turn.</summary>
-    public bool Pump(long milliseconds, Action<TGame, Recording<TInput>> replace)
+    private static string Success(TGame game, ReplayMetadata metadata) => GameJson.Write(new
+    {
+        ok = true, game.Tick, metadata.SceneHash, hash = game.StateHash(), game.Finished
+    });
+
+    /// <summary>Call from the update thread. Supply current for hosts that can restart or resume independently.</summary>
+    public bool Pump(long milliseconds, Action<TGame, Recording<TInput>> replace, Func<TGame>? current = null)
     {
         string result;
         try
@@ -128,7 +135,16 @@ public sealed class SceneWatch<TGame, TInput> where TGame : Simulation<TInput> w
             {
                 if (file.Poll(milliseconds) is not string text) return false;
                 string hash = Hash(text);
-                if (hash == Metadata.SceneHash) return false;
+                if (hash == Metadata.SceneHash)
+                {
+                    if (!failed || !file.Confirm(text)) return false;
+                    // Acknowledge the corrected file without replaying or interrupting live input.
+                    result = Success(current == null ? active : current(), Metadata);
+                    failed = false;
+                    output.WriteLine(result);
+                    output.Flush();
+                    return false;
+                }
                 var game = load(text, seed);
                 var metadata = ReplayMetadata.Capture(game, hash);
                 if (metadata.TickRate != Metadata.TickRate || metadata.Seed != Metadata.Seed)
@@ -139,21 +155,21 @@ public sealed class SceneWatch<TGame, TInput> where TGame : Simulation<TInput> w
             if (!replay.Advance(Recording.Segments)) return true;
             var next = replay.Game;
             validate?.Invoke(next);
-            result = GameJson.Write(new
-            {
-                ok = true, next.Tick, replay.Metadata.SceneHash, hash = next.StateHash(), next.Finished
-            });
+            result = Success(next, replay.Metadata);
             if (!file.Confirm(replay.Text))
             {
                 replay = null;
                 return true;
             }
             replace(next, replay.Tape);
+            active = next;
             Recording = replay.Tape;
             Metadata = replay.Metadata;
+            failed = false;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
+            failed = true;
             long tick = Simulation<TInput>.FailedTick(ex) ?? replay?.Game.Tick ?? 0;
             result = ex switch
             {

@@ -19,6 +19,10 @@ internal static partial class WindowDriver
             int at = 4 * (y * pixels.Width + x);
             if (pixels.Rgba[at] != 82 || pixels.Rgba[at + 1] != 241 || pixels.Rgba[at + 2] != 203)
                 throw new Exception("Player not at expected position");
+            int Offset(int px) => 4 * (16 * pixels.Height / 450 * pixels.Width + px * pixels.Width / 800);
+            for (int channel = 0; channel < 4; channel++)
+                if (pixels.Rgba[Offset(148) + channel] != pixels.Rgba[Offset(180) + channel])
+                    throw new Exception($"SDL clip differs from region at tick {host.Game.Tick}");
         }
         bool closing = Environment.GetEnvironmentVariable("PROBE_CLOSE") != null;
         bool edited = false, invalid = false;
@@ -29,6 +33,7 @@ internal static partial class WindowDriver
             Event focus = new() { Type = (uint)EventType.WindowFocusGained };
             PushEvent(ref focus);
             if (host.Game.Tick == 0) key(Keycode.D, true);
+            if (host.Game.Tick is 20 or 40) Pixel((double)host.Game.Tick / host.Game.Goal);
             if (host.Game.Tick < 60) return TimeSpan.FromTicks(166667);
             if (!edited)
             {

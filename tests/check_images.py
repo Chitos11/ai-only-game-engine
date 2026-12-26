@@ -31,6 +31,23 @@ def add_strip(project):
     return png, hero
 
 
+def add_clip(manifest, hero):
+    walk = dict(fps=3, loop=True, frames=[{"from": 0, "to": 3}])
+    sheet = dict(hero, grid=dict(width=1, height=1), clips={"walk": walk})
+    manifest.write_text(json.dumps({"format": 1, "images": {"hero": sheet}}), encoding="utf-8")
+
+
+# Adjacent identical sprites. The reference uses the known 60 Hz clock directly.
+CLIP_DRAW = """
+        if (game.Tick >= 2)
+        {
+            using var nearestClip = frame.Group(pixelated: true);
+            frame.SpriteClip("hero/walk", game.Tick, game.TickRate, new(140, 8, 16, 16), flipX: true);
+            frame.SpriteRegion("hero/" + game.Tick / 20 % 4, new(172, 8, 16, 16), flipX: true);
+        }
+        """
+
+
 def check_starter(project, output):
     png, hero = add_strip(project)
     manifest = project / "data/images.json"
@@ -50,7 +67,7 @@ def check_starter(project, output):
             frame.Sprite("hero", new(3, 0, 1, 1), new(96, 8, 8, 8));
         }
         """
-    demo.write_text(code.replace(marker, draw + marker), encoding="utf-8")
+    demo.write_text(code.replace(marker, draw + CLIP_DRAW + marker), encoding="utf-8")
     subprocess.run(["dotnet", "publish", project, "-c", "Release", "-o", output, "-v:q"], check=True)
     app = output / "TestGame.dll"
     require((output / "data/strip.png").read_bytes() == png, "Missing published sprite")
@@ -113,5 +130,36 @@ def check_starter(project, output):
         """
         subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
                        env=dict(os.environ, SPRITE_CAPTURE=str(capture)), check=True)
+    add_clip(output / "data/images.json", hero)
+    clip = query("images", "--name", "hero", "--clip", "walk")
+    require([f["startTick"] for f in clip["frames"]] == [0, 20, 40, 60], clip)
+    for i, tick in enumerate((2, 22, 42, 62, 82)):
+        commands = query("frame", "--detail", "true", "--ticks", str(tick))["commands"]
+        c, = [c for c in commands if c.get("clip") == "hero/walk"]
+        require(c["clipIndex"] == i % 4 and c["source"] == clip["frames"][i % 4]["source"], c)
+        pixels = render(tick)
+        for y in range(8, 24):
+            at = 4 * (800 * y + 140)
+            require(pixels[at:at+64] == pixels[at+128:at+192], (tick, y))
+        if WINDOWS:
+            capture = output / f"clip-{tick}.png"
+            cli(app, "capture", "--ticks", str(tick), "--out", capture)
+            compare = """
+            $ErrorActionPreference = 'Stop'
+            Add-Type -AssemblyName System.Drawing
+            $image = [System.Drawing.Bitmap]::new($env:SPRITE_CAPTURE)
+            try {
+                foreach ($x in 140..155) {
+                    foreach ($y in 8..23) {
+                        if ($image.GetPixel($x,$y).ToArgb() -ne $image.GetPixel($x+32,$y).ToArgb()) {
+                            throw "clip differs at $x,$y"
+                        }
+                    }
+                }
+            } finally { $image.Dispose() }
+            """
+            subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", compare],
+                           env=dict(os.environ, SPRITE_CAPTURE=str(capture)), check=True)
     print("starter image queries, publication and sprite pixels passed")
+    print("clip pixels matched direct regions at five ticks", "including GDI+" if WINDOWS else "on Linux")
     return digest.hexdigest()

@@ -187,7 +187,7 @@ internal static class Program
         """;
 
     private const string ImageInstructions = """
-        List PNGs in data/images.json. Draw with frame.SpriteRegion.
+        List PNGs in data/images.json. Draw with frame.SpriteRegion or frame.SpriteClip.
 
             dotnet run -- images
 

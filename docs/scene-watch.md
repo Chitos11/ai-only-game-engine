@@ -14,14 +14,14 @@ The explicit scene path keeps the game watching the source you edit. The default
 
 Start the player as a child process with separate pipes for standard output and standard error. Keep it running in the background. Drain both streams concurrently. Read UTF-8 lines from stderr while editing and parse each JSON result as it arrives. Stdout carries the normal single result when play ends. When using `dotnet run`, the SDK can print its own build messages before the player starts.
 
-The two edits above produce these stderr results at tick zero.
+Skip stderr lines that do not start with `{`. Native libraries such as ALSA can write their own diagnostics to stderr. The two edits above produce these JSON results at tick zero.
 
 ```json
 {"ok":false,"errors":[{"path":"$.resources['starter.rules'].goal","message":"Expected 1 through 500 inclusive.","component":"starter.rules"}],"errorCount":1}
 {"ok":true,"tick":0,"sceneHash":"2a5d2fcacecaf393e72ddf3eaeb39c0daeb095fecd5e89f26bc03f73cb4a253a","hash":"7cbe5ce2ae403921707a5d44e15a83ae42e040ac795b91c33a37befd7bea3c5f","finished":false}
 ```
 
-`sceneHash` identifies the canonical scene and `hash` identifies the simulation snapshot at `tick`. A replay or drawing failure reports `ok: false`, `tick` and `error`. Correct the file and save again.
+`sceneHash` identifies the canonical scene and `hash` identifies the simulation snapshot at `tick`. A replay or drawing failure reports `ok: false`, `tick` and `error`. Correct the file and save again. Restoring the active scene after a failed edit emits one success line with the current state and leaves the game and recording untouched.
 
 ## Record and reproduce the round
 

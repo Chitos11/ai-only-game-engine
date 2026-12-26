@@ -20,6 +20,79 @@ public class SceneWatchTests(ITestOutputHelper log) : IDisposable
     public void Dispose() => root.Delete(true);
 
     [Theory]
+    [InlineData("--help")]
+    [InlineData("describe")]
+    public void AdvertiseWatchOnlyForAnSdlSceneLoader(string command)
+    {
+        JsonNode Describe(bool loader, string window)
+        {
+            var cli = new GameCli<Demo, Input>
+            {
+                DefaultScene = FileName, Load = _ => new(Source()),
+                LoadSceneText = loader ? (text, _) => new(text) : null,
+                Window = new(window, (_, _, _) => throw new Exception("Opened window")),
+                Inspect = (g, id) => g.Snapshot(id)
+            };
+            var output = new StringWriter();
+            Assert.Equal(0, cli.Run([command], output, TextWriter.Null));
+            return JsonNode.Parse(output.ToString())!;
+        }
+        var enabled = Describe(true, "sdl");
+        var flags = enabled["commands"]!["play"]!.AsArray();
+        Assert.Equal("--watch", (string?)flags.Last());
+        flags.RemoveAt(flags.Count - 1);
+        Assert.True(JsonNode.DeepEquals(enabled, Describe(false, "sdl")));
+        Assert.DoesNotContain("--watch", Describe(true, "other").ToJsonString());
+    }
+
+    [Fact]
+    public void ReturningToTheActiveSceneAcknowledgesRecoveryWithoutReplacingAnything()
+    {
+        File.WriteAllText(FileName, Scene(120));
+        var output = new StringWriter();
+        int loads = 0, swaps = 0;
+        var watch = new SceneWatch<Demo, Input>(FileName, 0, (text, _) =>
+        {
+            loads++;
+            return new(text);
+        }, output, out var game);
+        void Replace(Demo next, Recording<Input> _) { swaps++; game = next; }
+        JsonNode Edit(string text)
+        {
+            output.GetStringBuilder().Clear();
+            File.WriteAllText(FileName, text);
+            for (int i = 0; i < 150 && output.GetStringBuilder().Length == 0; i++)
+            {
+                watch.Pump(now += 150, Replace);
+                Thread.Sleep(2);
+            }
+            Assert.True(output.GetStringBuilder().Length > 0, "Missing scene result");
+            return JsonNode.Parse(output.ToString())!;
+        }
+        Assert.True((bool)Edit(Scene(240))["ok"]!);
+        var original = game;
+        var tape = watch.Recording;
+        Assert.False((bool)Edit("{")["ok"]!);
+        game.Step(new(true));
+        tape.Append(new(true));
+        string hash = game.StateHash();
+        var restored = Edit(Scene(240));
+        Assert.True((bool)restored["ok"]!);
+        Assert.Equal(hash, (string?)restored["hash"]);
+        Assert.Equal(1, (int)restored["tick"]!);
+        Assert.Equal(watch.Metadata.SceneHash, (string?)restored["sceneHash"]);
+        File.WriteAllText(FileName, Scene(240) + "\n");
+        for (int i = 0; i < 20; i++) { watch.Pump(now += 150, Replace); Thread.Sleep(2); }
+        Assert.Single(output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries));
+        Assert.Same(original, game);
+        Assert.Equal(hash, game.StateHash());
+        Assert.Same(tape, watch.Recording);
+        Assert.Equal(1, tape.Ticks);
+        Assert.Equal(3, loads);
+        Assert.Equal(1, swaps);
+    }
+
+    [Theory]
     [InlineData("play --renderer sdl --watch true", "play --renderer sdl --scene")]
     [InlineData("play --scene FILE --watch true", "--renderer sdl")]
     [InlineData("play --renderer sdl --scene FILE --watch on", "true or false")]

@@ -170,12 +170,13 @@ def game(tool, template, project):
             SDL3.SDL.PushEvent(ref quit);
         }
         if (input.Right)"""), encoding="utf-8")
-        from check_images import add_strip
-        add_strip(project)
+        from check_images import CLIP_DRAW, add_clip, add_strip
+        _, hero = add_strip(project)
+        add_clip(project / "data/images.json", hero)
         demo = project / "DemoFrame.cs"
         source = demo.read_text(encoding="utf-8")
         assert source.count("frame.Text(") == 1
-        demo.write_text(source.replace("frame.Text(", """
+        demo.write_text(source.replace("frame.Text(", CLIP_DRAW + """
         var sprite = game.Tick == 4 && Environment.GetEnvironmentVariable("PROBE_FAULT") == "image"
             ? "hero/missing-image" : "hero/idle";
         frame.SpriteRegion(sprite, new(8, 8, 16, 8));
