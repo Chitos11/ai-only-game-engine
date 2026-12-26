@@ -55,14 +55,47 @@ internal static partial class WindowProbe
         Require(Ship(.25) == Ship(null), "restart");
     }
 
+    static void CheckVsync(int hz, double reported, int depth, int maxWakeMicros)
+    {
+        double work = hz == 60 ? .003 : .002;
+        double now = 0;
+        for (int frame = 1; frame <= 60 * hz; frame++)
+        {
+            double start = now;
+            // A full FIFO releases one slot at each physical refresh. Frame n must be
+            // queued by refresh n, otherwise the previous image stays up for another cycle.
+            now = Math.Max(start + work, (double)(frame - depth) / hz);
+            if (now > (double)frame / hz)
+                throw new InvalidDataException($"Missed refresh {frame} at {hz} Hz (reported {reported}, " +
+                    $"queue {depth}, wake delay up to {maxWakeMicros} us)");
+
+            double rest = SdlWindow.Rest(reported, now - start);
+            // Sweep from zero to the maximum wake delay without using a real clock.
+            if (rest > 0) now += rest + maxWakeMicros * 1e-6 * (frame % 101) / 100;
+        }
+    }
+
     static void Timing()
     {
+        foreach (int hz in new[] { 60, 144, 165 })
+        foreach (double reported in new[] { hz, hz * .999, hz * 1.001 })
+        {
+            foreach (int depth in new[] { 2, 3 })
+            foreach (int delay in new[] { 0, 20, 100 })
+                CheckVsync(hz, reported, depth, delay);
+
+            // With no driver wait, waking exactly on time gives the highest frame rate.
+            double work = hz == 60 ? .003 : .002;
+            double fps = 1 / (work + SdlWindow.Rest(reported, work));
+            Require(fps >= .99 * hz && fps <= 1.2 * hz, $"unpaced display at {hz} Hz: {fps} fps");
+        }
         foreach (double rate in new[] { 0d, 60, 144, 240 })
         {
             double hz = rate == 0 ? 60 : rate;
             double dt = .001;
             double rest = SdlWindow.Rest(rate, dt);
-            Require(Math.Abs(1 / (dt + rest) - hz) < .01, "unpaced display");
+            Require(Math.Abs(1 / (dt + rest) - hz / .9) < .01, "unpaced display");
+            Require(SdlWindow.Rest(rate, .95 / hz) == 0, "extra wait after a nearly full refresh");
             Require(SdlWindow.Rest(rate, 1 / hz) == 0 && SdlWindow.Rest(rate, .25) == 0, "double wait");
         }
         // Request ten ms at a time, independently of the simulated display clock.

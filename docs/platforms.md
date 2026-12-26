@@ -23,8 +23,9 @@ VSync is on by default. Request `--vsync false` for immediate presentation. Chec
 `device`, `vsync` and any `warnings` on exit. Alt+Enter toggles borderless fullscreen.
 Alt+F4, Ctrl+C or SIGTERM closes the SDL window and saves the last round. A second signal
 during shutdown terminates immediately. A new recording becomes visible only after the write
-finishes. Losing focus pauses simulation and clears held keys and pending clicks. VSync caps
-fast displays at the reported refresh rate (60 Hz when unknown), counting time spent presenting.
+finishes. Losing focus pauses simulation and clears held keys and pending clicks. With VSync on,
+the SDL window waits only until 90% of the reported refresh period has elapsed (60 Hz if unknown).
+This includes time spent presenting and leaves room for late wakeups when the driver sets the pace.
 Immediate mode has no software cap.
 
 Restart clears the recording. RELAY interpolates actors and SUNPOST interpolates the courier

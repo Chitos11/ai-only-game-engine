@@ -20,9 +20,10 @@ public sealed record PlaySession<TGame, TInput>(Func<TGame> Current, Action<Cont
 
 public static class SdlWindow
 {
-    // Account for time already spent updating, submitting and blocking in the driver.
+    // Leave 10% for late wakeups and refresh-rate error so a blocking driver sets the pace.
+    // Time spent updating, submitting and waiting in the driver already counts toward the budget.
     internal static double Rest(double hz, double elapsed) =>
-        Math.Max(0, 1 / (hz > 0 ? hz : 60) - elapsed);
+        Math.Max(0, .9 / (hz > 0 ? hz : 60) - elapsed);
 
     public static WindowCommand<TGame, TInput> Command<TGame, TInput>(string title, Size canvas,
         InputProfile<TInput> profile,
