@@ -21,8 +21,10 @@ def interrupt(app, root, sig):
             kernel = ctypes.windll.kernel32
             ids = (ctypes.c_uint32 * 8)()
             count = kernel.GetConsoleProcessList(ids, len(ids))
-            assert count == 2 and set(ids[:count]) == {os.getpid(), player.pid}, "Expected an isolated console"
-            assert kernel.GenerateConsoleCtrlEvent(0, 0)
+            assert count == 2 and set(ids[:count]) == {os.getpid(), player.pid}, f"Unexpected console size {count}"
+            # Ignore Ctrl+C only in this driver, after the game has inherited normal handling.
+            if not kernel.SetConsoleCtrlHandler(None, True) or not kernel.GenerateConsoleCtrlEvent(0, 0):
+                raise ctypes.WinError()
         else:
             player.send_signal(sig)
         out, err = player.communicate(timeout=30)
@@ -41,8 +43,11 @@ def interrupt(app, root, sig):
 
 def signals(app, root):
     if os.name == "nt":
-        subprocess.run([sys.executable, __file__, app, root], creationflags=subprocess.CREATE_NEW_CONSOLE,
-                       check=True, timeout=60)
+        driver = subprocess.run([sys.executable, "-X", "utf8", __file__, app, root],
+                                creationflags=subprocess.CREATE_NEW_CONSOLE, timeout=60,
+                                capture_output=True, encoding="utf-8", errors="replace")
+        if driver.returncode:
+            raise RuntimeError(f"Ctrl+C probe exited {driver.returncode}\n{driver.stderr[-1800:]}")
     else:
         for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGKILL):
             interrupt(app, root, sig)
@@ -50,5 +55,7 @@ def signals(app, root):
 
 
 if __name__ == "__main__":
-    signal.signal(signal.SIGINT, lambda *_: None)
+    # CI process groups can pass down the Windows "ignore Ctrl+C" flag.
+    if not ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False):
+        raise ctypes.WinError()
     interrupt(sys.argv[1], Path(sys.argv[2]), signal.SIGINT)

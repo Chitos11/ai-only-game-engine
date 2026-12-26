@@ -96,13 +96,15 @@ public static class Offscreen
         catch (JsonException e) { throw new InvalidDataException($"{path} line {e.LineNumber + 1}, {e.Path}: {e.Message}", e); }
         catch (InvalidDataException e) { throw new InvalidDataException($"{path}: {e.Message}", e); }
         var fallbacks = new SortedDictionary<int, string>();
+        var files = new Dictionary<string, FrameDevice.FontData>(StringComparer.Ordinal);
         for (int i = 0; i < manifest.Fonts.Length; i++)
         {
             try
             {
                 var item = manifest.Fonts[i] ?? throw new InvalidDataException("Expected a font entry.");
-                var bytes = File.ReadAllBytes(LocalFile(root, item.File));
-                device.RegisterFont(item.Name, bytes, item.Bold);
+                string file = LocalFile(root, item.File);
+                if (!files.TryGetValue(file, out var data)) files.Add(file, data = new(file));
+                device.RegisterFontData(item.Name, data, item.Bold);
                 if (item.Fallback is int order && (order < 1 || fallbacks.ContainsValue(item.Name) ||
                     !fallbacks.TryAdd(order, item.Name)))
                     throw new InvalidDataException("Use unique positive fallback positions and list each family once.");

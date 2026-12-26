@@ -33,8 +33,33 @@ static partial class FontProbe
     static bool Same(FramePixels a, FramePixels b) => a.Rgba.AsSpan().SequenceEqual(b.Rgba);
     static int Ink(FramePixels p) => p.Rgba.Where((_, i) => i % 4 == 0).Count(v => v > 60);
 
+    static void StarterFonts()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            root.CreateSubdirectory("data/fonts");
+            File.Copy("templates/starter/data/fonts.json", Path.Combine(root.FullName, "data/fonts.json"));
+            const string font = "assets/fonts/NotoSansKR-Regular.otf";
+            File.Copy(font, Path.Combine(root.FullName, "data/fonts/NotoSansKR-Regular.otf"));
+            using var device = new FrameDevice();
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            Offscreen.RegisterFonts(device, root.FullName);
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+            Console.WriteLine($"starter font registration allocated {bytes} bytes");
+            Require(bytes < 2 * new FileInfo(font).Length, "duplicated starter font data");
+            var title = device.Render(Label("한글", "Segoe UI", true));
+            var normal = device.Render(Label("한글", "Consolas"));
+            Require(title.SyntheticBoldFonts.SequenceEqual(["Segoe UI"]) && Ink(normal) > 0 &&
+                !Same(title, normal) && Same(normal, device.Render(Label("한글", "Malgun Gothic"))),
+                "font aliases must keep independent style and family names");
+        }
+        finally { root.Delete(true); }
+    }
+
     public static void Check()
     {
+        StarterFonts();
         using var device = new FrameDevice();
         var empty = device.Render(Label("A"));
         Require(empty.SkippedText == 1 && empty.MissingFonts.SequenceEqual(["Latin"]) && Ink(empty) == 0,

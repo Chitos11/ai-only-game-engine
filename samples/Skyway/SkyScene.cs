@@ -3,7 +3,7 @@ using Engine.ThreeD;
 
 namespace Skyway;
 
-internal readonly struct SkyScene(IRenderer3D renderer)
+internal readonly struct SkyScene(IRenderer3D renderer, bool legacyGate = false)
 {
     readonly IRenderer3D _renderer = renderer;
     private static readonly Mesh3D Cylinder = Mesh3D.Column(16);
@@ -141,12 +141,16 @@ internal readonly struct SkyScene(IRenderer3D renderer)
     {
         var center = gate - Vector3.UnitY * .5f;
         int signal = open ? 0x5bffe3 : 0xffba41;
+        // The original posts overlap the lintel by .3 on the same plane. Different depth
+        // interpolators can pick either color. Keep that geometry for the original Windows view.
+        const float top = 4, thickness = .6f;
+        float height = legacyGate ? top : top - thickness * .5f;
         for (int side = -1; side <= 1; side += 2)
         {
-            Box(center + new Vector3(side * 1.9f, 2, 0), new(.5f, 4, .7f), 0x28305b);
+            Box(center + new Vector3(side * 1.9f, height * .5f, 0), new(.5f, height, .7f), 0x28305b);
             Box(center + new Vector3(side * 1.72f, 2, .39f), new(.14f, 4, .09f), signal, false);
         }
-        Box(center + new Vector3(0, 4, 0), new(4.3f, .6f, .7f), 0x394271);
+        Box(center + new Vector3(0, top, 0), new(4.3f, thickness, .7f), 0x394271);
         Box(center + new Vector3(0, 3.76f, .39f), new(3.58f, .14f, .09f), signal, false);
         Shape(Mesh3D.Diamond, center + new Vector3(0, 4.1f, .5f), new(.95f, 1.2f, .5f), signal, tick * .025f);
         for (int x = -3; x <= 3; x++)

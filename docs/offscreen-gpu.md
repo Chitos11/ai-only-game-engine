@@ -52,7 +52,7 @@ Sprites test the output pixel center against the destination rectangle, includin
 
 ## Text
 
-Supply the font bytes you have permission to use. SDL_ttf reads a device-owned copy. The engine never searches system fonts or downloads a default.
+Supply the font bytes you have permission to use. SDL_ttf reads a device-owned copy. Family names mapped to the same file in `data/fonts.json` share the file bytes. Each family keeps its own stream, size and style. The engine never searches system fonts or downloads a default.
 
 ```csharp
 device.RegisterFont("UI", regular);
@@ -91,6 +91,9 @@ For each reference pixel, any RGB difference above 20 within a 5×5 neighborhood
 
 SKYWAY has a separate comparison at ticks 0, 100, 190 and 380. Compare the 1024×576 scene
 before the HUD, first D3D11 WARP against SDL D3D12 and then SDL D3D12 against Vulkan.
+The gate posts stop at the bottom of the crossbar to avoid coplanar depth ties.
+Windows default play and capture retain the original overlap for compatibility. A second
+WARP versus D3D12 comparison checks that original geometry too.
 Outside edges, allow up to two 8-bit levels per channel for floating-point rounding in
 lighting and fog. An edge requires an RGB change above two in the reference pixel's
 3×3 neighborhood. This covers triangle boundaries where a subpixel shift can change

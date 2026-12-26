@@ -14,7 +14,40 @@ public sealed partial class FrameDevice
     {
         CheckOwner();
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        fonts.Register(name, bytes, bold);
+        fonts.Register(name, new FontData(bytes), bold);
+    }
+
+    internal void RegisterFontData(string name, FontData data, bool bold)
+    {
+        CheckOwner();
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        fonts.Register(name, data, bold);
+    }
+
+    // Family aliases share pinned bytes, but each face needs its own stream position, size and style.
+    internal sealed class FontData
+    {
+        readonly byte[] bytes;
+
+        public FontData(ReadOnlySpan<byte> source)
+        {
+            bytes = GC.AllocateUninitializedArray<byte>(source.Length, pinned: true);
+            source.CopyTo(bytes);
+        }
+
+        public FontData(string file)
+        {
+            using var input = File.OpenRead(file);
+            if (input.Length > Array.MaxLength) throw new IOException("Font file too large.");
+            bytes = GC.AllocateUninitializedArray<byte>((int)input.Length, pinned: true);
+            input.ReadExactly(bytes);
+        }
+
+        public unsafe nint Open()
+        {
+            if (bytes.Length == 0) throw new ArgumentException("Font data is empty.", nameof(bytes));
+            fixed (byte* p = bytes) return Need(IOFromConstMem((nint)p, (nuint)bytes.Length));
+        }
     }
 
     /// <summary>Try this registered family after the requested font, in order of registration.</summary>
@@ -28,25 +61,24 @@ public sealed partial class FrameDevice
     // SDL_ttf reads on demand. Keep both the stream and its pinned storage alive through CloseFont.
     internal sealed class Face : IDisposable
     {
-        readonly byte[] buffer;
+        readonly FontData buffer;
         readonly nint stream;
         int rasterized;
         public readonly string Name;
         public readonly bool Bold;
         public readonly nint Handle;
 
-        public unsafe Face(string name, ReadOnlySpan<byte> bytes, bool bold)
+        public Face(string name, FontData data, bool bold)
         {
             Name = name;
             Bold = bold;
-            buffer = GC.AllocateUninitializedArray<byte>(bytes.Length, pinned: true);
-            bytes.CopyTo(buffer);
-            fixed (byte* p = buffer) stream = Need(IOFromConstMem((nint)p, (nuint)buffer.Length));
+            buffer = data;
+            stream = data.Open();
             try
             {
                 Handle = TTF.OpenFontIO(stream, false, 16);
                 if (Handle == 0)
-                    throw new ArgumentException($"Cannot open font '{name}': {GetError()}", nameof(bytes));
+                    throw new ArgumentException($"Cannot open font '{name}': {GetError()}", nameof(data));
             }
             catch { CloseIO(stream); throw; }
         }
@@ -91,16 +123,15 @@ public sealed partial class FrameDevice
         public int Skipped { get; private set; }
         public int Truncated { get; private set; }
 
-        public void Register(string name, ReadOnlySpan<byte> bytes, bool bold)
+        public void Register(string name, FontData data, bool bold)
         {
-            if (bytes.IsEmpty) throw new ArgumentException("Font data is empty.", nameof(bytes));
             if (faces.ContainsKey((name, bold))) throw new ArgumentException($"Font '{name}' is already registered for this weight.");
             if (!initialized)
             {
                 if (!TTF.Init()) throw new InvalidOperationException($"SDL_ttf: {GetError()}");
                 initialized = true;
             }
-            var face = new Face(name, bytes, bold);
+            var face = new Face(name, data, bold);
             try { faces.Add((name, bold), face); }
             catch { face.Dispose(); throw; }
         }

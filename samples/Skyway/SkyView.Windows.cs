@@ -69,7 +69,7 @@ internal sealed class SkyView : IGameView<SkyGame, Drive>
         FrameRenderer.Draw(g, frame, name =>
         {
             if (name != "scene3d") throw new InvalidOperationException($"Unknown sprite '{name}'.");
-            new SkyScene(_renderer).Draw(game);
+            new SkyScene(_renderer, legacyGate: true).Draw(game);
             return _surface.Upload(_renderer.Pixels);
         }, text => text.Font switch
         {

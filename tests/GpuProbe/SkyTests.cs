@@ -47,12 +47,34 @@ internal static class SkyTests
         File.WriteAllBytes(Path.Combine(output, "skyway.rgba"), device.Render(f).Rgba);
     }
 
+    sealed class GateProbe : IRenderer3D
+    {
+        public int Width => W;
+        public int Height => H;
+        public bool CullBackFaces { get; set; }
+        public ReadOnlySpan<int> Pixels => throw new InvalidOperationException();
+        public void Begin(Camera3D camera, int skyTop, int skyBottom) { }
+        public readonly List<float> PostTops = [];
+        public float LintelBottom = float.NaN;
+
+        public void Draw(Mesh3D mesh, Matrix4x4 model, int color, bool lit = true)
+        {
+            if (color == 0x28305b) PostTops.Add(model.M42 + model.M22 * .5f);
+            if (color == 0x394271) LintelBottom = model.M42 - model.M22 * .5f;
+        }
+    }
+
     public static void Record(string output)
     {
+        var gate = new GateProbe();
+        new SkyScene(gate).Draw(Game(190));
+        Check(gate.PostTops.Count == 2 && gate.PostTops.All(y => MathF.Abs(y - gate.LintelBottom) < .00001f),
+            "gate posts and lintel must meet without coplanar overlap");
         SmallScenes();
         using var gpu = new FrameDevice();
         var game = Game(0);
-        gpu.RegisterScene("scene3d", W, H, r => new SkyScene(r).Draw(game));
+        bool legacy = false;
+        gpu.RegisterScene("scene3d", W, H, r => new SkyScene(r, legacy).Draw(game));
         var f = Sprite(W, H);
 #if WINDOWS
         using var warp = new Engine.Direct3D11.ShaderRenderer3D(W, H, Engine.Direct3D11.ShaderDriver.Warp);
@@ -64,17 +86,26 @@ internal static class SkyTests
             var pixels = gpu.Render(f).Rgba;
             File.WriteAllBytes(Path.Combine(output, $"scene-{tick}.rgba"), pixels);
 #if WINDOWS
-            new SkyScene(warp).Draw(game);
-            var reference = new byte[pixels.Length];
-            int i = 0;
-            foreach (int argb in warp.Pixels)
+            void WriteWarp(string label)
             {
-                reference[i++] = (byte)(argb >> 16);
-                reference[i++] = (byte)(argb >> 8);
-                reference[i++] = (byte)argb;
-                reference[i++] = 255;
+                new SkyScene(warp, legacy).Draw(game);
+                var reference = new byte[pixels.Length];
+                int i = 0;
+                foreach (int argb in warp.Pixels)
+                {
+                    reference[i++] = (byte)(argb >> 16);
+                    reference[i++] = (byte)(argb >> 8);
+                    reference[i++] = (byte)argb;
+                    reference[i++] = 255;
+                }
+                File.WriteAllBytes(Path.Combine(output, $"{label}-{tick}.rgba"), reference);
             }
-            File.WriteAllBytes(Path.Combine(output, $"warp-{tick}.rgba"), reference);
+            WriteWarp("warp");
+            // Also compare the exact original desktop geometry on both Windows backends.
+            legacy = true;
+            WriteWarp("legacy-warp");
+            File.WriteAllBytes(Path.Combine(output, $"legacy-scene-{tick}.rgba"), gpu.Render(f).Rgba);
+            legacy = false;
 #endif
             Check(hash == game.StateHash(), "3D draw changed simulation");
         }
@@ -150,6 +181,7 @@ internal static class SkyTests
                 File.ReadAllBytes(Path.Combine(root, os + "-traces", "gpu", $"{kind}-{tick}.rgba"));
             var windows = Read("windows", "scene");
             Delta("warp", Read("windows", "warp"), windows);
+            Delta("legacy", Read("windows", "legacy-warp"), Read("windows", "legacy-scene"));
             Delta("drivers", windows, Read("linux", "scene"));
 
             void Delta(string label, byte[] reference, byte[] actual)
