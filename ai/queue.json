@@ -1,0 +1,169 @@
+{
+  "format": 1,
+  "current": {
+    "id": "M3-5",
+    "status": "ready",
+    "round": 1,
+    "task": "ai/tasks/M3-5.md",
+    "review": null,
+    "branch": "engine/M3-5",
+    "base_commit": "5fbaa07a7a0a7bdbbda80817d9b320dc1a75b935",
+    "question": null
+  },
+  "next": [],
+  "keep_branches": ["engine/M1-2b", "engine/M2-1"],
+  "tags": [
+    {
+      "name": "m1-complete",
+      "commit": "a55d97d865bc974aacea2d208463c6a5397da5cb",
+      "message": "M1 complete: common scenes, snapshots, replay v2, trace, diff and Linux headless"
+    },
+    {
+      "name": "m0-complete",
+      "commit": "aa7175122362757b8f9e7565dad6bc2c97a9d050",
+      "message": "M0 complete: AI usability benchmark, baseline results and batch verification"
+    }
+  ],
+  "accepted": [
+    {
+      "id": "M1-1",
+      "commit": "6b1e739b453b842c46322346d473cd82f9be9de4"
+    },
+    {
+      "id": "user-action-2d",
+      "commit": "064a86c1b9d997227d1da5110408cf8f1c0f7299"
+    },
+    {
+      "id": "M1-2",
+      "commit": "7895267be71b661d2f71b8348489943a6d0bfcda"
+    },
+    {
+      "id": "M1-2b",
+      "commit": "27649a7c53bea041437192044239b357d047176f"
+    },
+    {
+      "id": "M1-3",
+      "commit": "6a19c9eae3158efe84ddd9ad1511a78acdeff343"
+    },
+    {
+      "id": "M1-4",
+      "commit": "3fdb828a6fa920a3427970c30a5d2fde24a74022"
+    },
+    {
+      "id": "M1-4b",
+      "commit": "7587e1671c3b7e2e1e3a13e785a74c2dfa3b9e51"
+    },
+    {
+      "id": "M1-5",
+      "commit": "8c1c18a06b3657f1f104f30b6d2492b9217c5fd5"
+    },
+    {
+      "id": "M1-6",
+      "commit": "f79b8d4e87ae4627158bf967d23e0a805854f12c"
+    },
+    {
+      "id": "M1-7",
+      "commit": "a55d97d865bc974aacea2d208463c6a5397da5cb"
+    },
+    {
+      "id": "M0-1",
+      "commit": "5bc86553a3e57154db9ae33b0a424584bcf1d8f5"
+    },
+    {
+      "id": "M0-2",
+      "commit": "947076b42e651868dcff05790aea7bdcfde6a788"
+    },
+    {
+      "id": "M0-2b",
+      "commit": "c5e5b1f6bcdfb1908231a96e94ac7659225a9e2a"
+    },
+    {
+      "id": "M0-3a",
+      "commit": "fc048e0ff52ea917b419fcb1644b42ea35604089"
+    },
+    {
+      "id": "M0-3b",
+      "commit": "8e840a04a7b982a3176987bcf07d533059e4e602"
+    },
+    {
+      "id": "M0-3c",
+      "commit": "fe0ea328cb419c9ec9e76560e8a17b525799b085"
+    },
+    {
+      "id": "M0-3",
+      "commit": "d7f4fbccd72b822d806f859391559c808a147e2a"
+    },
+    {
+      "id": "M0-4",
+      "commit": "aa7175122362757b8f9e7565dad6bc2c97a9d050"
+    },
+    {
+      "id": "M2-1",
+      "commit": "10de1aeaa4578de7cdbba49bb34f2ff1e1076e04"
+    },
+    {
+      "id": "M2-2",
+      "commit": "69ae2b33469d6cb8a09e1e024b89afe4c1e8ac02"
+    },
+    {
+      "id": "M2-3",
+      "commit": "7943a1bea6dbd96d625a7fbb97cd8e5796fb2b93"
+    },
+    {
+      "id": "M2-4",
+      "commit": "1ce83b0bb88ec9002760d6ad6d3f1b7067d9aca4"
+    },
+    {
+      "id": "M2-6",
+      "commit": "2b7a4283c4ce392c1a501e72d3762da86010fbd3"
+    },
+    {
+      "id": "M2-7",
+      "commit": "8092d48aac4ce773f971f1daa53d4cba8b32398e"
+    },
+    {
+      "id": "M2-8",
+      "commit": "3f719ab2c473fb4fa65a8a7a695a0ad01b8baa07"
+    },
+    {
+      "id": "M2-5a",
+      "commit": "a7f158bd7b0326432cca88a513c93c42423b0510"
+    },
+    {
+      "id": "M2-5b",
+      "commit": "fe661074ed28db55033c97eed745e069e24d18f6"
+    },
+    {
+      "id": "M2-5c",
+      "commit": "051b7c39647ca7298df3f686711d71b974fc8917"
+    },
+    {
+      "id": "M2-5d",
+      "commit": "ed47d0c5f934de10b78d0041b689c86dda27b217"
+    },
+    {
+      "id": "M2-5e",
+      "commit": "52499a4f0f7746905e635d07b369c2d70ca63b9a"
+    },
+    {
+      "id": "M2-5f",
+      "commit": "c1b82373eb0b0d56dc061481d286eabcdabf57cc"
+    },
+    {
+      "id": "M3-1",
+      "commit": "16d5c864b6ddadad8f850f41ced2cbb74e30ef46"
+    },
+    {
+      "id": "M3-2",
+      "commit": "c2e700475d68b203a21bcba513504d69bbe33ed5"
+    },
+    {
+      "id": "M3-3",
+      "commit": "a8f6bfa0a53a21d8654260f81af679235b65a4a5"
+    },
+    {
+      "id": "M3-4",
+      "commit": "5fbaa07a7a0a7bdbbda80817d9b320dc1a75b935"
+    }
+  ]
+}
