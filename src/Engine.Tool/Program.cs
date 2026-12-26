@@ -186,6 +186,13 @@ internal static class Program
         Use warp for D3D11 software rendering, or cpu to bypass HLSL. Keep THIRD-PARTY-NOTICES.txt with the game.
         """;
 
+    private const string ImageInstructions = """
+        List PNGs in data/images.json. Draw with frame.SpriteRegion.
+
+            dotnet run -- images
+
+        """;
+
     private const string SoundInstructions = """
         Check sound requests in data/sounds.json.
 
@@ -226,7 +233,7 @@ internal static class Program
 
             dotnet run -- input --keys D,Space
 
-        {{(template != "starter" ? SoundInstructions + "\n" : "")}}Check data/level.json. Keep entities in spawn order.
+        {{(template == "starter" ? ImageInstructions : SoundInstructions) + "\n"}}Check data/level.json. Keep entities in spawn order.
 
             dotnet run -- validate --scene data/level.json
 

@@ -42,6 +42,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     public WindowCommand<TGame, TInput>? Window { get; init; }
     public InputProfile<TInput>? Controls { get; init; }
     public SoundProfile<TGame, TInput>? Sounds { get; init; }
+    public ImageProfile? Images { get; init; }
     public Action<TGame, Frame2D>? DrawFrame { get; init; }
     public RenderCommand? Render { get; init; }
     public Action<TGame, string>? Capture { get; init; }
@@ -61,10 +62,21 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         {
             var result = Execute(args, diagnostics);
             string json = diagnostics.Serialize(result);
-            if (args.FirstOrDefault() is "frame" or "input" or "sound" or "perf" or "scene") output.Write(json + "\n");
+            if (args.FirstOrDefault() is "frame" or "input" or "sound" or "perf" or "scene" or "images" ||
+                args.FirstOrDefault() == "validate" && Images?.Load().Entries.Count > 0) output.Write(json + "\n");
             else output.WriteLine(json);
             if (result is VerificationSummary summary) return summary.ExitCode;
             return result is Mismatch or TraceComparison { Ok: false } ? 1 : 0;
+        }
+        catch (GameFailure failure) when (failure.Error is SpriteImageException sprite)
+        {
+            error.Write(diagnostics.Serialize(new
+            {
+                ok = false, error = sprite.Message, exception = sprite.GetType().Name, tick = sprite.Tick ?? failure.Tick, failure.Phase,
+                sprite.Index, sprite.Entity, sprite.Image, sprite.Allowed, failure.RecordingSaved, failure.RecordingError,
+                issueGuide = IssueReport.Support
+            }) + "\n");
+            return 3;
         }
         catch (GameFailure failure)
         {
@@ -82,6 +94,14 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             }
             else error.WriteLine(diagnostics.Serialize(body));
             return 3;
+        }
+        catch (ImageManifestException ex)
+        {
+            error.Write(diagnostics.Serialize(new
+            {
+                ok = false, error = ex.Message, ex.Errors, ex.ErrorCount, issueGuide = IssueReport.Support
+            }) + "\n");
+            return 2;
         }
         catch (SceneLoadException ex)
         {
@@ -159,6 +179,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         if (DrawFrame != null && Render is { Fonts: not null })
             commands["render"] = ["--scene", "--replay", "--ticks", "--out", "--size"];
         if (Controls != null) commands["input"] = ["--keys", "--stick", "--input"];
+        if (Images != null) commands["images"] = ["--name", "--from", "--limit"];
         if (Sounds != null) commands["sound"] = ["--scene", "--replay", "--ticks", "--name", "--from", "--limit"];
         if (Play != null) commands["play"] = ["--scene", "--record"];
         if (Window != null) commands["play"] = ["--scene", "--record", "--renderer", "--vsync"];
@@ -221,16 +242,20 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 scene = SceneType == null ? registry?.DescribeScene() : GameJson.Schema(SceneType),
                 replay = Replay<TInput>.Schema(), checks = Checks.Schema(Sounds?.Names),
                 cases = VerificationCase<TInput>.Schema(LoadWithSeed != null, Sounds?.Names) };
-            if (DrawFrame == null && Controls == null && Sounds == null) return description;
+            if (DrawFrame == null && Controls == null && Sounds == null && Images == null) return description;
             var result = JsonObject.Create(GameJson.ToElement(description))!;
             if (DrawFrame != null) result["frame"] = FrameQuery.Description;
             if (commands.ContainsKey("render")) result["fonts"] = GameJson.Schema(Render!.Fonts!);
             if (Controls != null) result["inputBindings"] = InputQuery.Schema();
+            if (Images != null) result["images"] = ImageProfile.Schema();
             if (Sounds != null) result["sounds"] = SoundFiles.Schema(Sounds.Names);
             return result;
         }
 
         if (command == "input") return InputQuery.Read(Controls!, options);
+        if (command == "images") return Images!.Query(options);
+        if (command is "validate" or "frame" or "render" or "play" or "capture" or "verify" or "perf")
+            Images?.Load();
         if (command == "scene" && SceneType != null)
             throw new ArgumentException("This game uses a custom format instead of the common scene format.");
         if (command is "validate" or "play") Controls?.Load();
@@ -273,7 +298,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         if (command == "perf")
         {
             // Match window rendering. Only the display list's capacity carries over to the fresh game.
-            var frame = new Frame2D();
+            var frame = new Frame2D { Images = Images?.Load() };
             StartGame(command, options, new ReplayDiagnostics(), requestedSeed, perf: new(frame, warmup: true));
             return StartGame(command, options, new ReplayDiagnostics(), requestedSeed, perf: new(frame, warmup: false));
         }
@@ -385,8 +410,14 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         {
             // An explicit v1 replay keeps its original response byte for byte.
             int entities = game.World.Entities.Count;
-            return initial == null ? new { ok = true, game.TickRate, entities, replayTicks = ticks } :
+            object result = initial == null ? new { ok = true, game.TickRate, entities, replayTicks = ticks } :
                 new { ok = true, game.TickRate, entities, replayTicks = ticks, initial.SceneHash };
+            // An untouched starter ships an empty manifest and keeps the original response.
+            int countImages = Images?.Load().Entries.Count ?? 0;
+            if (countImages == 0) return result;
+            var validation = JsonObject.Create(GameJson.ToElement(result))!;
+            validation["images"] = countImages;
+            return validation;
         }
         IGameView<TGame, TInput>? CreateView()
         {
@@ -413,6 +444,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             var target = options.GetValueOrDefault("--record");
             if (target != null && !string.Equals(Path.GetExtension(target), ".json", StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("--record requires a new .json file.");
+            if (Images != null && DrawFrame != null)
+                FrameQuery.Record<TGame, TInput>(game, DrawFrame, out _, Images.Load());
             using var pending = target == null ? null : new PendingFile(target, "--record");
             using var window = interactive ? Window!.Open(game, sync, message => diagnostics.Warn("play", message)) : null;
             using var view = interactive ? null : CreateView();
@@ -498,15 +531,15 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         if (command == "verify")
         {
             return Checks.Verify(game, Advance, State, checks, test?.Observe ?? [], observations,
-                DrawFrame == null ? null : () => FrameQuery.Record<TGame, TInput>(game, DrawFrame, out _), log);
+                DrawFrame == null ? null : () => FrameQuery.Record<TGame, TInput>(game, DrawFrame, out _, Images?.Load()), log);
         }
         Advance(ticks);
         if (command == "sound") return log!.Result(game.Tick);
-        if (command == "frame") return FrameQuery.Read<TGame, TInput>(game, DrawFrame!, options);
+        if (command == "frame") return FrameQuery.Read<TGame, TInput>(game, DrawFrame!, options, Images?.Load());
         if (command == "render")
         {
             string image = Path.GetFullPath(path!);
-            var frame = FrameQuery.Record<TGame, TInput>(game, DrawFrame!, out bool hashChecked);
+            var frame = FrameQuery.Record<TGame, TInput>(game, DrawFrame!, out bool hashChecked, Images?.Load());
             var (width, height) = RenderCommand.Size(options.GetValueOrDefault("--size"), frame);
             var current = State();
             var info = Render!.Save(game, frame, width, height, image);
@@ -538,6 +571,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         }
         if (command == "capture")
         {
+            if (Images != null && DrawFrame != null)
+                FrameQuery.Record<TGame, TInput>(game, DrawFrame, out _, Images.Load());
             using var view = CreateView();
             if (view != null)
             {

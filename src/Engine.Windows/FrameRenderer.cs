@@ -22,7 +22,7 @@ public static class FrameRenderer
                 Apply(graphics, layer);
                 if (layer?.Smooth is { } smooth)
                     graphics.SmoothingMode = smooth ? SmoothingMode.AntiAlias : SmoothingMode.None;
-                do { DrawOne(graphics, frame[i++], image, font); }
+                do { DrawOne(graphics, frame[i++], image, font, frame.Images != null); }
                 while (i < frame.Count && ReferenceEquals(frame[i].Layer, layer));
             }
             finally { graphics.Restore(state); }
@@ -43,7 +43,8 @@ public static class FrameRenderer
         }
     }
 
-    private static void DrawOne(Graphics g, DrawCommand c, Func<string, Image>? image, Func<Lettering, Font?>? font)
+    private static void DrawOne(Graphics g, DrawCommand c, Func<string, Image>? image, Func<Lettering, Font?>? font,
+        bool manifest)
     {
         if (c.IsEmpty()) return;
         var box = c.Box;
@@ -96,7 +97,8 @@ public static class FrameRenderer
                 return;
             case Shape.Sprite:
                 if (image == null) throw new InvalidOperationException($"Missing image resolver for '{c.Image}'.");
-                Sprite(g, c, image(c.Image!));
+                if (manifest && c.Layer?.Pixelated != true) FilteredSprite(g, c, (Bitmap)image(c.Image!));
+                else Sprite(g, c, image(c.Image!));
                 return;
         }
 
@@ -163,12 +165,30 @@ public static class FrameRenderer
         finally { g.Restore(state); }
     }
 
-    private static void DrawImage(Graphics g, DrawCommand c, Image pixels)
+    private static void FilteredSprite(Graphics g, DrawCommand c, Bitmap pixels)
+    {
+        // GDI+ wraps at bitmap edges, not at source rectangles. Isolate the requested texels.
+        var src = c.Source;
+        var cell = Rectangle.FromLTRB((int)src.Left, (int)src.Top, (int)Math.Ceiling(src.Right), (int)Math.Ceiling(src.Bottom));
+        using var crop = cell.Size == pixels.Size ? null : pixels.Clone(cell, pixels.PixelFormat);
+        src.Offset(-cell.X, -cell.Y);
+        var state = g.Save();
+        try
+        {
+            g.InterpolationMode = InterpolationMode.Bilinear;
+            g.PixelOffsetMode = PixelOffsetMode.Half;
+            DrawImage(g, c with { Source = src }, crop ?? pixels, clamp: true);
+        }
+        finally { g.Restore(state); }
+    }
+
+    private static void DrawImage(Graphics g, DrawCommand c, Image pixels, bool clamp = false)
     {
         var b = c.Box;
         float x = c.FlipX ? b.Right : b.Left, y = c.FlipY ? b.Bottom : b.Top;
         PointF[] corners = [new(x, y), new(c.FlipX ? b.Left : b.Right, y), new(x, c.FlipY ? b.Top : b.Bottom)];
         using var attributes = new ImageAttributes();
+        if (clamp) attributes.SetWrapMode(WrapMode.TileFlipXY);
         attributes.SetColorMatrix(new ColorMatrix
         {
             Matrix00 = c.Color.R / 255f, Matrix11 = c.Color.G / 255f,

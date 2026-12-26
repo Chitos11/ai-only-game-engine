@@ -40,7 +40,7 @@ def binary(project, name, desktop=WINDOWS):
     return project / "bin/Release" / ("net10.0-windows" if desktop else "net10.0") / f"{name}.dll"
 
 
-def check_portable(app, tool=False, sounds=True, render=True, window=False):
+def check_portable(app, tool=False, sounds=True, render=True, window=False, images=False):
     require(app.exists(), f"Missing portable build of {app.name}")
     config = app.with_suffix(".runtimeconfig.json").read_text(encoding="utf-8")
     deps = app.with_suffix(".deps.json").read_text(encoding="utf-8")
@@ -55,6 +55,8 @@ def check_portable(app, tool=False, sounds=True, render=True, window=False):
     expected = COMMANDS | ({"sound"} if sounds else set()) | ({"render"} if render else set())
     if window:
         expected.add("play")
+    if images:
+        expected.add("images")
     require(set(help_text["commands"]) == expected and help_text["renderers"] == (["sdl"] if window else []), help_text)
     require((app.parent / "data/pickup.wav").is_file() == sounds, "Unexpected WAV inventory")
     require(not list(app.parent.rglob("*.hlsl")), "Headless games must exclude shaders")
@@ -141,7 +143,7 @@ def check_guide(project, template, extra):
     require("dotnet run -c Release -- perf --replay data/win.json".split() in commands, "Missing Release CPU example")
     require(heading and "EngineHeadless=false" in windows and "mktemp" not in linux, template)
     require(commands and commands[0] == "dotnet run -- verify --cases data/cases.json".split(), commands)
-    expected = COMMANDS | ({"sound"} if template != "starter" else set())
+    expected = COMMANDS | ({"sound"} if template != "starter" else {"images"})
     expected.add("render")
     def game_command(cmd):
         return cmd[:3] == ["dotnet", "run", "--"] or cmd[:5] == ["dotnet", "run", "-c", "Release", "--"]
@@ -268,7 +270,7 @@ def projects():
             # Use the native Linux default and exercise the override on Windows.
             build(project, *(["-p:EngineHeadless=true"] if WINDOWS else []))
             app = binary(project, "TestGame", False)
-            check_portable(app, sounds=template != "starter", render=True, window=True)
+            check_portable(app, sounds=template != "starter", render=True, window=True, images=template == "starter")
             data = project / "data"
             replay = data / "win.json"
             cli(app, "validate")
@@ -281,9 +283,12 @@ def projects():
             require(result["comparedTicks"] == state["tick"] + 1 and state["finished"], result)
             build(project, "-p:EngineHeadless=false")
             build(project, "-p:EngineHeadless=true", "--no-restore")
+            if key == "starter":
+                from check_images import check_starter
+                queries["starter-images"] = check_starter(project, Path(temp) / "published-images")
             print(f"{key} passed standalone checks")
         digest = hashlib.sha256(json.dumps([manifest, queries], sort_keys=True).encode()).hexdigest()
-        print(f"Generated files ({len(manifest)}) and scene query output ({len(queries)} games) digest {digest}")
+        print(f"Generated files ({len(manifest)}) and scene and image query digest {digest}")
         if "GITHUB_OUTPUT" in os.environ:
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                 print(f"projects={digest}", file=output)

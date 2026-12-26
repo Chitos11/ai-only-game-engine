@@ -46,6 +46,7 @@ public static class Offscreen
         try
         {
             using var device = new FrameDevice();
+            device.RegisterImages(frame.Images);
             registerImages?.Invoke(device);
             RegisterFonts(device, AppContext.BaseDirectory);
             var pixels = device.Render(frame, width, height);

@@ -7,22 +7,31 @@ internal static partial class Program
 {
     private static readonly Size Size = DemoFrame.Size;
 
-    private static void Draw(Graphics g, Demo game, Frame2D frame)
+    private static void Draw(Graphics g, Demo game, Frame2D frame, SpriteBitmaps sprites)
     {
-        DemoFrame.Draw(game, frame);
+        try { DemoFrame.Draw(game, frame); }
+        catch (SpriteImageException e) { e.Tick = game.Tick; throw; }
         frame.End();
-        FrameRenderer.Draw(g, frame);
+        FrameRenderer.Draw(g, frame, sprites.Get);
     }
 
-    private static void Draw(Graphics g, Demo game) => Draw(g, game, new());
+    private static void Capture(Demo game, string path)
+    {
+        var images = Images.Load();
+        var frame = new Frame2D { Images = images };
+        using var sprites = new SpriteBitmaps(images);
+        GameWindow.SavePng(Size, path, g => Draw(g, game, frame, sprites));
+    }
 
     private static void Play(Demo game, Recording<Input>? tape)
     {
         ApplicationConfiguration.Initialize();
-        var frame = new Frame2D();
+        var images = Images.Load();
+        var frame = new Frame2D { Images = images };
+        using var sprites = new SpriteBitmaps(images);
         var session = CreateSession(game, tape, _ => { });
         using var window = GameWindow.WithControls("First run", Size, game.TickRate, Controls, session.Step,
-            g => Draw(g, session.Current(), frame), session.Restart);
+            g => Draw(g, session.Current(), frame, sprites), session.Restart);
         window.Run();
     }
 }

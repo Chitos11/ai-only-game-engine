@@ -57,7 +57,7 @@ internal static class SoundFiles
                 throw new InvalidDataException($"{path}: Expected a relative WAV path.");
             try
             {
-                var full = Resolve(directory, item.Value.GetString()!);
+                var full = AssetPath.Resolve(directory, item.Value.GetString()!, "Sound", "WAV");
                 ValidateWave(full);
                 files.Add(item.Name, full);
             }
@@ -84,24 +84,6 @@ internal static class SoundFiles
         {
             throw new InvalidDataException("$: Missing or unreadable sound manifest.", ex);
         }
-    }
-
-    private static string Resolve(string directory, string relative)
-    {
-        string path = directory;
-        foreach (string segment in relative.Replace('\\', '/').Split('/'))
-        {
-            if (segment == ".") continue;
-            if (segment is "" or ".." || segment.Contains(':') || segment.EndsWith(' ') || segment.EndsWith('.'))
-                throw new InvalidDataException("Use a relative path inside the sound directory.");
-            // A successful open on a case-insensitive volume does not verify the spelling on disk.
-            if (!Directory.EnumerateFileSystemEntries(path).Select(Path.GetFileName).Contains(segment, StringComparer.Ordinal))
-                throw new InvalidDataException("WAV path not found. Match file and directory names exactly, including case.");
-            path = Path.Combine(path, segment);
-            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-                throw new InvalidDataException("Sound paths cannot traverse symbolic links.");
-        }
-        return path;
     }
 
     // Validate bounded RIFF chunks without decoding or allocating a buffer for the sample data.

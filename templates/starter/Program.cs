@@ -9,6 +9,7 @@ using Starter;
 
 internal static partial class Program
 {
+    private static readonly ImageProfile Images = new(Path.Combine(AppContext.BaseDirectory, "data", "images.json"));
     private static readonly InputProfile<Input> Controls = new(
         Path.Combine(AppContext.BaseDirectory, "data", "input.json"),
         ["right", "restart", "close"], [],
@@ -35,15 +36,16 @@ internal static partial class Program
     {
         DefaultScene = Path.Combine(AppContext.BaseDirectory, "data", "level.json"),
         Controls = Controls,
+        Images = Images,
         RegisterComponents = Demo.RegisterComponents,
         Load = file => new Demo(File.ReadAllText(file)),
         Inspect = (game, id) => game.Snapshot(id),
         Render = Engine.Gpu.Offscreen.Command(),
         DrawFrame = DemoFrame.Draw,
-        Window = SdlWindow.Command<Demo, Input>("First run", DemoFrame.Size, Controls, CreateSession),
+        Window = SdlWindow.Command<Demo, Input>("First run", DemoFrame.Size, Controls, CreateSession, images: Images),
 #if WINDOWS
         Play = Play,
-        Capture = (game, path) => GameWindow.SavePng(Size, path, g => Draw(g, game))
+        Capture = Capture
 #endif
     }.RunApp(args);
 }

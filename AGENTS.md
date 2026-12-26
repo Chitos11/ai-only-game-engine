@@ -13,6 +13,8 @@ Default startup opens a window on Windows and prints help on Linux. Use `-p:Engi
 
 For platformers see [SUNPOST](samples/Sunpost.Game/CourierGame.cs). For the perspective camera, collision and mesh API see [SKYWAY](docs/3d.md). On Windows, run `./tools/Package-Windows.ps1 -CheckOnly` to verify generated projects without distributing a build.
 
+In the starter, list [PNG images and regions](docs/images.md) in `data/images.json`. Check `images` and `frame --detail true` before opening a window.
+
 ## Finding code and tests
 
 | Change | Start here | Related tests | Check from the repository root |

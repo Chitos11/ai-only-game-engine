@@ -51,6 +51,7 @@ public sealed class Frame2D
 
     public int Width { get; private set; }
     public int Height { get; private set; }
+    public SpriteImages? Images { get; init; }
     public int Count => _commands.Count;
     public DrawCommand this[int index] => _commands[index];
 
@@ -198,10 +199,20 @@ public sealed class Frame2D
     public void Sprite(string image, RectangleF source, RectangleF destination,
         bool flipX = false, bool flipY = false, Color? tint = null)
     {
+        Images?.Resolve(image, source, Count, _scope?.Entity);
         if (string.IsNullOrWhiteSpace(image)) throw Error("image");
         CheckBox(source, "source.");
         Add(new(Shape.Sprite, destination, tint ?? Color.White)
             { Image = image, Source = source, FlipX = flipX, FlipY = flipY });
+    }
+
+    /// <summary>Draw a whole manifest image or a named region, e.g. hero/idle.</summary>
+    public void SpriteRegion(string name, RectangleF destination, bool flipX = false, bool flipY = false, Color? tint = null)
+    {
+        var area = Images?.Resolve(name, null, Count, _scope?.Entity)
+            ?? throw new SpriteImageException(Count, _scope?.Entity, name, [], "no image manifest");
+        Add(new(Shape.Sprite, destination, tint ?? Color.White)
+            { Image = area.Image, Source = area.Source, FlipX = flipX, FlipY = flipY });
     }
 
     private void Add(DrawCommand command)

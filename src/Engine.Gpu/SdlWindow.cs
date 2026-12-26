@@ -29,10 +29,10 @@ public static class SdlWindow
         InputProfile<TInput> profile,
         Func<TGame, Recording<TInput>?, Action<string>, PlaySession<TGame, TInput>> start,
         Func<IReadOnlyDictionary<string, string>>? sounds = null, Action<FrameDevice>? registerImages = null,
-        Action<FrameDevice, Func<TGame>>? registerScene = null)
+        Action<FrameDevice, Func<TGame>>? registerScene = null, ImageProfile? images = null)
         where TGame : Simulation<TInput> where TInput : struct =>
         new("sdl", (game, sync, warn) => new SdlWindow<TGame, TInput>(game, title, canvas, profile, start,
-            sounds?.Invoke(), registerImages, sync, warn, registerScene));
+            sounds?.Invoke(), registerImages, sync, warn, registerScene, images?.Load()));
 }
 
 internal sealed class SdlWindow<TGame, TInput> : IPlayWindow<TGame, TInput>
@@ -46,7 +46,7 @@ internal sealed class SdlWindow<TGame, TInput> : IPlayWindow<TGame, TInput>
     readonly Gamepads pads;
     readonly SdlAudio? audio;
     readonly FixedStepClock clock;
-    readonly Frame2D frame = new();
+    readonly Frame2D frame;
     readonly Stopwatch watch = new();
     readonly TGame initial;
     PlaySession<TGame, TInput>? session;
@@ -71,8 +71,9 @@ internal sealed class SdlWindow<TGame, TInput> : IPlayWindow<TGame, TInput>
     internal SdlWindow(TGame game, string title, Size canvas, InputProfile<TInput> profile,
         Func<TGame, Recording<TInput>?, Action<string>, PlaySession<TGame, TInput>> start,
         IReadOnlyDictionary<string, string>? sounds, Action<FrameDevice>? registerImages, bool sync, Action<string> warn,
-        Action<FrameDevice, Func<TGame>>? registerScene)
+        Action<FrameDevice, Func<TGame>>? registerScene, SpriteImages? images = null)
     {
+        frame = new Frame2D { Images = images };
         initial = game;
         syncRequested = sync;
         this.canvas = canvas;
@@ -86,6 +87,7 @@ internal sealed class SdlWindow<TGame, TInput> : IPlayWindow<TGame, TInput>
         NextFrame = Elapsed;
         Surface = new(title, canvas, sync, warn, device =>
         {
+            device.RegisterImages(images);
             registerImages?.Invoke(device);
             registerScene?.Invoke(device, () => Game);
         });

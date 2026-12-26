@@ -161,6 +161,16 @@ public sealed partial class FrameDevice : IDisposable
         }
     }
 
+    internal void RegisterImages(SpriteImages? sprites)
+    {
+        if (sprites == null) return;
+        foreach (var sheet in sprites.Entries)
+        {
+            var image = sheet.Pixels;
+            RegisterImage(sheet.Name, image.Width, image.Height, image.Rgba.Span);
+        }
+    }
+
     /// <summary>Copy straight-alpha RGBA8 data. Each name is registered once for this device's lifetime.</summary>
     public void RegisterImage(string name, int width, int height, ReadOnlySpan<byte> rgba)
     {

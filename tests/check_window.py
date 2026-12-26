@@ -120,6 +120,17 @@ def game(tool, template, project):
     desktop.write_text(body.replace("window.Run();", "window.Shown += (_, _) => WindowDriver.Desktop(window);\n        window.Run();"),
                        encoding="utf-8")
     if template == "starter":
+        # The existing restart and device-loss sequences must retain the original manifest and pixels.
+        from check_images import add_strip
+        add_strip(project)
+        demo = project / "DemoFrame.cs"
+        source = demo.read_text(encoding="utf-8")
+        assert source.count("frame.Text(") == 1
+        demo.write_text(source.replace("frame.Text(", """
+        var sprite = game.Tick == 4 && Environment.GetEnvironmentVariable("PROBE_FAULT") == "image"
+            ? "hero/missing-image" : "hero/idle";
+        frame.SpriteRegion(sprite, new(8, 8, 16, 8));
+        frame.Text("""), encoding="utf-8")
         for name, marker, fault in (("Demo.cs", "if (input.Right)", "update"),
                                     ("DemoFrame.cs", "frame.Begin(", "draw")):
             file = project / name
@@ -163,12 +174,14 @@ def game(tool, template, project):
         assert json.loads(legacy.read_bytes()) == json.loads(path.read_bytes())
         print(template, "WinForms default and SDL recordings matched")
     if template == "starter":
-        for fault in ("lost", "draw", "update"):
+        for fault in ("lost", "draw", "update", "image"):
             path = project / (fault + ".json")
             failure = json.loads(run(*play, "--vsync", "false", "--record", path, code=3,
                                      env=dict(os.environ, PROBE_FAULT=fault)))
             assert failure["phase"] == "play" and failure["tick"] == 4 and failure["recordingSaved"], failure
             assert fault in failure["error"], failure
+            if fault == "image":
+                assert failure["image"] == "hero/missing-image" and "hero/idle" in failure["allowed"], failure
             assert json.loads(run(original, "run", "--replay", path))["tick"] == 4
         result = json.loads(run(*play, "--vsync", "false"))
         assert not result["vsync"] or any("VSync" in warning for warning in result.get("warnings", []))

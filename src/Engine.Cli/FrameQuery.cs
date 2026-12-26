@@ -14,7 +14,7 @@ internal static class FrameQuery
         "transforms, clips and styles. Use --groups true to summarize by entity and name without --detail. " + SpritePicking;
 
     public static object Read<TGame, TInput>(TGame game, Action<TGame, Frame2D> draw,
-        Dictionary<string, string> options) where TGame : Simulation<TInput> where TInput : struct
+        Dictionary<string, string> options, SpriteImages? images = null) where TGame : Simulation<TInput> where TInput : struct
     {
         int Number(string key, int fallback)
         {
@@ -42,7 +42,7 @@ internal static class FrameQuery
         string? entity = options.GetValueOrDefault("--entity"), name = options.GetValueOrDefault("--name");
         if (entity != null) game.World.Find(entity);
 
-        var frame = Record<TGame, TInput>(game, draw, out bool hashChecked);
+        var frame = Record<TGame, TInput>(game, draw, out bool hashChecked, images);
         if (groups) return Summarize(frame, game.Tick, hashChecked, entity, name, at, from, limit);
 
         int matched = 0;
@@ -66,14 +66,15 @@ internal static class FrameQuery
         };
     }
 
-    public static Frame2D Record<TGame, TInput>(TGame game, Action<TGame, Frame2D> draw, out bool hashChecked)
+    public static Frame2D Record<TGame, TInput>(TGame game, Action<TGame, Frame2D> draw, out bool hashChecked,
+        SpriteImages? images = null)
         where TGame : Simulation<TInput> where TInput : struct
     {
         string? before;
         try { before = game.StateHash(); }
         catch (InvalidDataException) { before = null; } // Legacy games can have unregistered state.
         hashChecked = before != null;
-        return Record<TGame, TInput>(game, draw, before, new Frame2D());
+        return Record<TGame, TInput>(game, draw, before, new Frame2D { Images = images });
     }
 
     // perf has already measured this hash, so it can also be used for the mutation check.
