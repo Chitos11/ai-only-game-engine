@@ -49,6 +49,12 @@ internal static partial class Program
         }
         return new(() => game, Step, Restart, (current, frame) => SkyFrame.Draw(current, frame, paused, pointer, muted))
         {
+            Replace = (next, inputs) =>
+            {
+                track = Sounds.Start(next);
+                (game, tape) = (next, inputs);
+                clicked = false;
+            },
             Click = position => clicked = SkyFrame.Pause.Contains(position),
             Pointer = position => pointer = position
         };
@@ -62,6 +68,7 @@ internal static partial class Program
         Controls = Controls,
         Sounds = Sounds,
         Load = SkyGame.Load,
+        LoadSceneText = (json, _) => new SkyGame(json),
         Inspect = (game, id) => game.Snapshot(id),
         DrawFrame = (game, frame) => SkyFrame.Draw(game, frame),
         Render = Offscreen.Command<SkyGame>((device, game) => Scene(device, () => game)),

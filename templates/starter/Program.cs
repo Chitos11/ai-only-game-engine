@@ -28,7 +28,10 @@ internal static partial class Program
             game = game.Restart();
             tape?.Clear();
         }
-        return new(() => game, Step, Restart, DemoFrame.Draw);
+        return new(() => game, Step, Restart, DemoFrame.Draw)
+        {
+            Replace = (next, inputs) => (game, tape) = (next, inputs)
+        };
     }
 
     [STAThread]
@@ -39,6 +42,7 @@ internal static partial class Program
         Images = Images,
         RegisterComponents = Demo.RegisterComponents,
         Load = file => new Demo(File.ReadAllText(file)),
+        LoadSceneText = (json, _) => new Demo(json),
         Inspect = (game, id) => game.Snapshot(id),
         Render = Engine.Gpu.Offscreen.Command(),
         DrawFrame = DemoFrame.Draw,

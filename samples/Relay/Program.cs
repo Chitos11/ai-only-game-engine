@@ -44,6 +44,13 @@ internal static partial class Program
         }
         return new(() => game, Step, Restart, RelayFrame.Draw)
         {
+            Replace = (next, inputs) =>
+            {
+                track = Sounds.Start(next);
+                (game, tape) = (next, inputs);
+                motion.Clear();
+                started = game.Tick != 0;
+            },
             DrawBetweenTicks = (frame, fraction) => RelayFrame.Draw(game, frame, motion, fraction)
         };
     }
@@ -56,6 +63,7 @@ internal static partial class Program
         Sounds = Sounds,
         RegisterComponents = RelayGame.RegisterComponents,
         Load = RelayGame.Load,
+        LoadSceneText = (json, _) => new RelayGame(json),
         Inspect = (game, id) => game.Snapshot(id),
         Render = Engine.Gpu.Offscreen.Command(),
         DrawFrame = RelayFrame.Draw,

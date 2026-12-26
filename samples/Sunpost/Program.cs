@@ -117,6 +117,13 @@ internal static partial class Program
         string Note() => remaining > 0 ? note : "";
         return new(() => game, Step, Restart, (current, frame) => CityFrame.Draw(current, frame, paused, pointer, Note()))
         {
+            Replace = (next, inputs) =>
+            {
+                track = Sounds.Start(next);
+                (game, tape) = (next, inputs);
+                motion.Clear();
+                clicked = false;
+            },
             Click = position => clicked = CityFrame.Pause.Contains(position),
             Pointer = position => pointer = position,
             DrawBetweenTicks = (frame, fraction) => CityFrame.Draw(game, frame, paused, pointer, Note(), motion, fraction)
@@ -131,6 +138,7 @@ internal static partial class Program
         Controls = Controls,
         Sounds = Sounds,
         Load = CourierGame.Load,
+        LoadSceneText = (json, _) => new CourierGame(json),
         Inspect = (game, id) => game.Snapshot(id),
         Render = Offscreen.Command(Images),
         Window = SdlWindow.Command<CourierGame, Input>("SUNPOST", CityFrame.Size, Controls, CreateSession, Sounds.Load, Images),

@@ -11,8 +11,10 @@ namespace Engine.Gpu;
 
 /// <summary>One game's play rules shared by desktop hosts, including replacement of the game on restart.</summary>
 public sealed record PlaySession<TGame, TInput>(Func<TGame> Current, Action<ControlState, TInput> Step,
-    Action Restart, Action<TGame, Frame2D> DrawFrame)
+    Action Restart, Action<TGame, Frame2D> DrawFrame) where TInput : struct
 {
+    /// <summary>Install a verified round. Prepare fallible resources before assigning either reference.</summary>
+    public Action<TGame, Recording<TInput>>? Replace { get; init; }
     public Action<Frame2D, double>? DrawBetweenTicks { get; init; }
     public Action<PointF>? Click { get; init; }
     public Action<PointF?>? Pointer { get; init; }
@@ -35,7 +37,7 @@ public static class SdlWindow
             sounds?.Invoke(), registerImages, sync, warn, registerScene, images?.Load()));
 }
 
-internal sealed class SdlWindow<TGame, TInput> : IPlayWindow<TGame, TInput>
+internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>
     where TGame : Simulation<TInput> where TInput : struct
 {
     readonly Size canvas;
@@ -50,6 +52,7 @@ internal sealed class SdlWindow<TGame, TInput> : IPlayWindow<TGame, TInput>
     readonly Stopwatch watch = new();
     readonly TGame initial;
     PlaySession<TGame, TInput>? session;
+    SceneWatch<TGame, TInput>? scenes;
     bool focused = true, minimized;
     PointF? click;
     int stopping;
@@ -156,16 +159,48 @@ internal sealed class SdlWindow<TGame, TInput> : IPlayWindow<TGame, TInput>
         return true;
     }
 
+    public void Watch(SceneWatch<TGame, TInput> changes)
+    {
+        session = start(initial, changes.Recording, name => audio?.Play(name));
+        if (session.Replace == null)
+            throw new ArgumentException("This game must implement PlaySession.Replace to use --watch.");
+        scenes = changes;
+    }
+
     public void Play(Recording<TInput>? tape)
     {
-        session = start(initial, tape, name => audio?.Play(name));
+        session ??= start(initial, tape, name => audio?.Play(name));
         watch.Restart();
         while (Volatile.Read(ref stopping) == 0)
         {
             long startFrame = Stopwatch.GetTimestamp();
             TimeSpan elapsed = NextFrame();
             if (!Events()) return;
-            if (!focused || minimized)
+            bool redraw = false;
+            if (scenes != null && scenes.Pump(Environment.TickCount64, session.Replace!))
+            {
+                // Replay uses Simulation.Step directly. No live input, sound rules or catch-up time.
+                if (focused && !minimized)
+                {
+                    input.Update(pads.Current);
+                    if (input.State.Pressed("close")) return;
+                    input.State.ClearEdges();
+                }
+                click = null;
+                clock.Reset();
+                if (scenes.Replaying)
+                {
+                    audio?.Pump();
+                    Delay(1);
+                    watch.Restart();
+                    continue;
+                }
+                watch.Restart();
+                elapsed = TimeSpan.Zero;
+                // Show the edited scene even if the editor still has keyboard focus.
+                redraw = true;
+            }
+            if ((!focused && !redraw) || minimized)
             {
                 audio?.Pump();
                 Delay(16);

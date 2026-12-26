@@ -49,6 +49,39 @@ def city_test(app, project):
     print("SUNPOST clicks, pause, mute, save, resume and unavailable storage passed")
 
 
+def check_watch(app, original, project):
+    level = (project / "data/level.json").read_text(encoding="utf-8")
+    for case in ("edit", "internal", "close"):
+        scene, record = project / f"{case}-level.json", project / f"{case}-record.json"
+        scene.write_text(level, encoding="utf-8")
+        env = dict(os.environ, PROBE_WATCH=str(scene))
+        if case == "close":
+            env["PROBE_CLOSE"] = "1"
+        args = ["dotnet", app, "play", "--renderer", "sdl", "--scene", scene, "--watch", "true"]
+        if case != "internal":
+            args.extend(["--record", record])
+        p = subprocess.run(args, encoding="utf-8", env=env, capture_output=True, timeout=60)
+        assert p.returncode == 0 and len(p.stdout.splitlines()) == 1, (p.stdout, p.stderr)
+        end = json.loads(p.stdout)
+        if case == "close":
+            assert not p.stderr and end["tick"] == 36000 and end["state"]["goal"] == 120, end
+            scene.write_text(level, encoding="utf-8")
+        else:
+            ok, bad = map(json.loads, p.stderr.splitlines())
+            assert ok["ok"] and ok["tick"] == 60 and not ok["finished"] and ok["hash"] == end["hash"]
+            assert not bad["ok"] and bad["errors"] and scene.read_text() == "{"
+            assert end["state"]["goal"] == 240 and end["state"]["x"] == 60
+            scene.write_text(level.replace('"goal": 120', '"goal": 240'), encoding="utf-8")
+            assert json.loads(run(original, "validate", "--scene", scene))["sceneHash"] == ok["sceneHash"]
+        if case == "internal":
+            assert "recording" not in end
+            continue
+        args = ["--replay", record, "--scene", scene]
+        assert json.loads(run(original, "run", *args))["state"] == end["state"]
+        assert json.loads(run(original, "snapshot", *args))["hash"] == end["hash"]
+    print("watch SDL pixels, result lines, internal inputs, replay and close during 36000 ticks passed")
+
+
 def game(tool, template, project):
     module = template == "action2d"
     run(tool, "new", "--name", "TestGame", "--template", "sunpost" if module else template, "--out", project,
@@ -121,6 +154,22 @@ def game(tool, template, project):
                        encoding="utf-8")
     if template == "starter":
         # The existing restart and device-loss sequences must retain the original manifest and pixels.
+        shutil.copyfile("tests/WindowWatch.cs", project / "WindowWatch.cs")
+        code = program.read_text(encoding="utf-8")
+        code = code.replace("        void Step(", """
+        if (Environment.GetEnvironmentVariable("PROBE_CLOSE") != null)
+            for (int i = 0; i < 36000; i++) { var input = new Input(i == 0); tape!.Append(input); game.Step(input); }
+        void Step(""")
+        program.write_text(code, encoding="utf-8")
+        simulation = project / "Demo.cs"
+        source = simulation.read_text(encoding="utf-8")
+        simulation.write_text(source.replace("if (input.Right)", """
+        if (Tick == 300 && Goal == 240 && Environment.GetEnvironmentVariable("PROBE_CLOSE") != null)
+        {
+            var quit = new SDL3.SDL.Event { Type = (uint)SDL3.SDL.EventType.Quit };
+            SDL3.SDL.PushEvent(ref quit);
+        }
+        if (input.Right)"""), encoding="utf-8")
         from check_images import add_strip
         add_strip(project)
         demo = project / "DemoFrame.cs"
@@ -143,6 +192,17 @@ def game(tool, template, project):
     elif template == "relay":
         shutil.copyfile("tests/WindowRelay.cs", project / "WindowRelay.cs")
     shutil.copyfile("tests/WindowDriver.cs", project / "WindowDriver.cs")
+    if template == "starter":
+        driver = project / "WindowDriver.cs"
+        source = driver.read_text(encoding="utf-8")
+        driver.write_text(source.replace("            return host;", """
+            if (Environment.GetEnvironmentVariable("PROBE_WATCH") is string file)
+                Watch((SdlWindow<Starter.Demo, Starter.Input>)(object)host, file, Key);
+            return host;"""), encoding="utf-8")
+        source = program.read_text(encoding="utf-8")
+        program.write_text(source.replace(".RunApp(args)", """.RunApp(args, error:
+        Environment.GetEnvironmentVariable("PROBE_WATCH") == null ? null : new WindowDriver.Output(Console.Error))"""),
+                           encoding="utf-8")
     run("build", project, "-c", "Release", "-p:AssemblyName=GpuProbe")
     if os.name != "nt":
         run("build", project, "-c", "Release", "-p:AssemblyName=GpuProbe", "-p:EngineHeadless=false")
@@ -174,6 +234,7 @@ def game(tool, template, project):
         assert json.loads(legacy.read_bytes()) == json.loads(path.read_bytes())
         print(template, "WinForms default and SDL recordings matched")
     if template == "starter":
+        check_watch(app, original, project)
         for fault in ("lost", "draw", "update", "image"):
             path = project / (fault + ".json")
             failure = json.loads(run(*play, "--vsync", "false", "--record", path, code=3,

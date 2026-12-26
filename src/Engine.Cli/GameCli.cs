@@ -35,6 +35,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     public required Func<string, TGame> Load { get; init; }
     /// <summary>Optional loader for games that initialize engine.random from a CLI or replay seed.</summary>
     public Func<string, long, TGame>? LoadWithSeed { get; init; }
+    /// <summary>Opt in to scene watching by constructing a fresh game from the exact JSON text and seed.</summary>
+    public Func<string, long, TGame>? LoadSceneText { get; init; }
     public required Func<TGame, string?, object> Inspect { get; init; }
     /// <summary>Use the game's registration method to discover components without loading a scene.</summary>
     public Action<ComponentRegistry>? RegisterComponents { get; init; }
@@ -60,7 +62,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         var diagnostics = new ReplayDiagnostics();
         try
         {
-            var result = Execute(args, diagnostics);
+            var result = Execute(args, diagnostics, error);
             string json = diagnostics.Serialize(result);
             if (args.FirstOrDefault() is "frame" or "input" or "sound" or "perf" or "scene" or "images" ||
                 args.FirstOrDefault() == "validate" && Images?.Load().Entries.Count > 0) output.Write(json + "\n");
@@ -125,14 +127,16 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         (!IsInputError(ex) || Simulation<TInput>.FailedTick(ex) != null);
 
     private static object PlayRecorded(TGame game, PendingFile target, ReplayMetadata initial,
-        Action<TGame, Recording<TInput>?> play, IGameView<TGame, TInput>? view)
+        Action<TGame, Recording<TInput>?> play, IGameView<TGame, TInput>? view, SceneWatch<TGame, TInput>? watch)
     {
-        var recording = new Recording<TInput>();
+        var recording = watch?.Recording ?? new Recording<TInput>();
         Exception? failure = null;
         try
         {
             try { play(game, recording); }
             catch (Exception ex) when (ex is not OutOfMemoryException) { failure = ex; }
+            // A successful edit can finish earlier, replacing both the tape and the initial metadata.
+            if (watch != null) (recording, initial) = (watch.Recording, watch.Metadata);
             new Replay<TInput>(recording.Segments.ToArray(), initial).Write(target.Stream);
             target.Publish();
         }
@@ -148,7 +152,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             new { ok = true, recording = path, ticks = recording.Ticks, renderer = view.Info };
     }
 
-    private object Execute(string[] args, ReplayDiagnostics diagnostics)
+    private object Execute(string[] args, ReplayDiagnostics diagnostics, TextWriter? error = null)
     {
         var commands = new Dictionary<string, string[]>
         {
@@ -219,6 +223,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 throw new ArgumentException($"'{command}' requires a Windows build with presentation support.");
             throw new ArgumentException($"Unknown command '{command}'. Use --help.");
         }
+        // Keep existing machine-readable help and describe output byte-compatible.
+        if (command == "play") allowed = [.. allowed, "--watch"];
         var options = new Dictionary<string, string>();
         for (int i = 1; i < args.Length; i += 2)
         {
@@ -232,6 +238,20 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             if (!options.TryAdd(key, args[i + 1])) throw new ArgumentException($"Duplicate option '{key}'.");
         }
 
+        bool watch = false;
+        if (options.TryGetValue("--watch", out var value))
+        {
+            const string example = "Try play --renderer sdl --scene data/level.json --watch true.";
+            if (!bool.TryParse(value, out watch))
+                throw new ArgumentException($"Expected --watch true or false. {example}");
+            if (!options.ContainsKey("--scene"))
+                throw new ArgumentException($"--watch requires an explicit --scene FILE. {example}");
+            string? mode = options.GetValueOrDefault("--renderer");
+            if (Window?.Name != "sdl" || (mode != null ? mode != "sdl" : Play != null || OpenView != null))
+                throw new ArgumentException($"--watch requires the SDL window. {example}");
+            if (watch && LoadSceneText == null)
+                throw new ArgumentException("This game must supply LoadSceneText to use --watch.");
+        }
         if (command == "render" && options.TryGetValue("--renderer", out var renderer) && renderer != Window?.Name)
             throw new ArgumentException($"Expected --renderer {Window?.Name} for render.");
         if (command == "describe")
@@ -302,7 +322,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             StartGame(command, options, new ReplayDiagnostics(), requestedSeed, perf: new(frame, warmup: true));
             return StartGame(command, options, new ReplayDiagnostics(), requestedSeed, perf: new(frame, warmup: false));
         }
-        return StartGame(command, options, diagnostics, requestedSeed);
+        return StartGame(command, options, diagnostics, requestedSeed, watchOutput: watch ? error : null);
     }
 
     private VerificationSummary VerifyCases(string path, string? selected)
@@ -352,7 +372,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
 
     private object StartGame(string command, Dictionary<string, string> options, ReplayDiagnostics diagnostics,
         long? requestedSeed, TraceFile? before = null, VerificationCase<TInput>? test = null,
-        JsonArray? observations = null, PerfQuery? perf = null)
+        JsonArray? observations = null, PerfQuery? perf = null, TextWriter? watchOutput = null)
     {
         // Resolve the recording before construction so the loader gets the right seed and a
         // changed scene is diagnosed even if it no longer passes game-specific validation.
@@ -368,7 +388,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         long seed = recorded?.Seed ?? requestedSeed ?? 0;
         string scene = options.GetValueOrDefault("--scene", DefaultScene);
         string? hash = null;
-        if (recorded != null || options.ContainsKey("--record") || command is "trace" or "diff" ||
+        if (recorded != null || (options.ContainsKey("--record") && watchOutput == null) || command is "trace" or "diff" ||
             command == "validate" && replay == null)
         {
             // Some legacy loaders accept a logical scene name without a backing file.
@@ -378,15 +398,22 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         }
 
         TGame game;
-        try { game = LoadWithSeed == null ? Load(scene) : LoadWithSeed(scene, seed); }
+        SceneWatch<TGame, TInput>? watch = null;
+        try
+        {
+            if (watchOutput != null)
+                watch = new(scene, seed, LoadSceneText!, watchOutput, out game, DrawFrame == null ? null :
+                    next => FrameQuery.Record<TGame, TInput>(next, DrawFrame, out _, Images?.Load()));
+            else game = LoadWithSeed == null ? Load(scene) : LoadWithSeed(scene, seed);
+        }
         catch (Exception ex) when (IsGameError(ex)) { throw new GameFailure(ex, 0, "load"); }
 
         try
         {
-            var initial = hash == null ? null : ReplayMetadata.Capture(game, hash);
+            var initial = watch?.Metadata ?? (hash == null ? null : ReplayMetadata.Capture(game, hash));
             if (recorded != null) diagnostics.CheckGame(recorded, initial!);
             return RunGame(game, command, options, replay?.Inputs ?? test?.Inputs ?? [], initial, diagnostics, before,
-                test, observations, perf);
+                test, observations, perf, watch);
         }
         catch (Exception ex) when (IsGameError(ex))
         {
@@ -396,7 +423,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
 
     private object RunGame(TGame game, string command, Dictionary<string, string> options,
         Segment<TInput>[] replay, ReplayMetadata? initial, ReplayDiagnostics diagnostics, TraceFile? before,
-        VerificationCase<TInput>? test, JsonArray? observations, PerfQuery? perf)
+        VerificationCase<TInput>? test, JsonArray? observations, PerfQuery? perf, SceneWatch<TGame, TInput>? watch)
     {
         if (command == "scene") return SceneQuery.Read(game, options);
         if (command is "inspect" or "snapshot" or "trace" or "diff" && game.Components.Count == 0)
@@ -448,6 +475,12 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 FrameQuery.Record<TGame, TInput>(game, DrawFrame, out _, Images.Load());
             using var pending = target == null ? null : new PendingFile(target, "--record");
             using var window = interactive ? Window!.Open(game, sync, message => diagnostics.Warn("play", message)) : null;
+            if (watch != null)
+            {
+                if (window is not ISceneWindow<TGame, TInput> editable)
+                    throw new ArgumentException("This window cannot replace its game for --watch.");
+                editable.Watch(watch);
+            }
             using var view = interactive ? null : CreateView();
             Action<TGame, Recording<TInput>?> play = window != null ? (_, tape) => window.Play(tape) :
                 view == null ? Play! : view.Play;
@@ -467,14 +500,14 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             }
             if (pending == null)
             {
-                try { play(game, null); }
+                try { play(game, watch?.Recording); }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
                     throw new GameFailure(ex, Simulation<TInput>.FailedTick(ex) ?? window?.Game.Tick ?? game.Tick, "play");
                 }
                 return Result(view == null ? new { ok = true } : new { ok = true, renderer = view.Info });
             }
-            return Result(PlayRecorded(game, pending, initial!, play, view));
+            return Result(PlayRecorded(game, pending, initial!, play, view, watch));
         }
         string? path = options.GetValueOrDefault("--out");
         if (command == "render" && !string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase))

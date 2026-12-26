@@ -262,34 +262,36 @@ internal static class Program
 
             dotnet run -c Release -- perf --replay data/win.json
 
-        Use new filenames. Before edits, record a trace. Keep scene data, inputs and seeds private.
+        Trace before edits to a new file. Keep scenes, inputs and seeds private.
 
             dotnet run -- trace --replay data/win.json --out before.jsonl
 
-        Find the first change after editing. Exit 0 means a match.
+        Find the first change. Exit 0 means a match.
 
             dotnet run -- diff --before before.jsonl --replay data/win.json
 
-        Draft a local issue if the engine blocks development.
+        Draft a local engine issue.
 
             dotnet run -- report --out issue.md
 
         Read [REPORTING.md](REPORTING.md), redact private details and check for duplicates.
         Only with permission, submit through {{IssueReport.Form}}
 
-        Publish a Release build to a fresh sibling directory.
+        Publish to a new sibling directory.
 
             dotnet publish -c Release -o ../game-build
 
-        On Linux desktop use play [--record round.json]. Alt+Enter toggles fullscreen.
+        SDL is the Linux default. Alt+Enter toggles fullscreen. Use --vsync false to disable sync.
+        Live edits replay inputs and log JSON to stderr.
+        `dotnet run -- play --renderer sdl --scene data/level.json --watch true`
 
         ## Windows
 
-        Use play --renderer sdl [--vsync false] for SDL. Record the last round.
+        Record the last round on both systems.
 
             dotnet run -- play --record round.json
 
-        Capture a frame with the desktop renderer.
+        Capture a desktop frame.
 
             dotnet run -- capture --replay data/win.json --ticks 15 --out preview.png
 
