@@ -72,7 +72,7 @@ public sealed class AgentTests : IDisposable
         var rules = fields.GetProperty("resources").GetProperty("properties").GetProperty("relay.rules");
         Assert.Equal(600, rules.GetProperty("properties").GetProperty("speed").GetProperty("maximum").GetInt32());
         Assert.DoesNotContain("relay.progress", scene.GetRawText());
-        var components = fields.GetProperty("entities").GetProperty("items").GetProperty("properties")
+        var components = fields.GetProperty("entities").GetProperty("items").GetProperty("else").GetProperty("properties")
             .GetProperty("components").GetProperty("properties");
         Assert.Equal(["kind"], components.GetProperty("relay.actor").GetProperty("required")
             .EnumerateArray().Select(x => x.GetString()));

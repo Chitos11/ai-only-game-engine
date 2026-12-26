@@ -57,6 +57,8 @@ public sealed partial class ComponentRegistry
             root.TryGetProperty("types", out _types);
             if (!root.TryGetProperty("format", out _))
                 _errors.Add(new("$.format"), "Required scene format is missing. Use format 1.");
+            // Definitions and references may occur in either order.
+            if (root.TryGetProperty("prefabs", out var prefabs)) ReadPrefabs(prefabs);
             foreach (var (key, data, location) in Fields(root, new("$")))
             {
                 switch (key)
@@ -65,6 +67,7 @@ public sealed partial class ComponentRegistry
                         if (!Integer(data, 1)) _errors.Add(location, "Expected scene format 1.");
                         break;
                     case "types": ReadMap(data, location, null); break;
+                    case "prefabs": break;
                     case "resources": ReadMap(data, location, true); break;
                     case "entities": ReadEntities(data, location); break;
                     default:
@@ -122,6 +125,15 @@ public sealed partial class ComponentRegistry
                 at = at with { Entity = id };
                 bool validId = !string.IsNullOrWhiteSpace(id);
                 Entity? entity = validId && _errors.RegisterEntity(at) ? _world.Spawn(id!) : null;
+                if (item.TryGetProperty("prefab", out _))
+                {
+                    var layer = ReadLayer(item, at, isEntity: true);
+                    if (!hasId) _errors.Add(at.Field("id"), "Missing entity ID.");
+                    else if (!validId) _errors.Add(at.Field("id"), "Expected a non-empty string ID.");
+                    else if (entity == null) _errors.Add(at.Field("id"), "Duplicate entity ID.");
+                    InstallLayer(layer, entity);
+                    continue;
+                }
                 foreach (var (key, field, child) in Fields(item, at))
                 {
                     switch (key)
@@ -131,6 +143,7 @@ public sealed partial class ComponentRegistry
                             else if (entity == null) _errors.Add(child, "Duplicate entity ID.");
                             break;
                         case "components": ReadMap(field, child, false, entity); break;
+                        case "remove": _errors.Add(child, "Removal requires a base prefab."); break;
                         default: _errors.Add(child, "Unknown entity field.", ["id", "components"]); break;
                     }
                 }
@@ -142,6 +155,14 @@ public sealed partial class ComponentRegistry
 
         // null selects the shared version map, true resources, false entity components.
         private void ReadMap(JsonElement map, SceneLocation parent, bool? resource, Entity? entity = null)
+        {
+            foreach (var (entry, data, at) in Entries(map, parent, resource))
+                if (ReadValue(entry, data, at) is { } value && (entry.Resource || entity != null))
+                    entry.Install(_world, entity, value);
+        }
+
+        private IEnumerable<(Entry Entry, JsonElement Data, SceneLocation At)> Entries(
+            JsonElement map, SceneLocation parent, bool? resource)
         {
             foreach (var (name, data, at) in Fields(map, parent, names: true))
             {
@@ -167,8 +188,7 @@ public sealed partial class ComponentRegistry
                 if (entry.Version != 1 && (_types.ValueKind != JsonValueKind.Object || !_types.TryGetProperty(name, out _)))
                     _errors.Add(at, $"Missing version defaults to 1. Set types['{name}'] to {entry.Version}.");
 
-                if (ReadValue(entry, data, at) is { } value && (entry.Resource || entity != null))
-                    entry.Install(_world, entity, value);
+                yield return (entry, data, at);
             }
         }
     }

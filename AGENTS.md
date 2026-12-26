@@ -3,7 +3,7 @@
 Work from the repository root with the .NET 10 SDK. Windows and Linux use the same projects. Both support `describe`, `validate`, `run`, `verify`, `inspect`, `snapshot`, `trace`, `diff` and `report`. Use `play` or `play --record round.json` with any template on a Linux desktop. Use `render --out frame.png` on either x64 platform. Windows keeps its default window and supports `capture`. Choose `play --renderer sdl` on Windows for the same SDL window.
 
 1. Read [README](README.md) and the sample [game rules](samples/Relay.Game/RelayGame.cs). For an engine change, first run `dotnet test tests/Engine.Tests -c Release`.
-2. Run `dotnet run --project samples/Relay -- --help` for the machine-readable command list. Pass `--scene` to validate a file directly. Use `run --replay FILE --ticks N --entity ID` to inspect one entity at a specific tick.
+2. Run `dotnet run --project samples/Relay -- --help` for the machine-readable command list. Pass `--scene` to validate a file directly. Use [`scene --entity ID`](docs/scene-prefabs.md) for prefab sources and `run --replay FILE --ticks N --entity ID` for a specific tick.
 3. Reproduce a problem with the smallest scene and input sequence. Compare the first divergent tick with the preceding tick. A successful CLI invocation can still report a loss in `state.status`.
 4. If a change is in scope, add a failing test first. Keep sample-specific logic in the sample. Keep geometry, rendering and Windows dependencies out of Engine.Core.
 

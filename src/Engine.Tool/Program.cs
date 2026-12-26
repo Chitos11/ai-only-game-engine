@@ -203,7 +203,7 @@ internal static class Program
     private static string Instructions(string template) => $$"""
         # Developing this game
 
-        Test edits here with .NET 10.
+        Use .NET 10.
 
             dotnet run -- verify --cases data/cases.json
 
@@ -218,11 +218,11 @@ internal static class Program
 
         ## Linux and Windows
 
-        List keys and schemas.
+        List schemas.
 
             dotnet run -- describe
 
-        Edit data/input.json and update control hints.
+        Edit data/input.json and control hints.
 
             dotnet run -- input --keys D,Space
 
@@ -230,7 +230,11 @@ internal static class Program
 
             dotnet run -- validate --scene data/level.json
 
-        A successful run can still show a loss.
+        Share components with prefabs. Add --entity ID for sources.
+
+            dotnet run -- scene
+
+        Runs can report losses.
 
             dotnet run -- run --replay data/win.json
 
@@ -247,7 +251,7 @@ internal static class Program
 
             dotnet run -- snapshot --replay data/win.json --ticks 15
 
-        Compare CPU costs in Release on the same machine. Bytes vary less than time.
+        Compare Release CPU costs on one machine. Bytes vary less than time.
 
             dotnet run -c Release -- perf --replay data/win.json
 

@@ -16,7 +16,7 @@ GAMES = {
     "Sunpost": {"win": (410, "delivered"), "fall": (103, "fell")},
     "Skyway": {"win": (380, "won"), "fall": (87, "fell")},
 }
-COMMANDS = {"describe", "validate", "run", "verify", "inspect", "snapshot", "trace", "diff", "report", "frame", "input", "perf"}
+COMMANDS = {"describe", "validate", "scene", "run", "verify", "inspect", "snapshot", "trace", "diff", "report", "frame", "input", "perf"}
 
 
 def require(condition, message):
@@ -220,6 +220,28 @@ internal static class PhysicsProbe
 """
 
 
+def prefab_queries(app, level, copy):
+    """Run all three queries on a disposable scene. Compare raw stdout across OSes."""
+    doc = json.loads(level.read_bytes())
+    first = doc["entities"][0]
+    components = first.pop("components")
+    doc["prefabs"] = {"base": {"components": components}, "child": {"prefab": "base"}}
+    first["prefab"] = "child"
+    copy.write_text(json.dumps(doc), encoding="utf-8")
+    cli(app, "validate", "--scene", copy)
+    outputs = []
+    for flags in ([], ["--prefab", "base"], ["--entity", first["id"]]):
+        output = subprocess.check_output(["dotnet", app, "scene", "--scene", copy, *flags], timeout=90)
+        require(output.endswith(b"\n") and output.count(b"\n") == 1, flags)
+        outputs.append(output)
+    summary, prefab, entity = map(json.loads, outputs)
+    require(summary["entityCount"] == len(doc["entities"]) and summary["prefabs"]["base"]["uses"] == 1, summary)
+    require(prefab["components"] == components and prefab["entities"] == [first["id"]], prefab)
+    require(entity["entity"] == first["id"] and set(entity["components"]) == set(components), entity)
+    require(any(path.startswith("$.prefabs['base']") for path in entity["sources"].values()), entity)
+    return hashlib.sha256(b"".join(outputs)).hexdigest()
+
+
 def projects():
     with tempfile.TemporaryDirectory() as temp:
         sdk = Path(temp) / "sdk"
@@ -229,6 +251,7 @@ def projects():
         templates = cli(tool, "templates")["templates"]
         require(set(templates) == {"starter", "relay", "sunpost", "skyway"}, templates)
         manifest = {}
+        queries = {}
         for key in [*templates, "action2d"]:
             project = Path(temp) / ("New " + key)
             template = "sunpost" if key == "action2d" else key
@@ -249,6 +272,7 @@ def projects():
             data = project / "data"
             replay = data / "win.json"
             cli(app, "validate")
+            queries[key] = prefab_queries(app, data / "level.json", Path(temp) / f"{key}-scene.json")
             state = cli(app, "run", "--replay", replay)
             verify(app, data, template == "relay")
             trace = Path(temp) / f"{key}.jsonl"
@@ -258,8 +282,8 @@ def projects():
             build(project, "-p:EngineHeadless=false")
             build(project, "-p:EngineHeadless=true", "--no-restore")
             print(f"{key} passed standalone checks")
-        digest = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
-        print(f"Generated files ({len(manifest)}) and content digest {digest}")
+        digest = hashlib.sha256(json.dumps([manifest, queries], sort_keys=True).encode()).hexdigest()
+        print(f"Generated files ({len(manifest)}) and scene query output ({len(queries)} games) digest {digest}")
         if "GITHUB_OUTPUT" in os.environ:
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                 print(f"projects={digest}", file=output)

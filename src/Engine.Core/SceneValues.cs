@@ -46,7 +46,8 @@ public sealed partial class ComponentRegistry
 
         // Inspect the serializer's actual member names and constructor bindings. Deserializing
         // the whole value first would only report the first bad field in each component.
-        private void CheckInput(JsonElement data, Type type, SceneLocation at, JsonPropertyInfo? property = null)
+        private void CheckInput(JsonElement data, Type type, SceneLocation at, JsonPropertyInfo? property = null,
+            bool partial = false)
         {
             if (data.ValueKind == JsonValueKind.Null)
             {
@@ -69,8 +70,10 @@ public sealed partial class ComponentRegistry
                             info.Properties.Where(p => p.Get != null).Select(p => p.Name).ToArray());
                     else if (member.Set == null && member.AssociatedParameter == null)
                         _errors.Add(child, "Read-only field without a matching constructor argument.");
-                    else CheckInput(field, member.PropertyType, child, member);
+                    else CheckInput(field, member.PropertyType, child, member, partial);
                 }
+                // A later layer can complete an object, but cannot patch an array or dictionary element.
+                if (partial) return;
                 foreach (var member in info.Properties)
                     if (member.Get != null && (member.IsRequired ||
                         member.AssociatedParameter is { HasDefaultValue: false, IsMemberInitializer: false })
@@ -145,7 +148,7 @@ public sealed partial class ComponentRegistry
                     {
                         var child = at.Field(field.Name);
                         if (!actual.TryGetProperty(field.Name, out var found))
-                            _errors.Add(child, "The supplied field was ignored.");
+                            _errors.SuppliedError(child, "The supplied field was ignored.");
                         else
                         {
                             var childType = info.ElementType ?? info.Properties.FirstOrDefault(p => p.Name == field.Name)?.PropertyType;
@@ -165,7 +168,7 @@ public sealed partial class ComponentRegistry
                     Equals(input.Deserialize(type, Json), actual.Deserialize(type, Json))) return;
                 if (JsonElement.DeepEquals(input, actual)) return;
             }
-            _errors.Add(at, "The supplied value was changed or ignored.");
+            _errors.SuppliedError(at, "The supplied value was changed or ignored.");
         }
     }
 }

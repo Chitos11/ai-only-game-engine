@@ -61,7 +61,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         {
             var result = Execute(args, diagnostics);
             string json = diagnostics.Serialize(result);
-            if (args.FirstOrDefault() is "frame" or "input" or "sound" or "perf") output.Write(json + "\n");
+            if (args.FirstOrDefault() is "frame" or "input" or "sound" or "perf" or "scene") output.Write(json + "\n");
             else output.WriteLine(json);
             if (result is VerificationSummary summary) return summary.ExitCode;
             return result is Mismatch or TraceComparison { Ok: false } ? 1 : 0;
@@ -136,6 +136,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             ["report"] = ["--out", "--scene", "--replay", "--checks", "--entity", "--ticks"],
             ["verify"] = ["--scene", "--replay", "--checks", "--entity", "--cases", "--case"],
             ["validate"] = ["--scene", "--replay"],
+            ["scene"] = ["--scene", "--prefab", "--entity", "--from", "--limit"],
             ["perf"] = ["--scene", "--replay", "--ticks"],
             ["run"] = ["--scene", "--replay", "--ticks", "--entity"]
         };
@@ -230,6 +231,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         }
 
         if (command == "input") return InputQuery.Read(Controls!, options);
+        if (command == "scene" && SceneType != null)
+            throw new ArgumentException("This game uses a custom format instead of the common scene format.");
         if (command is "validate" or "play") Controls?.Load();
         if (command is "validate" or "play" or "sound") Sounds?.Load();
 
@@ -370,6 +373,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         Segment<TInput>[] replay, ReplayMetadata? initial, ReplayDiagnostics diagnostics, TraceFile? before,
         VerificationCase<TInput>? test, JsonArray? observations, PerfQuery? perf)
     {
+        if (command == "scene") return SceneQuery.Read(game, options);
         if (command is "inspect" or "snapshot" or "trace" or "diff" && game.Components.Count == 0)
             throw new ArgumentException("This game has no registered components or resources.");
         long ticks = replay.Sum(segment => (long)segment.Ticks);

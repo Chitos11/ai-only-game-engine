@@ -43,7 +43,7 @@ public class SceneVectorTests
             {"demo.path":{"start":{"offset":{"x":0,"y":0}},"points":[]}}
             """));
         Assert.Equal(Vector4.Zero, world.Find("a").Get<PathData>().Tint);
-        var path = registry.DescribeScene()["properties"]!["entities"]!["items"]!["properties"]!
+        var path = registry.DescribeScene()["properties"]!["entities"]!["items"]!["else"]!["properties"]!
             ["components"]!["properties"]!["demo.path"]!;
         static string[] Required(JsonNode node) =>
             node["required"]!.AsArray().Select(x => x!.GetValue<string>()).ToArray();

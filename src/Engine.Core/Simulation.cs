@@ -8,6 +8,7 @@ public abstract class Simulation<TInput>
     private static readonly object FailureKey = new();
     private int _updateDepth;
     private bool _restoring;
+    private string? _sceneSource;
 
     /// <summary>One-based input tick of a failed update, including after a game restart.</summary>
     public static long? FailedTick(Exception error) => error.Data[FailureKey] as long?;
@@ -48,6 +49,15 @@ public abstract class Simulation<TInput>
         if (Tick != 0 || World.NextOrder != 0 || World.Resources.Count != 0)
             throw new InvalidOperationException("Load a scene into a new, empty world.");
         World = Components.CreateWorldFromScene(json, validate);
+        _sceneSource = json;
+    }
+
+    /// <summary>Inspect the common scene at startup, before stepping or restoring the game.</summary>
+    public SceneInspection InspectScene(string? entityId = null)
+    {
+        if (_sceneSource == null) throw new InvalidDataException("This game does not load a common scene.");
+        if (Tick != 0) throw new InvalidOperationException("Inspect the scene at startup.");
+        return Components.InspectScene(_sceneSource, World, entityId);
     }
 
     /// <summary>Capture a complete tick as deterministic UTF-8 JSON. The caller owns the bytes.</summary>
