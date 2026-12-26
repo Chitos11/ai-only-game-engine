@@ -12,16 +12,21 @@ public sealed class SoundProfile<TGame, TInput> where TGame : Simulation<TInput>
     private readonly Func<TGame, SoundRule<TGame>> _start;
     internal IReadOnlyList<string> Names { get; }
 
+    /// <summary>Pure selection at initialization and after each completed step. Null means silence.</summary>
+    public Func<TGame, string?>? Music { get; init; }
+    public Action<string, TGame, Action<string>>? OnEnter { get; init; }
+
     public SoundProfile(string file, string[] names, Func<TGame, SoundRule<TGame>> start)
     {
-        if (names.Length == 0 || names.Any(string.IsNullOrWhiteSpace) || names.Distinct().Count() != names.Length)
+        if (names.Any(string.IsNullOrWhiteSpace) || names.Distinct().Count() != names.Length)
             throw new ArgumentException("Register distinct, non-blank sound names.", nameof(names));
         _file = file;
         Names = Array.AsReadOnly(names.ToArray());
         _start = start;
     }
 
-    public IReadOnlyDictionary<string, string> Load() => SoundFiles.Load(_file, Names);
+    public IReadOnlyDictionary<string, string> Load() => Assets();
+    internal SoundAssets Assets() => SoundFiles.Load(_file, Names);
 
     public Session Start(TGame game) => new(this, game);
 
@@ -33,12 +38,15 @@ public sealed class SoundProfile<TGame, TInput> where TGame : Simulation<TInput>
         private readonly Action<string> _emit;
         private readonly List<string> _requests = [];
         private long _lastTick;
+        private string? _scene;
+        public string? Music { get; private set; }
 
         internal Session(SoundProfile<TGame, TInput> profile, TGame game)
         {
             _game = game;
             _profile = profile;
             _lastTick = game.Tick;
+            _scene = game.Scene;
             _emit = name =>
             {
                 if (!profile.Names.Contains(name))
@@ -49,6 +57,7 @@ public sealed class SoundProfile<TGame, TInput> where TGame : Simulation<TInput>
             {
                 string? before = Hash();
                 _rule = profile._start(game);
+                Music = profile.Music?.Invoke(game);
                 CheckState(_lastTick, before);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -61,7 +70,7 @@ public sealed class SoundProfile<TGame, TInput> where TGame : Simulation<TInput>
         private string? Hash()
         {
             try { return _game.StateHash(); }
-            catch (InvalidDataException) { return null; }
+            catch (InvalidDataException) when (_profile.Music == null) { return null; }
         }
 
         private void CheckState(long tick, string? before)
@@ -81,11 +90,17 @@ public sealed class SoundProfile<TGame, TInput> where TGame : Simulation<TInput>
                 if (tick != _lastTick + 1)
                     throw new InvalidOperationException("Collect sounds after each update and restart the session on load.");
                 bool entering = _game.Scene != null && _game.SceneStartTick == tick;
-                bool check = entering || checkpoint || tick == 1 || tick % _game.TickRate == 0 || _game.Finished;
+                bool check = _profile.Music != null || entering || checkpoint || tick == 1 || tick % _game.TickRate == 0 || _game.Finished;
                 string? before = check ? Hash() : null;
                 _requests.Clear();
-                if (entering) _rule = _profile._start(_game);
+                if (entering)
+                {
+                    _rule = _profile._start(_game);
+                    _profile.OnEnter?.Invoke(_scene!, _game, _emit);
+                }
                 else _rule(_game, _emit);
+                _scene = _game.Scene;
+                Music = _profile.Music?.Invoke(_game);
                 CheckState(tick, before);
                 _lastTick = tick;
                 return _requests;

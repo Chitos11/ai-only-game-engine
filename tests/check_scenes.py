@@ -1,14 +1,16 @@
 """Exercise the documentation and the same four scenes in both CI window jobs."""
+import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 
-def run(*args, code=0):
-    result = subprocess.run(["dotnet", *args], capture_output=True, timeout=120)
+def run(*args, code=0, cwd=None):
+    result = subprocess.run(["dotnet", *args], cwd=cwd, capture_output=True, timeout=120)
     assert result.returncode == code, (args, result.stdout[-900:], result.stderr[-900:])
     return json.loads(result.stderr if code >= 2 else result.stdout)
 
@@ -20,6 +22,10 @@ def install(tool, project, window):
     assert {name for name, body in blocks} == {"Demo.cs", "data/one.json", "data/two.json", "data/list.json"}
     for name, body in blocks:
         (project / name).write_text(body + "\n", encoding="utf-8")
+    music = Path("docs/music.md").read_text(encoding="utf-8")
+    script, entry = re.findall(r"^```(?:python|csharp)\n(.*?)\n```", music, re.M | re.S)
+    subprocess.run([sys.executable, "-c", script], cwd=project, check=True, timeout=20)
+    (project / "Program.cs").write_text(entry + "\n", encoding="utf-8")
     flags = ["-p:EngineHeadless=true"]
     target = "net10.0"
     if window:
@@ -52,8 +58,39 @@ def install(tool, project, window):
     return app
 
 
+def music_checks(app, project):
+    args = ["--scene", "data/list.json", "--replay", "data/win.json"]
+    assert run(app, "validate", *args, cwd=project)["ok"]
+    assert run(app, "verify", "--cases", "data/rooms.json", cwd=project)["count"] == 2
+    data = app.parent / "data"
+    manifest = data / "sounds.json"
+    original = manifest.read_bytes()
+    digests = {}
+    try:
+        for kind in ("wav", "ogg"):
+            if kind == "ogg":
+                shutil.copyfile("tests/audio/probe-44100.ogg", data / "probe.ogg")
+                doc = json.loads(original)
+                doc["music"]["one"].update(file="probe.ogg", loopStart=137)
+                manifest.write_text(json.dumps(doc), encoding="utf-8")
+            first, second = [project / (kind + suffix + ".wav") for suffix in ("", "-again")]
+            result = run(app, "sound", *args, "--out", first, cwd=project)
+            assert result["music"] == [dict(tick=0, name="one"), dict(tick=3, name="two")], result
+            assert result["sounds"] == [dict(tick=3, name="door")], result
+            assert result["mix"]["frames"] == 5600 and result["mix"]["clippedSamples"] == 0, result
+            assert run(app, "sound", *args, "--out", second, cwd=project) == result
+            raw = first.read_bytes()
+            assert raw[:4] == b"RIFF" and raw == second.read_bytes()
+            digests[kind] = hashlib.sha256(raw).hexdigest()
+            print("Music WAV from", kind, "sha256=" + digests[kind], flush=True)
+    finally:
+        manifest.write_bytes(original)
+    return digests
+
+
 def check(tool, project, window=False):
     app = install(tool, project, window)
+    audio = music_checks(app, project)
     names = ["title", "one", "two", "result"]
     files = {name: name + ".json" for name in names}
     manifest = dict(format=1, start="title", scenes=files)
@@ -151,5 +188,5 @@ def check(tool, project, window=False):
     assert call("validate", code=2)["errors"][0]["path"] == "$.start"
     scene.write_text('{"format":1,"start":"one","scenes":{"one":"one.json","one":"two.json"}}', encoding="utf-8")
     assert "one" in call("validate", code=2)["errors"][0]["path"]
-    print("Four scenes, replay and validation passed", "with SDL pixels and sound requests" if window else "headless")
-    return hashes
+    print("Four scenes, replay and validation passed", "with SDL pixels, music transitions, restart and sound requests" if window else "headless")
+    return {"hashes": hashes, "audio": audio}

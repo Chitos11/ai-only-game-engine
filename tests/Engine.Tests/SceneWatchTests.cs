@@ -60,6 +60,27 @@ public class SceneWatchTests(ITestOutputHelper log) : IDisposable
     }
 
     [Fact]
+    public void LiveReplacementReevaluatesTheMusicWithoutAnEntryEvent()
+    {
+        File.WriteAllText(FileName, Scene(120));
+        var watch = new SceneWatch<Demo, Input>(FileName, 0, (text, _) => new(text), TextWriter.Null, out var game);
+        var profile = new SoundProfile<Demo, Input>("unused", ["door"], _ => (_, _) => { })
+        {
+            Music = g => g.Goal == 120 ? "slow" : "quick",
+            OnEnter = (_, _, _) => throw new Exception("Unexpected entry")
+        };
+        var session = profile.Start(game);
+        Assert.Equal("slow", session.Music);
+        game.Step(new(true));
+        watch.Recording.Append(new(true));
+        Assert.Empty(session.Collect());
+        File.WriteAllText(FileName, Scene(240));
+        Until(watch, (next, _) => session = profile.Start(next), () => session.Music == "quick");
+        Assert.Equal("quick", session.Music);
+        Assert.Empty(session.Collect());
+    }
+
+    [Fact]
     public void ReturningToTheActiveSceneAcknowledgesRecoveryWithoutReplacingAnything()
     {
         File.WriteAllText(FileName, Scene(120));

@@ -76,6 +76,8 @@ internal static class Program
                 string file = Path.Combine(windows ? "windows" : "", library + ".dll");
                 File.Copy(Path.Combine(Root, file), Path.Combine(staging, "lib", file));
             }
+            CopyLibrary("NVorbis");
+            File.Copy(Path.Combine(Root, "LICENSE-NVorbis.txt"), Path.Combine(staging, "LICENSE-NVorbis.txt"));
             string geometry = template == "skyway" ? "ThreeD" : "TwoD";
             foreach (string module in new[] { "Core", "Cli", "Controls", "Rendering", geometry }) CopyLibrary($"Engine.{module}");
             CopyRenderer(staging);
@@ -94,7 +96,7 @@ internal static class Program
                 CopyLibrary("Aether.Physics2D");
                 CopyLibrary("Engine.ThreeD");
                 string[] libraries = ["Engine.Audio",
-                    "NAudio.Core", "NAudio.Midi", "NAudio.WinMM", "NAudio.Vorbis", "NVorbis", "System.Numerics.Tensors"];
+                    "NAudio.Core", "NAudio.Midi", "NAudio.WinMM", "NAudio.Vorbis", "System.Numerics.Tensors"];
                 foreach (string library in libraries) CopyLibrary(library, windows: true);
                 foreach (var file in new[] { "ACTION2D.md", "ACTION2D-NOTICES.txt" })
                     File.Copy(Path.Combine(Root, file), Path.Combine(staging, file));
@@ -153,7 +155,7 @@ internal static class Program
           </PropertyGroup>
           <ItemGroup>
             <None Update="lib/native/$(GpuHost)/*" TargetPath="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-            <None Update="LICENSE-SDL*.txt" CopyToOutputDirectory="PreserveNewest" />
+            <None Update="LICENSE-SDL*.txt;LICENSE-NVorbis.txt" CopyToOutputDirectory="PreserveNewest" />
           </ItemGroup>
 
         """;

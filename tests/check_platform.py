@@ -46,9 +46,13 @@ def check_portable(app, tool=False, sounds=True, render=True, window=False, imag
     deps = app.with_suffix(".deps.json").read_text(encoding="utf-8")
     require("Microsoft.NETCore.App" in config and "WindowsDesktop" not in config, config)
     for prefix in ("Engine.Windows", "Engine.Audio", "Engine.Direct3D11", "Vortice", "SharpGen",
-                   "NAudio", "NVorbis", "System.Windows.Forms", "System.Drawing.Common"):
+                   "NAudio", "System.Windows.Forms", "System.Drawing.Common"):
         require(prefix not in deps and (tool or not list(app.parent.rglob(prefix + "*.dll"))),
                 f"{app.name} depends on {prefix}")
+    # The same managed Vorbis decoder now plays music on both OSes. NAudio stays Windows-only.
+    require("NVorbis" in deps and (app.parent / "NVorbis.dll").is_file(), "Missing portable NVorbis")
+    notice = (app.parent / "LICENSE-NVorbis.txt").read_text(encoding="utf-8")
+    require("NVorbis 0.10.5" in notice and "MIT License" in notice, "Missing Vorbis license")
     if tool:
         return
     help_text = cli(app, "--help")

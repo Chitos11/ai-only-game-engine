@@ -15,6 +15,9 @@ public sealed record PlaySession<TGame, TInput>(Func<TGame> Current, Action<Cont
 {
     /// <summary>Install a verified round. Prepare fallible resources before assigning either reference.</summary>
     public Action<TGame, Recording<TInput>>? Replace { get; init; }
+    public AudioLevels Levels { get; init; } = new();
+    public Func<string?>? Music { get; init; }
+    public Func<bool>? Paused { get; init; }
     public Action<Frame2D, double>? DrawBetweenTicks { get; init; }
     public Action<PointF>? Click { get; init; }
     public Action<PointF?>? Pointer { get; init; }
@@ -64,6 +67,7 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>
         if (Interlocked.Exchange(ref stopping, 1) != 0) Environment.Exit(130);
     }
 
+    internal SdlAudio? Audio => audio;
     internal WindowSurface Surface { get; }
     internal Func<TimeSpan> NextFrame { get; set; }
     public TGame Game => session?.Current() ?? initial;
@@ -167,18 +171,29 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>
         scenes = changes;
     }
 
+    private void SyncAudio()
+    {
+        if (audio == null || session == null) return;
+        audio.Mixer.Paused = !focused || minimized || session.Paused?.Invoke() == true;
+        audio.Mixer.SetMusic(session.Music?.Invoke());
+    }
+
     public void Play(Recording<TInput>? tape)
     {
         session ??= start(initial, tape, name => audio?.Play(name));
+        if (audio != null) audio.Mixer.Levels = session.Levels;
+        SyncAudio();
         watch.Restart();
         while (Volatile.Read(ref stopping) == 0)
         {
             long startFrame = Stopwatch.GetTimestamp();
             TimeSpan elapsed = NextFrame();
             if (!Events()) return;
+            SyncAudio();
             bool redraw = false;
             if (scenes != null && scenes.Pump(Environment.TickCount64, session.Replace!, session.Current))
             {
+                SyncAudio();
                 // Replay uses Simulation.Step directly. No live input, sound rules or catch-up time.
                 if (focused && !minimized)
                 {
@@ -219,12 +234,14 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>
                     clock.Reset();
                     click = null;
                     session.Restart();
+                    SyncAudio();
                     break;
                 }
                 session.Pointer?.Invoke(Surface.Pointer(canvas));
                 if (click is { } point) session.Click?.Invoke(point);
                 click = null;
                 session.Step(input.State, profile.Resolve(input.State));
+                SyncAudio();
             }
             audio?.Pump();
             if (Surface.Suspended) { Delay(16); continue; }

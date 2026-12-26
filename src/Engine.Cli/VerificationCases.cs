@@ -21,7 +21,7 @@ internal sealed record VerificationCase<TInput>(string Name, Dictionary<string, 
     private const int MaxObservations = 20;
 
     private sealed record Definition(string Name, string? Replay = null, Segment<TInput>[]? Inputs = null,
-        string? Scene = null, long? Seed = null, string? Entity = null, string? SceneMismatch = null,
+        string? Scene = null, string? StartScene = null, long? Seed = null, string? Entity = null, string? SceneMismatch = null,
         JsonElement Checks = default, long[]? Observe = null);
 
     private static JsonException Invalid(string field, string reason) => new(reason, "$." + field, null, null);
@@ -83,6 +83,7 @@ internal sealed record VerificationCase<TInput>(string Name, Dictionary<string, 
 
         var options = new Dictionary<string, string>();
         if (value.Scene != null) options.Add("--scene", value.Scene);
+        if (value.StartScene != null) options.Add("--start-scene", value.StartScene);
         if (value.Entity != null) options.Add("--entity", value.Entity);
         if (value.Replay != null) options.Add("--replay", value.Replay);
         if (value.SceneMismatch != null) options.Add("--scene-mismatch", value.SceneMismatch);
@@ -118,7 +119,7 @@ internal sealed record VerificationCase<TInput>(string Name, Dictionary<string, 
         JsonObject Required(string key) => new() { ["required"] = new JsonArray(key) };
         var fields = new JsonObject
         {
-            ["name"] = Text(), ["scene"] = Text(), ["entity"] = Text(), ["replay"] = Text(),
+            ["name"] = Text(), ["scene"] = Text(), ["startScene"] = Text(), ["entity"] = Text(), ["replay"] = Text(),
             ["inputs"] = new JsonObject { ["$ref"] = "#/$defs/segments", ["minItems"] = 1 },
             ["sceneMismatch"] = new JsonObject { ["const"] = "allow" },
             ["checks"] = new JsonObject { ["oneOf"] = new JsonArray(Text(), Checks.Schema(sounds)) },

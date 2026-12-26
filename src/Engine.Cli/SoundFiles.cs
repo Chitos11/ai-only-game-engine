@@ -1,7 +1,26 @@
+using System.Collections.ObjectModel;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Engine.Cli;
+
+internal sealed record SoundError(string Path, string Message);
+internal sealed class SoundManifestException(int count, IReadOnlyList<SoundError> errors)
+    : Exception($"{errors[0].Path}: {errors[0].Message}")
+{
+    public int ErrorCount => count;
+    public IReadOnlyList<SoundError> Errors => errors;
+}
+
+internal sealed record SoundAsset(AudioFile Source, float Volume, bool Loop, long LoopStart, int FadeFrames);
+
+// Keep the file dictionary used by legacy window hosts.
+internal sealed class SoundAssets(Dictionary<string, SoundAsset> effects, Dictionary<string, SoundAsset> music)
+    : ReadOnlyDictionary<string, string>(effects.ToDictionary(p => p.Key, p => p.Value.Source.Path))
+{
+    public IReadOnlyDictionary<string, SoundAsset> Effects => effects;
+    public IReadOnlyDictionary<string, SoundAsset> Music => music;
+}
 
 internal static class SoundFiles
 {
@@ -10,9 +29,29 @@ internal static class SoundFiles
 
     public static JsonObject Schema(IReadOnlyList<string> names)
     {
+        JsonObject Clip(bool track)
+        {
+            var properties = new JsonObject
+            {
+                ["file"] = new JsonObject { ["type"] = "string", ["description"] = track
+                    ? "Relative PCM WAV or Ogg Vorbis path." : "Relative PCM WAV path." },
+                ["volume"] = new JsonObject { ["type"] = "number", ["minimum"] = 0, ["maximum"] = 1 }
+            };
+            if (track)
+            {
+                properties["loop"] = new JsonObject { ["type"] = "boolean" };
+                properties["loopStart"] = new JsonObject { ["type"] = "integer", ["minimum"] = 0,
+                    ["description"] = "Zero-based frame in the source sample rate." };
+                properties["fadeMs"] = new JsonObject { ["type"] = "integer", ["minimum"] = 0, ["maximum"] = 60000 };
+            }
+            return new JsonObject { ["type"] = "object", ["required"] = new JsonArray("file"),
+                ["additionalProperties"] = false, ["properties"] = properties };
+        }
         var files = new JsonObject();
         foreach (string name in names)
-            files[name] = new JsonObject { ["type"] = "string", ["description"] = "Case-sensitive relative path to a PCM WAV." };
+            files[name] = new JsonObject { ["oneOf"] = new JsonArray(
+                new JsonObject { ["type"] = "string", ["description"] = "Case-sensitive relative path to a PCM WAV." },
+                Clip(false)) };
         return new JsonObject
         {
             ["description"] = Description,
@@ -26,50 +65,121 @@ internal static class SoundFiles
                     ["type"] = "object", ["additionalProperties"] = false,
                     ["required"] = new JsonArray(names.Select(n => (JsonNode)n).ToArray()),
                     ["properties"] = files
-                }
+                },
+                ["music"] = new JsonObject { ["type"] = "object", ["additionalProperties"] = Clip(true) }
             }
         };
     }
 
-    public static IReadOnlyDictionary<string, string> Load(string file, IReadOnlyList<string> names)
+    public static SoundAssets Load(string file, IReadOnlyList<string> names)
     {
         using var document = Open(file);
         var root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object) throw new InvalidDataException("$: Expected a sound manifest.");
+        int count = 0;
+        List<SoundError> errors = [];
+        var directory = Path.GetDirectoryName(Path.GetFullPath(file))!;
+        Dictionary<string, SoundAsset> effects = [], music = [];
         HashSet<string> fields = [];
         foreach (var property in root.EnumerateObject())
-            if (property.Name is not ("format" or "sounds") || !fields.Add(property.Name))
-                throw new InvalidDataException($"$.{property.Name}: Unknown or duplicate field.");
-        if (!root.TryGetProperty("format", out var format) || format.ValueKind != JsonValueKind.Number ||
-            !format.TryGetInt32(out int version) || version != 1)
-            throw new InvalidDataException("$.format: Expected 1.");
-        if (!root.TryGetProperty("sounds", out var sounds) || sounds.ValueKind != JsonValueKind.Object)
-            throw new InvalidDataException("$.sounds: Expected an object.");
-
-        var directory = Path.GetDirectoryName(Path.GetFullPath(file))!;
-        Dictionary<string, string> files = [];
-        foreach (var item in sounds.EnumerateObject())
         {
-            string path = "$.sounds." + item.Name;
-            if (!names.Contains(item.Name) || files.ContainsKey(item.Name))
-                throw new InvalidDataException($"{path}: Unknown or duplicate sound.");
-            if (item.Value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(item.Value.GetString()))
-                throw new InvalidDataException($"{path}: Expected a relative WAV path.");
-            try
+            string key = property.Name;
+            if (!fields.Add(key)) Error("$." + key, "Duplicate field.");
+            else if (key == "format")
             {
-                var full = AssetPath.Resolve(directory, item.Value.GetString()!, "Sound", "WAV");
-                ValidateWave(full);
-                files.Add(item.Name, full);
+                if (property.Value.ValueKind != JsonValueKind.Number || !property.Value.TryGetInt32(out int n) || n != 1)
+                    Error("$.format", "Expected 1.");
             }
-            catch (InvalidDataException ex) { throw new InvalidDataException($"{path}: {ex.Message}", ex); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-            {
-                throw new InvalidDataException($"{path}: Missing or unreadable WAV file.", ex);
-            }
+            else if (key is "music" or "sounds") ReadGroup(property, key == "music");
+            else Error("$." + key, "Unknown field.");
         }
-        foreach (string name in names)
-            if (!files.ContainsKey(name)) throw new InvalidDataException($"$.sounds.{name}: Required sound is missing.");
-        return files;
+        if (!fields.Contains("format")) Error("$.format", "Expected 1.");
+        if (!fields.Contains("sounds")) Error("$.sounds", "Expected an object.");
+        if (count != 0) throw new SoundManifestException(count, errors);
+        return new(effects, music);
+
+        void Error(string path, string message)
+        {
+            if (++count <= 20) errors.Add(new(path, message));
+        }
+
+        void ReadGroup(JsonProperty group, bool track)
+        {
+            string prefix = "$." + group.Name;
+            if (group.Value.ValueKind != JsonValueKind.Object) { Error(prefix, "Expected an object."); return; }
+            HashSet<string> seen = [];
+            foreach (var item in group.Value.EnumerateObject())
+            {
+                string path = prefix + "." + item.Name;
+                if (!seen.Add(item.Name) || string.IsNullOrWhiteSpace(item.Name) || !track && !names.Contains(item.Name))
+                {
+                    Error(path, "Unknown or duplicate sound.");
+                    continue;
+                }
+                var value = item.Value;
+                string? relative = null;
+                float volume = 1;
+                long start = 0;
+                int fade = 0;
+                bool loop = false;
+                bool shorthand = !track && value.ValueKind == JsonValueKind.String;
+                if (shorthand) relative = value.GetString();
+                else if (value.ValueKind == JsonValueKind.Object)
+                {
+                    HashSet<string> keys = [];
+                    foreach (var field in value.EnumerateObject())
+                    {
+                        var at = path + "." + field.Name;
+                        var v = field.Value;
+                        if (!keys.Add(field.Name)) { Error(at, "Duplicate field."); continue; }
+                        switch (field.Name)
+                        {
+                            case "file":
+                                if (v.ValueKind == JsonValueKind.String) relative = v.GetString();
+                                break;
+                            case "volume":
+                                if (v.ValueKind != JsonValueKind.Number || !v.TryGetDouble(out double gain) || gain is < 0 or > 1)
+                                    Error(at, "Expected a volume from 0 to 1.");
+                                else volume = (float)gain;
+                                break;
+                            case "loop" when track:
+                                if (v.ValueKind is JsonValueKind.True or JsonValueKind.False) loop = v.GetBoolean();
+                                else Error(at, "Expected true or false.");
+                                break;
+                            case "loopStart" when track:
+                                if (v.ValueKind != JsonValueKind.Number || !v.TryGetInt64(out start) || start < 0)
+                                    Error(at, "Expected a non-negative source frame.");
+                                break;
+                            case "fadeMs" when track:
+                                if (v.ValueKind != JsonValueKind.Number || !v.TryGetInt32(out fade) || fade is < 0 or > 60000)
+                                    Error(at, "Expected 0 to 60000 milliseconds.");
+                                break;
+                            default: Error(at, "Unknown field."); break;
+                        }
+                    }
+                }
+                else { Error(path, "Expected a sound definition."); continue; }
+                string location = shorthand ? path : path + ".file";
+                if (string.IsNullOrWhiteSpace(relative)) { Error(location, "Expected a relative file path."); continue; }
+                try
+                {
+                    var full = AssetPath.Resolve(directory, relative, "Sound", track ? "Music" : "WAV");
+                    var source = AudioFile.Open(full, track);
+                    if (!track && source.Frames > 600L * source.Rate)
+                        Error(location, "Use streaming music for effects over ten minutes.");
+                    if (start >= source.Frames) Error(path + ".loopStart", "Loop start must be within the file.");
+                    (track ? music : effects).Add(item.Name, new(source, volume, loop, start, fade * 48));
+                }
+                catch (InvalidDataException ex) { Error(location, ex.Message); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                {
+                    Error(location, "Missing or unreadable audio file.");
+                }
+            }
+            if (!track)
+                foreach (string name in names)
+                    if (!seen.Contains(name)) Error(prefix + "." + name, "Required sound is missing.");
+        }
     }
 
     private static JsonDocument Open(string file)
@@ -84,48 +194,5 @@ internal static class SoundFiles
         {
             throw new InvalidDataException("$: Missing or unreadable sound manifest.", ex);
         }
-    }
-
-    // Validate bounded RIFF chunks without decoding or allocating a buffer for the sample data.
-    private static void ValidateWave(string path)
-    {
-        using var stream = File.OpenRead(path);
-        using var reader = new BinaryReader(stream);
-        if (stream.Length < 12 || !reader.ReadBytes(4).AsSpan().SequenceEqual("RIFF"u8))
-            throw new InvalidDataException("Expected a RIFF WAV file.");
-        long end = 8L + reader.ReadUInt32();
-        if (end < 12 || end > stream.Length || !reader.ReadBytes(4).AsSpan().SequenceEqual("WAVE"u8))
-            throw new InvalidDataException("Invalid or truncated WAV header.");
-
-        int alignment = 0;
-        uint dataBytes = 0;
-        while (stream.Position < end)
-        {
-            if (end - stream.Position < 8) throw new InvalidDataException("Truncated WAV chunk header.");
-            var id = reader.ReadBytes(4).AsSpan();
-            uint size = reader.ReadUInt32();
-            long next = stream.Position + size + (size & 1);
-            if (next > end) throw new InvalidDataException("Truncated WAV chunk.");
-            if (id.SequenceEqual("fmt "u8))
-            {
-                if (size < 16 || alignment != 0) throw new InvalidDataException("Invalid WAV fmt chunk.");
-                if (reader.ReadUInt16() != 1) throw new InvalidDataException("Only uncompressed PCM WAV is supported.");
-                int channels = reader.ReadUInt16();
-                uint rate = reader.ReadUInt32(), byteRate = reader.ReadUInt32();
-                alignment = reader.ReadUInt16();
-                int bits = reader.ReadUInt16();
-                if (channels == 0 || rate == 0 || bits == 0 || bits % 8 != 0 ||
-                    alignment != channels * (bits / 8) || byteRate != (long)rate * alignment)
-                    throw new InvalidDataException("Invalid PCM frame format.");
-            }
-            else if (id.SequenceEqual("data"u8))
-            {
-                if (size == 0 || dataBytes != 0) throw new InvalidDataException("Empty or duplicate WAV data chunk.");
-                dataBytes = size;
-            }
-            stream.Position = next;
-        }
-        if (alignment == 0 || dataBytes == 0 || dataBytes % alignment != 0)
-            throw new InvalidDataException("Expected WAV fmt and nonempty data with complete PCM frames.");
     }
 }

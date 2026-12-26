@@ -21,7 +21,8 @@ internal static partial class Program
     static PlaySession<SkyGame, Drive> CreateSession(SkyGame game, Recording<Drive>? tape, Action<string> play)
     {
         var track = Sounds.Start(game);
-        bool paused = false, clicked = false, muted = false;
+        bool paused = false, clicked = false;
+        var levels = new AudioLevels();
         System.Drawing.PointF? pointer = null;
         void Restart()
         {
@@ -32,7 +33,7 @@ internal static partial class Program
         }
         void Step(ControlState actions, Drive input)
         {
-            if (actions.Pressed("mute")) muted = !muted;
+            if (actions.Pressed("mute")) levels.Muted = !levels.Muted;
             bool pause = actions.Pressed("pause") || clicked;
             clicked = false;
             if (pause)
@@ -45,10 +46,13 @@ internal static partial class Program
             tape?.Append(input);
             game.Step(input);
             foreach (string sound in track.Collect())
-                if (!muted) play(sound);
+                if (!levels.Muted) play(sound);
         }
-        return new(() => game, Step, Restart, (current, frame) => SkyFrame.Draw(current, frame, paused, pointer, muted))
+        return new(() => game, Step, Restart, (current, frame) => SkyFrame.Draw(current, frame, paused, pointer, levels.Muted))
         {
+            Levels = levels,
+            Music = () => track.Music,
+            Paused = () => paused,
             Replace = (next, inputs) =>
             {
                 track = Sounds.Start(next);

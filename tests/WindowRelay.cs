@@ -18,7 +18,12 @@ namespace Relay
             var game = RelayGame.Load(Path.Combine(root, "level.json"));
             var replay = Replay<Move>.Read(Path.Combine(root, "win.json"));
             int played = 0;
-            var session = CreateSession(game, null, _ => played++);
+            var tape = new Recording<Move>();
+            var session = CreateSession(game, tape, _ => played++);
+            var baseline = RelayGame.Load(Path.Combine(root, "level.json"));
+            var recorded = new Recording<Move>();
+            var plain = CreateSession(baseline, recorded, _ => { });
+            var plainState = Controls.Load();
             var state = Controls.Load();
             HashSet<string> mute = ["M"], empty = [];
             int skipped = 0;
@@ -28,11 +33,19 @@ namespace Relay
                 bool toggle = game.Tick == 0 || game.Collected == 1 && skipped == 0;
                 if (game.Collected == 1) skipped = 1;
                 state.Update(toggle ? mute : empty);
+                session.Levels.Master = game.Tick % 10 / 10f;
+                session.Levels.Music = .25f;
+                session.Levels.Effects = .5f;
                 session.Step(state, segment.Input);
+                plainState.Update(empty);
+                plain.Step(plainState, segment.Input);
+                if (session.Levels.Muted != (skipped == 0)) throw new Exception("Mute level mismatch");
                 if (played != Math.Max(0, game.Collected - 1))
                     throw new Exception("Muted pickup leaked into a later tick");
             }
             if (skipped != 1 || played == 0) throw new Exception("Missing pickup after unmute");
+            if (baseline.StateHash() != game.StateHash() || !tape.Segments.SequenceEqual(recorded.Segments))
+                throw new Exception("Volume changed the game or its recording");
             CheckWatchedSounds(root, replay);
         }
 

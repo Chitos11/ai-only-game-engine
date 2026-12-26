@@ -1,5 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <PackageReference Include="NVorbis" Version="0.10.5" />
+    <None Include="../Engine.Tool/ACTION2D-NOTICES.txt" Link="LICENSE-NVorbis.txt" CopyToOutputDirectory="PreserveNewest" />
+    <InternalsVisibleTo Include="Engine.Gpu" />
+    <InternalsVisibleTo Include="Engine.Tests" />
+    <InternalsVisibleTo Include="GpuProbe" />
     <ProjectReference Include="../Engine.Core/Engine.Core.csproj" />
     <ProjectReference Include="../Engine.Controls/Engine.Controls.csproj" />
     <ProjectReference Include="../Engine.Rendering/Engine.Rendering.csproj" />

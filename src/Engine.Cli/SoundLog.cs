@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text.Json.Nodes;
+using Engine.Core;
 
 namespace Engine.Cli;
 
@@ -9,6 +11,18 @@ internal sealed class SoundLog(IReadOnlyList<string> names, string? name = null,
     private readonly Dictionary<string, long> _counts = names.ToDictionary(n => n, _ => 0L);
     private readonly Dictionary<string, long> _last = [];
     private readonly List<Request> _sounds = [];
+    private readonly List<object> _changes = [];
+    public string? Music { get; private set; }
+
+    public void Select(long tick, string? name, SoundAssets assets)
+    {
+        if (Music == name) return;
+        if (name != null && !assets.Music.ContainsKey(name))
+            throw new InvalidDataException($"Unknown music '{name}' at tick {tick}.");
+        Music = name;
+        if (limit > 0) _changes.Add(new { tick, name });
+    }
+
     private long _total;
     private long _matched;
 
@@ -39,14 +53,19 @@ internal sealed class SoundLog(IReadOnlyList<string> names, string? name = null,
 
     public long? LastTick(string sound) => _last.TryGetValue(sound, out var tick) ? tick : null;
 
-    public object Result(long tick)
+    public object Result(long tick, bool includeMusic, object? mix)
     {
         long remaining = Math.Max(0, _matched - from - _sounds.Count);
-        return new
+        var result = new
         {
             ok = true, tick, total = _total, counts = _counts, matched = _matched, from, limit, remaining,
             next = remaining > 0 ? $"--from {from + _sounds.Count} --limit {limit}" : null,
             sounds = _sounds
         };
+        if (!includeMusic && mix == null) return result;
+        var body = JsonObject.Create(GameJson.ToElement(result))!;
+        if (includeMusic) body["music"] = JsonNode.Parse(GameJson.Write(_changes));
+        if (mix != null) body["mix"] = JsonNode.Parse(GameJson.Write(mix));
+        return body;
     }
 }

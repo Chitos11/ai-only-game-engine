@@ -9,7 +9,11 @@ namespace Engine.Cli;
 internal sealed record SoundCondition(string? Name = null, long? Count = null);
 
 internal sealed record Checkpoint(long Tick, JsonObject? Expect = null, FrameCondition[]? Frame = null,
-    SoundCondition[]? Sound = null, string? Scene = null);
+    SoundCondition[]? Sound = null, string? Scene = null)
+{
+    // Undefined when omitted. An explicit null asserts silence.
+    public JsonElement Music { get; init; }
+}
 
 internal sealed record Mismatch(long Tick, string Path, JsonNode? Expected, JsonNode? Actual, bool Missing = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? LastTick = null)
@@ -77,7 +81,14 @@ internal static class Checks
             }
             if (item.TryGetProperty("scene", out _) && string.IsNullOrWhiteSpace(check.Scene))
                 throw Invalid($"[{i}].scene", "Expected a non-empty scene name.");
-            if (check is { Expect: null, Frame: null, Sound: null, Scene: null }) throw Invalid($"[{i}]", rule);
+            if (check.Music.ValueKind != JsonValueKind.Undefined)
+            {
+                if (sounds == null) throw Invalid($"[{i}].music", "This game has no registered sounds.");
+                if (check.Music.ValueKind != JsonValueKind.Null && (check.Music.ValueKind != JsonValueKind.String ||
+                    string.IsNullOrWhiteSpace(check.Music.GetString())))
+                    throw Invalid($"[{i}].music", "Expected a music name or null for silence.");
+            }
+            else if (check is { Expect: null, Frame: null, Sound: null, Scene: null }) throw Invalid($"[{i}]", rule);
             previous = check.Tick;
         }
         return checks;
@@ -109,11 +120,13 @@ internal static class Checks
         checks["minItems"] = 1;
         checks["description"] = "Strictly increasing checkpoint ticks.";
         var item = checks["items"]!;
-        item["anyOf"] = sounds == null ? Alternatives("expect", "frame", "scene") : Alternatives("expect", "frame", "sound", "scene");
+        item["anyOf"] = sounds == null ? Alternatives("expect", "frame", "scene") : Alternatives("expect", "frame", "sound", "scene", "music");
         var fields = item["properties"]!;
         fields["tick"]!["minimum"] = 0;
         fields["tick"]!["maximum"] = long.MaxValue;
         fields["scene"] = new JsonObject { ["type"] = "string", ["pattern"] = @"\S" };
+        if (sounds == null) fields.AsObject().Remove("music");
+        else fields["music"] = new JsonObject { ["type"] = new JsonArray("string", "null"), ["pattern"] = @"\S" };
         fields["expect"] = new JsonObject { ["type"] = "object", ["minProperties"] = 1 };
         fields["frame"] = new JsonObject { ["type"] = "array", ["minItems"] = 1, ["items"] = condition };
         if (sounds == null) fields.AsObject().Remove("sound");
@@ -166,6 +179,8 @@ internal static class Checks
                 for (int k = 0; k < conditions.Length; k++)
                     if (conditions[k].Compare(frame, tick, k) is { } failure) return failure;
             }
+            if (check.Music.ValueKind != JsonValueKind.Undefined && check.Music.GetString() != sounds!.Music)
+                return new Mismatch(tick, "music", check.Music.GetString(), sounds.Music);
             if (check.Sound is { } requests)
                 for (int k = 0; k < requests.Length; k++)
                 {

@@ -20,19 +20,20 @@ internal static partial class Program
 
     private static PlaySession<RelayGame, Move> CreateSession(RelayGame game, Recording<Move>? tape, Action<string> play)
     {
-        bool started = false, muted = false;
+        bool started = false;
+        var levels = new AudioLevels();
         var track = Sounds.Start(game);
         var motion = new RelayMotion();
         void Step(ControlState actions, Move move)
         {
-            if (actions.Pressed("mute")) muted = !muted;
+            if (actions.Pressed("mute")) levels.Muted = !levels.Muted;
             started |= move != default;
             if (!started || game.Finished) return;
             motion.Remember(game);
             tape?.Append(move);
             game.Step(move);
             foreach (string sound in track.Collect())
-                if (!muted) play(sound);
+                if (!levels.Muted) play(sound);
         }
         void Restart()
         {
@@ -44,6 +45,8 @@ internal static partial class Program
         }
         return new(() => game, Step, Restart, RelayFrame.Draw)
         {
+            Levels = levels,
+            Music = () => track.Music,
             Replace = (next, inputs) =>
             {
                 track = Sounds.Start(next);

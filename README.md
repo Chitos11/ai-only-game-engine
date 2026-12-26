@@ -179,7 +179,7 @@ dotnet run -- sound --replay data/win.json --name letter
 dotnet run -- verify --replay data/win.json --checks data/checks.json
 ```
 
-`{"tick":410,"sound":[{"name":"letter","count":8}]}`은 410틱까지 누적 요청이 8번인지 검사한다. 음소거, 장치 없음, 다음 소리에 의한 중단 때문에 실제 들리는 횟수는 다를 수 있다. `data/sounds.json`에 이름과 PCM WAV의 상대 경로를 등록한다. starter에는 소리가 없다.
+`{"tick":410,"sound":[{"name":"letter","count":8}]}`은 410틱까지 누적 요청이 8번인지 검사한다. 음소거, 장치 없음, 다음 소리에 의한 중단 때문에 실제 들리는 횟수는 다를 수 있다. `data/sounds.json`에 이름과 PCM WAV의 상대 경로를 등록한다. starter에는 기본 소리 설정이 없다. [배경 음악 예제](docs/music.md)에서 씬마다 WAV·Ogg Vorbis 음악을 선택하고 `sound --out mix.wav`로 길이와 잘림, 무음 구간을 확인하는 방법을 볼 수 있다.
 
 ### CPU 비용 비교하기
 

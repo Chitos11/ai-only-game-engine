@@ -103,7 +103,7 @@ internal static partial class WindowProbe
         // Request ten ms at a time, independently of the simulated display clock.
         foreach (int fps in new[] { 12, 20, 60 })
         {
-            var mix = new AudioMixer();
+            using var mix = new Engine.Cli.SoundMixer(new Dictionary<string, string>());
             mix.Add(Enumerable.Repeat(.25f, 96000).ToArray());
             float[] chunk = new float[960];
             int sample = 0;
@@ -153,6 +153,28 @@ internal static partial class WindowProbe
         {
             ["a"] = Wave(8192), ["b"] = Wave(1024)
         }, _ => warnings++);
+        string manifest = Path.Combine(folder.FullName, "sounds.json");
+        File.WriteAllText(manifest, """{"format":1,"sounds":{},"music":{"a":{"file":"8192.wav","loop":true}}}""");
+        var sounds = new Engine.Cli.SoundProfile<Demo, Starter.Input>(manifest, [], _ => (_, _) => { });
+        int notices = 0;
+        using (var music = new SdlAudio(sounds.Load(), _ => notices++))
+        {
+            Require(music.Connected && music.Pause(), "pause dummy music");
+            music.Mixer.SetMusic("a");
+            float[] block = new float[16];
+            music.Mix(block);
+            Require(block.All(v => v == .25f), "looping music");
+            music.Mixer.Paused = true;
+            music.Mix(block);
+            Require(block.All(v => v == 0), "paused music");
+            music.Disconnect();
+            music.Disconnect();
+            music.Connect();
+            Require(music.Connected && music.Pause() && notices == 1, "music device recovery");
+            music.Mixer.Paused = false;
+            music.Mix(block);
+            Require(block.All(v => v == .25f), "music after reconnect");
+        }
         folder.Delete(true);
         Require(bank.Connected && bank.Pause() && GetCurrentAudioDriver() == "dummy", "dummy audio");
         void Samples(float expected)

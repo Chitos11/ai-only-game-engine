@@ -100,6 +100,14 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             else error.WriteLine(diagnostics.Serialize(body));
             return 3;
         }
+        catch (SoundManifestException ex)
+        {
+            error.Write(diagnostics.Serialize(new
+            {
+                ok = false, error = ex.Message, ex.Errors, ex.ErrorCount, issueGuide = IssueReport.Support
+            }) + "\n");
+            return 2;
+        }
         catch (ImageManifestException ex)
         {
             error.Write(diagnostics.Serialize(new
@@ -124,7 +132,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     }
 
     private static bool IsInputError(Exception ex) => ex is ArgumentException or IOException or InvalidDataException
-        or JsonException or UnauthorizedAccessException or KeyNotFoundException or SceneLoadException;
+        or JsonException or UnauthorizedAccessException or KeyNotFoundException or SceneLoadException or SoundManifestException;
 
     private static bool IsGameError(Exception ex) => ex is not (OutOfMemoryException or GameFailure) &&
         (!IsInputError(ex) || Simulation<TInput>.FailedTick(ex) != null);
@@ -187,7 +195,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             commands["render"] = ["--scene", "--replay", "--ticks", "--out", "--size"];
         if (Controls != null) commands["input"] = ["--keys", "--stick", "--input"];
         if (Images != null) commands["images"] = ["--name", "--from", "--limit", "--clip"];
-        if (Sounds != null) commands["sound"] = ["--scene", "--replay", "--ticks", "--name", "--from", "--limit"];
+        if (Sounds != null) commands["sound"] = ["--scene", "--replay", "--ticks", "--name", "--from", "--limit", "--out"];
         if (Play != null) commands["play"] = ["--scene", "--record"];
         if (Window != null) commands["play"] = ["--scene", "--record", "--renderer", "--vsync"];
         string[] renderers = Window == null ? Renderers : [.. Renderers, Window.Name];
@@ -208,8 +216,15 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             if (LoadWithSeed != null && flags.Contains("--scene")) commands[name] = [.. commands[name], "--seed"];
             if (LoadSceneText != null && flags.Contains("--scene")) commands[name] = [.. commands[name], "--start-scene"];
         }
+        var audioHelp = new
+        {
+            enabled = Sounds != null,
+            music = "SoundProfile.Music selects a WAV or Ogg Vorbis track from sounds.json. Use play --renderer sdl.",
+            export = "sound --out NEW.wav mixes music and effects to stereo PCM at 48000 Hz.",
+            verify = "Check music by name or null at a tick. Each case can specify startScene."
+        };
         if (args.Length == 0 || args[0] is "help" or "--help")
-            return new { ok = true, commands, support = IssueReport.Support, defaultScene = DefaultScene,
+            return new { ok = true, commands, audio = audioHelp, support = IssueReport.Support, defaultScene = DefaultScene,
                 perf = PerfQuery.Description,
                 cases = "verify --cases FILE [--case NAME] checks and observes independent replays in one invocation.",
                 workflow = commands.ContainsKey("trace")
@@ -262,7 +277,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             throw new ArgumentException($"Expected --renderer {Window?.Name} for render.");
         if (command == "describe")
         {
-            var description = new { ok = true, commands, renderers, support = IssueReport.Support, input = GameJson.Schema(typeof(TInput)),
+            var description = new { ok = true, commands, audio = audioHelp, renderers, support = IssueReport.Support, input = GameJson.Schema(typeof(TInput)),
                 perf = PerfQuery.Description,
                 components = registry?.Describe() ?? [], resources = registry?.DescribeResources() ?? [],
                 scene = SceneType == null ? registry?.DescribeScene() : GameJson.Schema(SceneType),
@@ -288,13 +303,12 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         if (command == "scene" && SceneType != null)
             throw new ArgumentException("This game uses a custom format instead of the common scene format.");
         if (command is "validate" or "play") Controls?.Load();
-        if (command is "validate" or "play" or "sound") Sounds?.Load();
 
         if (options.TryGetValue("--cases", out var suite))
         {
-            if (options.Keys.Any(key => key is not ("--cases" or "--case")))
-                throw new ArgumentException("Use --cases only with --case NAME.");
-            return VerifyCases(suite, options.GetValueOrDefault("--case"));
+            if (options.Keys.Any(key => key is not ("--cases" or "--case" or "--start-scene")))
+                throw new ArgumentException("Use --cases only with --case NAME or --start-scene NAME.");
+            return VerifyCases(suite, options.GetValueOrDefault("--case"), options.GetValueOrDefault("--start-scene"));
         }
         if (options.ContainsKey("--case")) throw new ArgumentException("--case requires --cases FILE.");
 
@@ -334,7 +348,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         return StartGame(command, options, diagnostics, requestedSeed, watchOutput: watch ? error : null);
     }
 
-    private VerificationSummary VerifyCases(string path, string? selected)
+    private VerificationSummary VerifyCases(string path, string? selected, string? start)
     {
         var cases = VerificationCase<TInput>.Read(path, selected, LoadWithSeed != null, Sounds?.Names);
         var results = new JsonObject[cases.Length];
@@ -342,6 +356,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         for (int i = 0; i < cases.Length; i++)
         {
             var test = cases[i];
+            if (start != null) test.Options.TryAdd("--start-scene", start);
             var diagnostics = new ReplayDiagnostics();
             var observations = test.Observe.Length > 0 ? new JsonArray() : null;
             JsonObject row;
@@ -362,6 +377,12 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                     ["exception"] = failure.Error.GetType().Name, ["error"] = failure.Message,
                     ["retry"] = new JsonArray("verify", "--cases", path, "--case", test.Name)
                 };
+                if (start != null)
+                {
+                    var retry = row["retry"]!.AsArray();
+                    retry.Add("--start-scene");
+                    retry.Add(start);
+                }
                 code = 3;
             }
             catch (Exception ex) when (IsInputError(ex))
@@ -455,6 +476,11 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
 
         if (command == "validate")
         {
+            if (Sounds != null)
+            {
+                var assets = Sounds.Assets();
+                if (Sounds.Music != null) new SoundLog(Sounds.Names).Select(game.Tick, Sounds.Start(game).Music, assets);
+            }
             // An explicit v1 replay keeps its original response byte for byte.
             int entities = game.World.Entities.Count;
             object result = initial == null ? new { ok = true, game.TickRate, entities, replayTicks = ticks } :
@@ -479,6 +505,9 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         {
             var mode = options.GetValueOrDefault("--renderer");
             bool interactive = Window != null && (mode == Window.Name || mode == null && Play == null && OpenView == null);
+            var audio = Sounds?.Assets();
+            if (!interactive && audio?.Music.Count > 0)
+                diagnostics.Warn("play", "Background music requires --renderer sdl.");
             string[] renderers = Window == null ? Renderers : [.. Renderers, Window.Name];
             if (mode != null && !renderers.Contains(mode))
                 throw new ArgumentException($"Expected --renderer {string.Join('|', renderers)}.");
@@ -564,21 +593,31 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         {
             checks = options.TryGetValue("--checks", out var checkFile) ? Checks.Read(checkFile, Sounds?.Names) :
                 test == null ? throw new ArgumentException("verify requires --checks FILE.json.") : test.InlineChecks ?? [];
-            if (checks.Any(check => check.Sound != null))
-            {
-                Sounds!.Load();
-                log = new SoundLog(Sounds.Names);
-            }
+            if (checks.Any(check => check.Sound != null || check.Music.ValueKind != JsonValueKind.Undefined))
+                log = new SoundLog(Sounds!.Names);
         }
         else if (command == "sound") log = SoundLog.Query(Sounds!.Names, options);
+        var assetsForLog = log == null ? null : Sounds!.Assets();
         var track = log == null ? null : Sounds!.Start(game);
+        using var export = command == "sound" && path != null ? new WaveExport(path, game.TickRate, assetsForLog!) : null;
+        if (track != null)
+        {
+            log!.Select(game.Tick, track.Music, assetsForLog!);
+            export?.At(game.Tick, track.Music, []);
+        }
         void Advance(long target)
         {
             while (game.Tick < target && !game.Finished)
             {
                 game.Step(NextInput());
                 // A rule can corrupt state between requested ticks. Check every CLI update.
-                if (track != null) log!.Record(game.Tick, track.Collect(checkpoint: true));
+                if (track != null)
+                {
+                    var requests = track.Collect(checkpoint: true);
+                    log!.Record(game.Tick, requests);
+                    log.Select(game.Tick, track.Music, assetsForLog!);
+                    export?.At(game.Tick, track.Music, requests);
+                }
             }
         }
         JsonElement State() => GameJson.ToElement(Inspect(game, options.GetValueOrDefault("--entity")));
@@ -588,7 +627,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 DrawFrame == null ? null : () => FrameQuery.Record<TGame, TInput>(game, DrawFrame, out _, Images?.Load()), log);
         }
         Advance(ticks);
-        if (command == "sound") return log!.Result(game.Tick);
+        if (command == "sound") return log!.Result(game.Tick, assetsForLog!.Music.Count > 0, export?.Finish(game.Tick));
         if (command == "frame") return FrameQuery.Read<TGame, TInput>(game, DrawFrame!, options, Images?.Load());
         if (command == "render")
         {

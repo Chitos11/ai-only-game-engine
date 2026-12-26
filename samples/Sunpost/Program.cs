@@ -25,7 +25,8 @@ internal static partial class Program
         var track = Sounds.Start(game);
         var motion = new CityMotion();
         PointF? pointer = null;
-        bool clicked = false, muted = false;
+        bool clicked = false;
+        var levels = new AudioLevels();
         var tape = record ?? new Recording<Input>();
         bool paused = false;
         int remaining = 0;
@@ -45,8 +46,8 @@ internal static partial class Program
             if (remaining > 0) remaining--;
             if (actions.Pressed("mute"))
             {
-                muted = !muted;
-                Notify(muted ? "효과음 꺼짐" : "효과음 켜짐");
+                levels.Muted = !levels.Muted;
+                Notify(levels.Muted ? "효과음 꺼짐" : "효과음 켜짐");
             }
             bool pause = actions.Pressed("pause") || clicked;
             clicked = false;
@@ -111,12 +112,15 @@ internal static partial class Program
             tape.Append(input);
             game.Step(input);
             foreach (string sound in track.Collect())
-                if (!muted) play(sound);
+                if (!levels.Muted) play(sound);
         }
 
         string Note() => remaining > 0 ? note : "";
         return new(() => game, Step, Restart, (current, frame) => CityFrame.Draw(current, frame, paused, pointer, Note()))
         {
+            Levels = levels,
+            Music = () => track.Music,
+            Paused = () => paused,
             Replace = (next, inputs) =>
             {
                 track = Sounds.Start(next);

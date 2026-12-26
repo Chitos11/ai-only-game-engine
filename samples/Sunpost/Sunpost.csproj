@@ -6,6 +6,7 @@
     <ProjectReference Include="../../src/Engine.Cli/Engine.Cli.csproj" />
     <ProjectReference Include="../../src/Engine.Windows/Engine.Windows.csproj" Condition="'$(EngineHeadless)' != 'true'" />
     <ProjectReference Include="../Sunpost.Game/Sunpost.Game.csproj" />
+    <None Update="data/**/*.wav;data/**/*.ogg" CopyToOutputDirectory="PreserveNewest" />
     <None Update="data/*.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../docs/REPORTING.md" Link="REPORTING.md" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../Relay/data/pickup.wav" Link="data/pickup.wav" CopyToOutputDirectory="PreserveNewest" />

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using Engine.Core;
+using Engine.Cli;
 using Xunit.Abstractions;
 
 namespace Engine.Tests;
@@ -219,6 +220,44 @@ public sealed class SceneTransitionTests(ITestOutputHelper log)
         var bad = Assert.Single(error.Errors);
         Assert.Equal("title", bad.Scene);
         Assert.Equal("$.prefabs['exit'].components['game.door'].target", bad.Path);
+    }
+
+    [Fact]
+    public void MusicFollowsStateAndOnlyUpdatesEmitEntrySounds()
+    {
+        var game = New();
+        var sounds = new SoundProfile<Game, int>("unused", ["door"], _ => (_, _) => { })
+        {
+            Music = g => g.Scene == "result" ? null : g.Scene,
+            OnEnter = (previous, g, emit) =>
+            {
+                Assert.Equal("title", previous);
+                Assert.Equal("one", g.Scene);
+                emit("door");
+            }
+        };
+        var track = sounds.Start(game);
+        Assert.Equal("title", track.Music);
+        Assert.Empty(track.Collect());
+        game.Step(1);
+        Assert.Equal("door", Assert.Single(track.Collect()));
+        Assert.Equal("one", track.Music);
+        Assert.Empty(track.Collect());
+        var snapshot = game.SaveSnapshot();
+        game.RestartScenes();
+        track = sounds.Start(game);
+        Assert.Empty(track.Collect());
+        Assert.Equal("title", track.Music);
+        game.RestoreSnapshot(snapshot);
+        track = sounds.Start(game);
+        Assert.Empty(track.Collect());
+        Assert.Equal("one", track.Music);
+        Assert.Null(sounds.Start(New("result")).Music);
+        var corrupt = new SoundProfile<Game, int>("unused", ["door"], _ => (_, _) => { })
+        {
+            Music = g => { g.Bound.Total++; return "one"; }
+        };
+        Assert.Contains("state", Assert.ThrowsAny<Exception>(() => corrupt.Start(game)).ToString());
     }
 
     [Fact]

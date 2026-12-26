@@ -4,6 +4,7 @@
 *.dll binary
 *.exe binary
 *.wav binary
+*.ogg binary
 
 *.spv binary
 *.dxil binary

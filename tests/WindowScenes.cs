@@ -37,6 +37,9 @@ internal static class WindowScenes
             {
                 if (++frames > 100) throw new Exception("Round timed out");
                 var current = host.Game;
+                var expectedMusic = current.Scene is "one" or "two" ? current.Scene : null;
+                if (host.Audio == null || host.Audio.Mixer.Current != expectedMusic)
+                    throw new Exception($"SDL music mismatch at tick {current.Tick} in {current.Scene}");
                 if (current.Tick > 0 || restarted)
                 {
                     if (!host.Surface.Present((Frame2D)field.GetValue(host)!, true, out var pixels) || pixels == null)

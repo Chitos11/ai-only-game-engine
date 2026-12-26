@@ -8,7 +8,7 @@ $folder = [IO.Directory]::CreateTempSubdirectory('EngineSdk-').FullName
 function Test-RenderedGame($Game, $Name) {
     $root = Split-Path -Parent $Game
     foreach ($file in 'SDL3.dll', 'SDL3_ttf.dll', 'LICENSE-SDL.txt', 'LICENSE-SDL3-CS.txt', 'LICENSE-SDL_ttf.txt',
-                      'data/fonts/LICENSE', 'data/fonts/NOTICE.txt', 'data/fonts/NotoSansKR-Regular.otf') {
+                      'NVorbis.dll', 'LICENSE-NVorbis.txt', 'data/fonts/LICENSE', 'data/fonts/NOTICE.txt', 'data/fonts/NotoSansKR-Regular.otf') {
         if (!(Test-Path -LiteralPath (Join-Path $root $file))) { throw "Missing $Name $file" }
     }
     if (Get-ChildItem $root -Recurse -Filter '*.so*') { throw "Linux library published in $Name" }

@@ -203,6 +203,8 @@ Set `GameCli.DrawFrame` to a callback that calls `frame.Begin(width, height)`, r
 
 ## Check sound requests
 
+See [music and offline audio](music.md) for scene entry sounds, music checks, streaming, player levels and `sound --out mix.wav`. A music selector requires registered state and checks its hash at every step.
+
 Run these commands in a SUNPOST project. The first returns the first three requests for a letter pickup. The second checks all eight through tick 410.
 
 ```sh
@@ -226,7 +228,7 @@ SUNPOST maps names to files in `data/sounds.json` with `{"format":1,"sounds":{"l
 
 ## Verify a frame
 
-Each checkpoint in a `verify --checks` file or a `verify --cases` entry (file or inline array) requires a tick and at least one nonempty field from `expect` (object), `frame` (array) and `sound` (array for games with registered sounds). See [SUNPOST's example](../samples/Sunpost/data/checks.json). Each frame condition selects an `entity`, a `name`, or both. Both selectors must match when supplied. The case's `entity` and the CLI's `--entity` only narrow the state inspection.
+Each checkpoint in a `verify --checks` file or a `verify --cases` entry (file or inline array) requires a tick and at least one of `expect` (nonempty object), `frame` (nonempty array), `scene` (name), `sound` (array for games with registered sounds) or `music` (name or null for games with a sound profile). See [SUNPOST's example](../samples/Sunpost/data/checks.json). Each frame condition selects an `entity`, a `name`, or both. Both selectors must match when supplied. The case's `entity` and the CLI's `--entity` only narrow the state inspection.
 
 | Condition | Requirement | Actual value on failure |
 | --- | --- | --- |

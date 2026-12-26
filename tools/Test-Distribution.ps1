@@ -14,6 +14,11 @@ $actual = Get-ChildItem -LiteralPath $folder -Recurse -File |
     Where-Object { $_.Name -match '^(lib)?SDL3|^Engine\.Gpu\.dll$|^LICENSE-SDL' } |
     ForEach-Object { [IO.Path]::GetRelativePath($folder, $_.FullName).Replace('\', '/') }
 if (Compare-Object $expected $actual) { throw 'Unexpected SDL runtime or notice inventory' }
+foreach ($part in 'SDK', 'Games/Relay', 'Games/Sunpost', 'Games/Skyway') {
+    foreach ($file in 'NVorbis.dll', 'LICENSE-NVorbis.txt') {
+        if (!(Test-Path -LiteralPath (Join-Path $folder "$part/$file") -PathType Leaf)) { throw "Missing $part/$file" }
+    }
+}
 foreach ($fonts in 'SDK/fonts', 'Games/Relay/data/fonts', 'Games/Sunpost/data/fonts', 'Games/Skyway/data/fonts') {
     foreach ($file in 'LICENSE', 'NOTICE.txt', 'NotoSansKR-Regular.otf') {
         if (!(Test-Path -LiteralPath (Join-Path $folder "$fonts/$file") -PathType Leaf)) { throw "Missing $fonts/$file" }
