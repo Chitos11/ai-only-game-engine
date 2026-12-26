@@ -12,8 +12,12 @@ public sealed partial class ComponentRegistry
     {
         private readonly Dictionary<Type, string[]?> _enumNames = [];
 
-        private object? ReadValue(Entry entry, JsonElement data, SceneLocation at)
+        private object? ReadValue(Entry entry, JsonElement data, SceneLocation at) =>
+            ReadValue(entry, data, at, out _);
+
+        private object? ReadValue(Entry entry, JsonElement data, SceneLocation at, out JsonElement full)
         {
+            full = default;
             int before = _errors.Count;
             try
             {
@@ -23,7 +27,7 @@ public sealed partial class ComponentRegistry
                 var value = data.Deserialize(entry.Type, Json);
                 if (value == null) throw new InvalidDataException("Expected a non-null value.");
                 if (entry.Checks.CheckRuntimeTypes) CheckRuntimeType(entry.Type, value, entry.Name);
-                var full = Serialize(entry, value, "scene");
+                full = Serialize(entry, value, "scene");
                 CheckSupplied(data, full, entry.Type, at);
                 if (_errors.Count != before) return null;
 

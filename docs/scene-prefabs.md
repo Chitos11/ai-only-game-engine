@@ -43,6 +43,8 @@ Save this as `drones.json` and leave the shipped level unchanged. Change `drone`
 
 ## Inspect without a window
 
+`scene` shows the file's values with defaults applied to queried entities. Use `run --ticks 0` or `inspect --ticks 0` to see changes made by the game during startup.
+
 Run these from the repository root. Each successful command prints one JSON line. For generated projects omit `--project samples/Relay`. A game with a custom scene format returns an explanation and exit code 2.
 
 ```sh

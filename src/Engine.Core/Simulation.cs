@@ -57,7 +57,7 @@ public abstract class Simulation<TInput>
     {
         if (_sceneSource == null) throw new InvalidDataException("This game does not load a common scene.");
         if (Tick != 0) throw new InvalidOperationException("Inspect the scene at startup.");
-        return Components.InspectScene(_sceneSource, World, entityId);
+        return Components.InspectScene(_sceneSource, entityId);
     }
 
     /// <summary>Capture a complete tick as deterministic UTF-8 JSON. The caller owns the bytes.</summary>

@@ -11,15 +11,15 @@ public sealed partial class ComponentRegistry
 {
     // The loader keeps no DOM or provenance graph alive for normal play. Reuse the exact source
     // passed to LoadScene, including for games with in-memory scenes or logical filenames.
-    internal SceneInspection InspectScene(string source, World world, string? id)
+    internal SceneInspection InspectScene(string source, string? id)
     {
         using var doc = JsonDocument.Parse(source);
-        return new SceneReader(this).Inspect(doc.RootElement, world, id);
+        return new SceneReader(this).Inspect(doc.RootElement, id);
     }
 
     private sealed partial class SceneReader
     {
-        public SceneInspection Inspect(JsonElement root, World world, string? wanted)
+        public SceneInspection Inspect(JsonElement root, string? wanted)
         {
             root.TryGetProperty("types", out _types);
             if (root.TryGetProperty("prefabs", out var definitions)) ReadPrefabs(definitions);
@@ -38,15 +38,18 @@ public sealed partial class ComponentRegistry
 
                 var layer = ReadLayer(item, at, isEntity: true);
                 var parts = Combine(layer, parent == null ? null : _prefabs[parent]);
-                var actual = world.Attached(world.Find(id)).ToDictionary(c => c.Type, c => c.Value);
+                // Startup code may already have changed or removed the entity. Read the
+                // selected components from the same merged input that supplies their paths.
                 var components = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
                 foreach (var (key, part) in parts)
                 {
-                    var entry = registry._names[key];
-                    var value = Serialize(entry, actual[entry.Type], "scene");
+                    if (part == null) continue;
+                    var location = at.Field("components").Named(key);
+                    if (ReadValue(registry._names[key], part.Value, location, out var value) == null) continue;
                     components.Add(key, value);
                     Sources(new SceneLocation("components").Named(key), part, value, sources);
                 }
+                _errors.ThrowIfInvalid();
                 selected = new(id, components);
             }
             if (wanted != null && selected == null) throw new KeyNotFoundException($"Unknown scene entity '{wanted}'.");
