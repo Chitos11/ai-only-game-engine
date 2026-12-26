@@ -12,6 +12,7 @@ internal sealed class SoundLog(IReadOnlyList<string> names, string? name = null,
     private readonly Dictionary<string, long> _last = [];
     private readonly List<Request> _sounds = [];
     private readonly List<object> _changes = [];
+    private long _musicCount;
     public string? Music { get; private set; }
 
     public void Select(long tick, string? name, SoundAssets assets)
@@ -20,7 +21,8 @@ internal sealed class SoundLog(IReadOnlyList<string> names, string? name = null,
         if (name != null && !assets.Music.ContainsKey(name))
             throw new InvalidDataException($"Unknown music '{name}' at tick {tick}.");
         Music = name;
-        if (limit > 0) _changes.Add(new { tick, name });
+        _musicCount++;
+        if (limit > 0 && _changes.Count < 100) _changes.Add(new { tick, name });
     }
 
     private long _total;
@@ -64,7 +66,11 @@ internal sealed class SoundLog(IReadOnlyList<string> names, string? name = null,
         };
         if (!includeMusic && mix == null) return result;
         var body = JsonObject.Create(GameJson.ToElement(result))!;
-        if (includeMusic) body["music"] = JsonNode.Parse(GameJson.Write(_changes));
+        if (includeMusic)
+        {
+            body["music"] = JsonNode.Parse(GameJson.Write(_changes));
+            body["musicCount"] = _musicCount;
+        }
         if (mix != null) body["mix"] = JsonNode.Parse(GameJson.Write(mix));
         return body;
     }

@@ -48,7 +48,8 @@ internal sealed record AudioFile(string Path, int Rate, int Channels, long Frame
                 bits = reader.ReadUInt16();
                 if (channels is < 1 or > 2 || rate is 0 or > 384000 || bits is not (8 or 16 or 24 or 32) ||
                     alignment != channels * (bits / 8) || byteRate != (long)rate * alignment)
-                    throw new InvalidDataException("Invalid PCM frame format.");
+                    throw new InvalidDataException(
+                        "Invalid PCM frame format. Use 1 or 2 channels, 8, 16, 24 or 32 bits and 1 to 384000 Hz.");
             }
             else if (id.SequenceEqual("data"u8))
             {

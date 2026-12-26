@@ -260,6 +260,35 @@ public sealed class SceneTransitionTests(ITestOutputHelper log)
         Assert.Contains("state", Assert.ThrowsAny<Exception>(() => corrupt.Start(game)).ToString());
     }
 
+    [Theory]
+    [InlineData(1, false, false)]
+    [InlineData(2, true, false)]
+    [InlineData(3, false, true)]
+    [InlineData(60, false, false)]
+    public void WindowDetectsMusicMutationsAtGuardTicks(int tick, bool transition, bool finish)
+    {
+        var game = New();
+        var profile = new SoundProfile<Game, int>("unused", [], _ => (_, _) => { })
+        {
+            Music = g =>
+            {
+                if (g.Tick == tick) ++g.Bound.Total;
+                return g.Scene;
+            }
+        };
+        var session = profile.Start(game);
+        for (int i = 1; i < tick; ++i)
+        {
+            game.Step(0);
+            session.Collect();
+        }
+        game.Step(transition ? 1 : 0);
+        game.End = finish;
+        var error = Assert.Throws<GameFailure>(() => session.Collect());
+        Assert.Equal(tick, error.Tick);
+        Assert.Contains("state", error.Message);
+    }
+
     [Fact]
     public void OnlySceneAndEntryTimeCanDistinguishOtherwiseEqualSnapshots()
     {

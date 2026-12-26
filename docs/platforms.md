@@ -203,7 +203,7 @@ Set `GameCli.DrawFrame` to a callback that calls `frame.Begin(width, height)`, r
 
 ## Check sound requests
 
-See [music and offline audio](music.md) for scene entry sounds, music checks, streaming, player levels and `sound --out mix.wav`. A music selector requires registered state and checks its hash at every step.
+See [music and offline audio](music.md) for scene entry sounds, music checks, streaming, player levels and `sound --out mix.wav`. A music selector requires registered state and runs at initialization and after every step.
 
 Run these commands in a SUNPOST project. The first returns the first three requests for a letter pickup. The second checks all eight through tick 410.
 
@@ -222,7 +222,7 @@ Each count sums **playback requests** from the start through the given tick. Zer
 
 Register a `SoundProfile` on `GameCli.Sounds`. Its factory captures the initial counter once per session. In the window start a fresh session on restart or load and play the list returned by `Collect()` after each step. The CLI uses the same rule. Keep state changes out of the rule. Unregistered emissions and detected mutations exit with code 3.
 
-The guard checks the tick on every call. For games that support snapshots, it compares registered state hashes before and after initialization. The CLI also checks every update in `sound` and in each `verify` case with a sound condition, including ticks between checkpoints. The first change stops that replay with the offending tick and `phase` set to `sound`. The window samples state at tick 1, whole seconds and the final update. Games with unregistered state can still run without the hash check.
+The guard checks the tick on every call. For games that support snapshots, it compares registered state hashes before and after initialization. The CLI also checks every update in `sound` and in each `verify` case with a sound or music condition, including ticks between checkpoints. The first change stops that replay with the offending tick and `phase` set to `sound`. The window also compares hashes on scene entry, at tick 1, on whole seconds and on the final update. This schedule is the same with or without music. Games with unregistered state can still run without the hash check if they omit the music selector.
 
 SUNPOST maps names to files in `data/sounds.json` with `{"format":1,"sounds":{"letter":"pickup.wav"}}`. Supply each registered name exactly once. Use relative paths under the manifest directory without parent components or symbolic links. Match the case of every file and folder on disk, even on Windows. Both builds include WAVs. Both builds embed SDL shaders. The Windows desktop build also includes editable HLSL. The shared validator checks RIFF/WAVE chunks, uncompressed PCM (format 1) and nonempty data containing complete sample frames. Unknown chunks may include padding. Invalid files fail `validate` and desktop `play` with code 2 and a location such as `$.sounds.letter`. Use `describe` to see the manifest and check schemas. The starter has no profile or `sound` command.
 

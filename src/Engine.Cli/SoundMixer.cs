@@ -24,6 +24,7 @@ internal sealed class MusicStream : IDisposable
     private readonly bool realtime;
     private long read, written;
     private volatile bool finished, stopped, failed;
+    internal Task Completion { get; } = Task.CompletedTask;
     internal long BufferedFrames => Volatile.Read(ref written) - Volatile.Read(ref read);
 
     internal MusicStream(SoundAsset asset, bool realtime)
@@ -33,7 +34,7 @@ internal sealed class MusicStream : IDisposable
         try
         {
             Fill(); // Prime before publishing to the callback. No mixer lock held here.
-            if (realtime) _ = Task.Run(Produce);
+            if (realtime) Completion = Task.Run(Produce);
         }
         catch { reader.Dispose(); throw; }
     }
@@ -83,11 +84,13 @@ internal sealed class MusicStream : IDisposable
 internal sealed class SoundMixer : IDisposable
 {
     internal const int Limit = 16;
+    private const int MusicLimit = 8;
     private readonly List<ReadOnlyMemory<float>> voices = new(Limit);
     private readonly Dictionary<string, float[]> clips = [];
     private readonly IReadOnlyDictionary<string, SoundAsset> music;
     private readonly bool realtime;
-    private readonly List<Layer> layers = [];
+    private readonly List<Layer> layers = new(MusicLimit);
+    private readonly Queue<Task> closing = new(MusicLimit);
     private int elapsed, duration;
     private string? current;
     private volatile bool underrun, paused;
@@ -140,6 +143,7 @@ internal sealed class SoundMixer : IDisposable
         if (name != null && !music.TryGetValue(name, out next))
             throw new InvalidDataException($"Unknown music '{name}'.");
         int fade = next?.FadeFrames ?? music[current!].FadeFrames;
+        Task? waitForSlot = null;
         lock (voices)
         {
             var active = layers.Find(layer => layer.Name == name);
@@ -148,7 +152,19 @@ internal sealed class SoundMixer : IDisposable
                 Retarget(active);
                 return;
             }
+            if (layers.Count == MusicLimit)
+            {
+                float t = Progress;
+                int quietest = 0;
+                for (int i = 1; i < layers.Count; ++i)
+                    if (layers[i].Gain(t) < layers[quietest].Gain(t)) quietest = i;
+                RemoveLayer(quietest);
+            }
+            // A stopped producer still owns its decoder until its finally block runs.
+            if (layers.Count + closing.Count == MusicLimit) waitForSlot = closing.Dequeue();
         }
+        // Only the game thread waits for a decoder slot, never the audio callback.
+        waitForSlot?.GetAwaiter().GetResult();
         var incoming = new Layer(name!, new MusicStream(next, realtime));
         lock (voices)
         {
@@ -174,11 +190,15 @@ internal sealed class SoundMixer : IDisposable
     private void Retire()
     {
         for (int i = layers.Count - 1; i >= 0; --i)
-        {
-            if (layers[i].Target != 0) continue;
-            layers[i].Stream.Dispose();
-            layers.RemoveAt(i);
-        }
+            if (layers[i].Target == 0) RemoveLayer(i);
+    }
+
+    private void RemoveLayer(int index)
+    {
+        var stream = layers[index].Stream;
+        layers.RemoveAt(index);
+        stream.Dispose();
+        if (!stream.Completion.IsCompleted) closing.Enqueue(stream.Completion);
     }
 
     internal void Play(string name) => Add(clips[name]);
@@ -247,9 +267,9 @@ internal sealed class SoundMixer : IDisposable
     {
         lock (voices)
         {
-            foreach (var layer in layers) layer.Stream.Dispose();
-            layers.Clear();
+            while (layers.Count > 0) RemoveLayer(layers.Count - 1);
             voices.Clear();
         }
+        while (closing.TryDequeue(out var task)) task.GetAwaiter().GetResult();
     }
 }

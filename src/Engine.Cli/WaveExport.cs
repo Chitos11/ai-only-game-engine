@@ -10,7 +10,9 @@ internal sealed class WaveExport : IDisposable
     private readonly int tickRate;
     private readonly float[] samples = new float[2048];
     private readonly byte[] bytes = new byte[4096];
+    private const int MinimumSilentFrames = 480; // 10 ms at 48 kHz
     private readonly List<object> silence = [];
+    private long silenceCount, silentFrames;
     private long position;
     private long? quiet;
 
@@ -33,7 +35,12 @@ internal sealed class WaveExport : IDisposable
 
     private void EndSilence()
     {
-        if (quiet is long from) silence.Add(new { from, to = position });
+        if (quiet is long from && position - from >= MinimumSilentFrames)
+        {
+            ++silenceCount;
+            silentFrames += position - from;
+            if (silence.Count < 100) silence.Add(new { from, to = position });
+        }
         quiet = null;
     }
 
@@ -82,7 +89,7 @@ internal sealed class WaveExport : IDisposable
         }
         file.Publish();
         return new { rate = 48000, channels = 2, frames = position, seconds = position / 48000d,
-            mixer.Peak, mixer.ClippedSamples, silence, mixer.DroppedEffects };
+            mixer.Peak, mixer.ClippedSamples, silence, silenceCount, silentFrames, mixer.DroppedEffects };
     }
 
     public void Dispose()

@@ -90,7 +90,7 @@ public sealed class SoundProfile<TGame, TInput> where TGame : Simulation<TInput>
                 if (tick != _lastTick + 1)
                     throw new InvalidOperationException("Collect sounds after each update and restart the session on load.");
                 bool entering = _game.Scene != null && _game.SceneStartTick == tick;
-                bool check = _profile.Music != null || entering || checkpoint || tick == 1 || tick % _game.TickRate == 0 || _game.Finished;
+                bool check = entering || checkpoint || tick == 1 || tick % _game.TickRate == 0 || _game.Finished;
                 string? before = check ? Hash() : null;
                 _requests.Clear();
                 if (entering)

@@ -62,6 +62,14 @@ def music_checks(app, project):
     args = ["--scene", "data/list.json", "--replay", "data/win.json"]
     assert run(app, "validate", *args, cwd=project)["ok"]
     assert run(app, "verify", "--cases", "data/rooms.json", cwd=project)["count"] == 2
+    # The 220 Hz signal crosses zero thousands of times without an audible gap.
+    replay = project / "continuous.json"
+    replay.write_text('[{"ticks":3600,"input":{"right":false}}]', encoding="utf-8")
+    continuous = run(app, "sound", "--scene", "data/list.json", "--replay", replay,
+                     "--out", project / "continuous.wav", cwd=project)
+    mix = continuous["mix"]
+    assert continuous["musicCount"] == 1 and mix["frames"] == 3601 * 800
+    assert mix["silence"] == [] and mix["silenceCount"] == mix["silentFrames"] == 0
     data = app.parent / "data"
     manifest = data / "sounds.json"
     original = manifest.read_bytes()
