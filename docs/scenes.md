@@ -1,6 +1,6 @@
 # Scene lists
 
-Use one active world for a title, levels and results. The list names its default start and maps case-sensitive names to JSON files. The CLI reads all the files at startup. Paths must be relative to the list directory, use the exact spelling on disk and stay inside the directory without following symbolic links. Each file owns its own prefabs. Use an ordinary scene file for live editing with `--watch true`. Watching a list exits with code 2.
+Use one active world for a title, levels and results. The list names its default start and maps case-sensitive names to JSON files. The CLI reads all the files at startup. Paths must be relative to the list directory, use the exact spelling on disk and stay inside the directory without following symbolic links. Each file owns its own prefabs. Use [live editing](scene-watch.md) to watch the list and all its scenes, including newly added rooms.
 
 ## Try two levels
 

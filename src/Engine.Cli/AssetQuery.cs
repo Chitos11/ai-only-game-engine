@@ -38,7 +38,7 @@ internal static class AssetQuery
         if (limit == 0) throw new ArgumentException("--limit must be positive.");
 
         var inventory = new AssetInventory(cli.DefaultScene);
-        inventory.Read(cli, options.GetValueOrDefault("--scene", cli.DefaultScene),
+        inventory.Read(cli, options.GetValueOrDefault("--scene", GameData.Resolve(cli.DefaultScene)),
             options.GetValueOrDefault("--start-scene"), seed, unused);
         var uses = inventory.Uses.ToLookup(use => (use.Kind, use.Name));
         var rows = inventory.Rows;

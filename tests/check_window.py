@@ -151,6 +151,74 @@ def check_watch(app, original, project):
     print("watch SDL pixels, asset rejection and repair, result lines, internal inputs, replay and close during 36000 ticks passed")
 
 
+def check_live_images(app, project):
+    import struct
+    import zlib
+
+    def solid(width, height, color):
+        def chunk(tag, data):
+            return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+        row = b"\0" + bytes(color) * width
+        return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(row * height, 1)) + chunk(b"IEND", b""))
+
+    data = project / "live"
+    data.mkdir()
+    shutil.copyfile(project / "data/level.json", data / "level.json")
+    green, blue = (0, 255, 0, 255), (0, 0, 255, 255)
+    large = solid(1024, 1024, green)
+    (data / "hero.png").write_bytes(large)
+    (data / "blue.png").write_bytes(solid(1024, 1024, blue))
+    (data / "small.png").write_bytes(solid(4, 1, blue))
+    (data / "green.png").write_bytes(solid(4, 1, green))
+    regions = {name: dict(x=0, y=0, width=1, height=1) for name in ("idle", "0", "1", "2", "3")}
+    hero = dict(file="hero.png", regions=regions, clips=dict(walk=dict(fps=3, loop=True, frames=["idle"])))
+    sheets = dict(hero=hero)
+    for i in range(49):
+        name = f"page{i}.png"
+        (data / name).write_bytes(large)
+        sheets[f"page{i}"] = dict(file=name)
+    for name, images in (("images", sheets), ("removed", dict(hero=hero)), ("added", dict(hero=hero, add=dict(file="small.png"))),
+                         ("collision", dict(hero=hero, custom=dict(file="small.png"))),
+                         ("no-clip", dict(hero=dict(hero, clips={})))):
+        (data / (name + ".json")).write_text(json.dumps(dict(format=1, images=images)), encoding="utf-8")
+    tape = project / "colors.json"
+    p = subprocess.run(["dotnet", app, "play", "--data", data, "--watch", "true", "--record", tape],
+                       env=dict(os.environ, PROBE_WATCH=str(data / "level.json"), PROBE_ART=str(data)),
+                       capture_output=True, encoding="utf-8", timeout=100)
+    assert p.returncode == 0, (p.stdout[-900:], p.stderr[-2000:])
+    result = json.loads(p.stdout)
+    events = [json.loads(line) for line in p.stderr.splitlines()]
+    assert [e["ok"] for e in events] == [True, False, False, False, False, True, True, True] + [True]*100
+    assert events[0]["changedFiles"] == ["hero.png"]
+    assert events[5]["changedCount"] == 51 and len(events[5]["changedFiles"]) == 20
+    assert [e["file"] for e in events if not e["ok"]] == ["hero.png"] + ["images.json"] * 3
+    assert all(e["path"] for e in events if not e["ok"])
+    assert "already registered" in events[4]["error"]
+    assert all(not e["replayed"] and e.get("hash", result["hash"]) == result["hash"] for e in events)
+    assert result["ticks"] == result["tick"] == 20 and any("restored" in msg for msg in result["warnings"])
+    assert json.loads(run(app, "snapshot", "--data", data, "--replay", tape))["hash"] == result["hash"]
+    if os.name == "nt":
+        capture = project / "source.png"
+        run(app, "capture", "--renderer", "winforms", "--data", data, "--ticks", "20", "--out", capture)
+        check = """
+        $ErrorActionPreference = 'Stop'
+        Add-Type -AssemblyName System.Drawing
+        $image = [System.Drawing.Bitmap]::new($env:SPRITE_CAPTURE)
+        try {
+            if ($image.GetPixel(148,16).ToArgb() -ne [System.Drawing.Color]::Blue.ToArgb()) { throw "Expected source PNG" }
+        } finally { $image.Dispose() }
+        """
+        subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", check],
+                       env=dict(os.environ, SPRITE_CAPTURE=str(capture)), check=True)
+        legacy = project / "source-record.json"
+        saved = json.loads(run(app, "play", "--renderer", "winforms", "--data", data, "--record", legacy))
+        assert saved["ticks"] == json.loads(run(app, "run", "--data", data, "--replay", legacy))["tick"] == 120
+        print("WinForms source play and capture passed")
+    print("SDL image pixels, failed edits, recovery, device loss and replay passed")
+    print((data / "measure.txt").read_text(encoding="utf-8"))
+
+
 def game(tool, template, project):
     module = template == "action2d"
     run(tool, "new", "--name", "TestGame", "--template", "sunpost" if module else template, "--out", project,
@@ -239,6 +307,7 @@ def game(tool, template, project):
     if template == "starter":
         # The existing restart and device-loss sequences must retain the original manifest and pixels.
         shutil.copyfile("tests/WindowWatch.cs", project / "WindowWatch.cs")
+        shutil.copyfile("tests/WindowImages.cs", project / "WindowImages.cs")
         code = program.read_text(encoding="utf-8")
         code = code.replace("        void Step(", """
         if (Environment.GetEnvironmentVariable("PROBE_CLOSE") != null)
@@ -328,6 +397,7 @@ def game(tool, template, project):
         print(template, "default, explicit SDL and desktop recordings matched")
     if template == "starter":
         check_watch(app, original, project)
+        check_live_images(app, project)
         for fault in ("lost", "draw", "update", "image"):
             path = project / (fault + ".json")
             failure = json.loads(run(*play, "--vsync", "false", "--record", path, code=3,

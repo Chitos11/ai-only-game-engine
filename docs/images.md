@@ -1,6 +1,6 @@
 # PNG sprites in the starter
 
-The starter reads `data/images.json`. A name in this file is enough to identify a whole image or one rectangular region. You can inspect the image dimensions, source rectangle and file hash before opening a window.
+The starter reads `data/images.json`. Use `images --data data` to inspect the source and [`play --data data --watch true`](scene-watch.md) to refresh the open window. A name in this file is enough to identify a whole image or one rectangular region. You can inspect the image dimensions, source rectangle and file hash before opening a window.
 
 ## Draw a two-color sprite
 

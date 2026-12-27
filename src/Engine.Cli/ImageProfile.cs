@@ -10,8 +10,8 @@ public sealed class ImageProfile(string manifest)
 {
     private readonly Lazy<SpriteImages> images = new(() => new ImageFiles().Read(manifest));
 
-    internal string Manifest => manifest;
-    public SpriteImages Load() => images.Value;
+    internal string Manifest => GameData.Resolve(manifest);
+    public SpriteImages Load() => GameData.Load(Manifest, images);
 
     private sealed record ClipPage(bool Ok, string Name, string Clip, int Fps, bool Loop, int TickRate,
         long LengthUnits, Int128 LengthTicks, int Total, int From, int Limit, int Remaining,

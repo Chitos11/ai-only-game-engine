@@ -3,7 +3,7 @@ using Engine.Rendering;
 
 namespace Engine.Cli;
 
-/// <summary>One immutable set of names per launch, also used by watch candidates.</summary>
+/// <summary>Names from one consistent set of manifests, including a proposed live edit.</summary>
 internal sealed class AssetNames
 {
     private readonly Dictionary<string, HashSet<string>> names = [];

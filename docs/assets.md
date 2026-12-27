@@ -60,7 +60,7 @@ The clip now has one use. The example leaves the drawing code unchanged. Only va
 
 Use `[AssetReference("image")]` on a string member of a registered component or resource. On positional records use the `property:` target as above. The kinds are `image`, `region`, `clip`, `sound` and `music`. Use the complete case-sensitive name, including the image prefix for a region or clip. A nullable string can be null. An empty string is invalid. Lists and maps of names are unsupported. `describe` shows `assetReference` on the field schema.
 
-`validate` and `play` check the effective values after defaults and prefab overrides, including unreachable scenes in a list. A shared error points to its definition once. A failed `play --scene data/level.json --watch true` edit keeps the last game and recording. Changes to asset files or manifests require a restart. State-only replay commands skip asset validation. Frame checks still load the images they draw.
+`validate` and `play` check the effective values after defaults and prefab overrides, including unreachable scenes in a list. A shared error points to its definition once. A failed `play --scene data/level.json --watch true` edit keeps the last game and recording. Use [`play --data data --watch true`](scene-watch.md) to edit source images and their manifest in the open window. Restart for sound and font changes. State-only replay commands skip asset validation. Frame checks still load the images they draw.
 
 ## Reading the inventory
 

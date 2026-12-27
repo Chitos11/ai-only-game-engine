@@ -100,6 +100,18 @@ internal sealed class WindowSurface : IDisposable
         device = null;
     }
 
+    internal FrameDevice Renderer
+    {
+        get
+        {
+            if (device != null) return device;
+            try { Open(); }
+            catch { Invalidate(); throw; }
+            restored = true;
+            return device!;
+        }
+    }
+
     public bool Present(Frame2D frame) => Present(frame, false, out _);
 
     internal bool Present(Frame2D frame, bool capture, out FramePixels? pixels)
@@ -111,16 +123,15 @@ internal sealed class WindowSurface : IDisposable
             bool opening = device == null;
             try
             {
-                if (opening) Open();
-                restored |= opening;
-                if (!device!.Present(frame, capture, out pixels)) return false;
+                var renderer = Renderer;
+                if (!renderer.Present(frame, capture, out pixels)) return false;
                 failures = 0;
                 if (restored)
                 {
                     restored = false;
                     warn("Graphics device restored. Reloaded images and fonts.");
                 }
-                if (device.TextIncomplete && !textWarning)
+                if (renderer.TextIncomplete && !textWarning)
                 {
                     textWarning = true;
                     warn("Some text could not be displayed. Check fonts and text boxes with render.");

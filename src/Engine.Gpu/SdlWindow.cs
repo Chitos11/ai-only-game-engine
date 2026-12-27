@@ -51,7 +51,7 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>
     readonly Gamepads pads;
     readonly SdlAudio? audio;
     readonly FixedStepClock clock;
-    readonly Frame2D frame;
+    Frame2D frame;
     readonly Stopwatch watch = new();
     readonly TGame initial;
     PlaySession<TGame, TInput>? session;
@@ -94,7 +94,7 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>
         NextFrame = Elapsed;
         Surface = new(title, canvas, sync, warn, device =>
         {
-            device.RegisterImages(images);
+            device.RegisterImages(frame.Images);
             registerImages?.Invoke(device);
             registerScene?.Invoke(device, () => Game);
         });
@@ -168,6 +168,12 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>
         session = start(initial, changes.Recording, name => audio?.Play(name));
         if (session.Replace == null)
             throw new ArgumentException("This game must implement PlaySession.Replace to use --watch.");
+        changes.ReplaceImages = (images, install) =>
+        {
+            var next = new Frame2D { Images = images };
+            Surface.Renderer.ReplaceImages(frame.Images, images, install);
+            frame = next;
+        };
         scenes = changes;
     }
 

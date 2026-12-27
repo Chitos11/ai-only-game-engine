@@ -121,7 +121,13 @@ def check(tool, project, window=False):
     summary = call("validate")
     assert set(summary["scenes"]) == set(names) and summary["unreachable"] == [], summary
     assert call("scene", "--start-scene", "one", "--entity", "one")["scene"] == "one"
-    assert "--watch" in call("play", "--renderer", "sdl", "--watch", "true", code=2)["error"]
+    # Lists support watching now. A malformed watch value must still fail before opening the window.
+    assert "--watch" in call("play", "--renderer", "sdl", "--watch", "invalid", code=2)["error"]
+    if window:
+        watched = project / "watched.json"
+        result = call("play", "--watch", "true", "--start-scene", "one", "--record", watched)
+        assert result["driver"] and json.loads(watched.read_bytes())["startScene"] == "one"
+        assert call("snapshot", "--replay", watched)["hash"] == result["hash"]
     hashes = []
     for index in (0, 1):
         start = names[index]

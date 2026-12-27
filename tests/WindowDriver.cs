@@ -19,6 +19,8 @@ internal static partial class WindowDriver
 
     public static void Register(FrameDevice device)
     {
+        if (Environment.GetEnvironmentVariable("PROBE_ART") != null)
+            device.RegisterImage("custom", 1, 1, [255, 255, 255, 255]);
         if (++registrations > 1 && Environment.GetEnvironmentVariable("PROBE_FAULT") == "lost")
             throw new InvalidOperationException("lost");
     }

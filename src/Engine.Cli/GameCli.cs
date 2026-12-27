@@ -65,7 +65,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             var result = Execute(args, diagnostics, error);
             string json = diagnostics.Serialize(result);
             if (args.FirstOrDefault() is "frame" or "input" or "sound" or "perf" or "scene" or "images" or "assets" ||
-                args.FirstOrDefault() == "validate" && Images?.Load().Entries.Count > 0) output.Write(json + "\n");
+                args.FirstOrDefault() == "validate" && result is JsonObject body && body.ContainsKey("images")) output.Write(json + "\n");
             else output.WriteLine(json);
             if (result is VerificationSummary summary) return summary.ExitCode;
             return result is Mismatch or TraceComparison { Ok: false } or AssetPage { Ok: false } ? 1 : 0;
@@ -239,6 +239,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         }
         if (Window != null && commands.TryGetValue("render", out var renderFlags))
             commands["render"] = [.. renderFlags, "--renderer"];
+        foreach (var (name, flags) in commands.ToArray())
+            if (flags.Contains("--scene") || name == "images") commands[name] = [.. flags, "--data"];
         if (Window?.Name == "sdl" && LoadSceneText != null)
             commands["play"] = [.. commands["play"], "--watch"];
         foreach (var (name, flags) in commands.ToArray())
@@ -290,6 +292,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             if (!options.TryAdd(key, args[i + 1])) throw new ArgumentException($"Duplicate option '{key}'.");
         }
 
+        using var data = options.TryGetValue("--data", out var directory) ? new GameData(directory) : null;
         if (command is "play" or "capture" && options.TryGetValue("--renderer", out var selected))
         {
             var available = command == "play" ? renderers : RendererNames(capture: true);
@@ -304,7 +307,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             const string example = "Try play --renderer sdl --scene data/level.json --watch true.";
             if (!bool.TryParse(value, out watch))
                 throw new ArgumentException($"Expected --watch true or false. {example}");
-            if (!options.ContainsKey("--scene"))
+            if (!options.ContainsKey("--scene") && data == null)
                 throw new ArgumentException($"--watch requires an explicit --scene FILE. {example}");
             if (Window?.Name != "sdl" || !UsePortable(command, options))
                 throw new ArgumentException($"--watch requires the SDL window. {example}");
@@ -335,8 +338,13 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
 
         if (command == "input") return InputQuery.Read(Controls!, options);
         if (command == "images") return Images!.Query(options, () =>
-            (LoadWithSeed == null ? Load(DefaultScene) : LoadWithSeed(DefaultScene, 0)).TickRate);
-        if (command is "validate" or "frame" or "render" or "play" or "capture" or "perf")
+        {
+            string path = GameData.Resolve(DefaultScene);
+            if (data != null && LoadSceneText != null && SceneQuery.List(path) is { } list)
+                return Simulation<TInput>.FromScenes(list, text => LoadSceneText(text, 0)).TickRate;
+            return (LoadWithSeed == null ? Load(path) : LoadWithSeed(path, 0)).TickRate;
+        });
+        if (!watch && command is "validate" or "frame" or "render" or "play" or "capture" or "perf")
             Images?.Load();
         if (command == "scene" && SceneType != null)
             throw new ArgumentException("This game uses a custom format instead of the common scene format.");
@@ -344,7 +352,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
 
         if (options.TryGetValue("--cases", out var suite))
         {
-            if (options.Keys.Any(key => key is not ("--cases" or "--case" or "--start-scene")))
+            if (options.Keys.Any(key => key is not ("--cases" or "--case" or "--start-scene" or "--data")))
                 throw new ArgumentException("Use --cases only with --case NAME or --start-scene NAME.");
             return VerifyCases(suite, options.GetValueOrDefault("--case"), options.GetValueOrDefault("--start-scene"));
         }
@@ -455,12 +463,10 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         if (recorded != null && requestedSeed != null)
             ReplayDiagnostics.CheckSeed(recorded.Seed, requestedSeed);
         long seed = recorded?.Seed ?? requestedSeed ?? 0;
-        string scene = options.GetValueOrDefault("--scene", DefaultScene);
-        var list = LoadSceneText != null && File.Exists(scene) ? SceneQuery.List(scene) : null;
+        string scene = options.GetValueOrDefault("--scene", GameData.Resolve(DefaultScene));
+        var list = watchOutput == null && LoadSceneText != null && File.Exists(scene) ? SceneQuery.List(scene) : null;
         string? start = options.GetValueOrDefault("--start-scene");
-        if (list != null && watchOutput != null)
-            throw new ArgumentException("--watch supports a single scene file only. Remove --watch to use a scene list.");
-        if (start != null && list == null) throw new ArgumentException("--start-scene requires a scene list.");
+        if (start != null && list == null && watchOutput == null) throw new ArgumentException("--start-scene requires a scene list.");
         if (recorded?.StartScene != null && start != null && recorded.StartScene != start)
             throw new ReplayMismatch("startScene", $"Replay startScene '{recorded.StartScene}' differs from '{start}'.");
         string? hash = list?.Hash;
@@ -475,7 +481,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
 
         bool checkAssets = command is "validate" or "play";
         var audio = checkAssets ? Sounds?.Assets() : null;
-        var names = checkAssets ? new AssetNames(scene, Images?.Load(), audio) : null;
+        var names = checkAssets && watchOutput == null ? new AssetNames(scene, Images?.Load(), audio) : null;
 
         TGame Checked(Func<TGame> load)
         {
@@ -497,9 +503,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             if (list != null)
                 game = Checked(() => Simulation<TInput>.FromScenes(list, json => LoadSceneText!(json, seed), recorded?.StartScene ?? start));
             else if (watchOutput != null)
-                watch = new(scene, seed, (text, s) => Checked(() => LoadSceneText!(text, s)), watchOutput, out game,
-                    DrawFrame == null ? null :
-                    next => FrameQuery.Record<TGame, TInput>(next, DrawFrame, out _, Images?.Load()));
+                watch = new(scene, seed, LoadSceneText!, watchOutput, out game, null, start,
+                    Images, options.ContainsKey("--data"), audio, DrawFrame);
             else game = Checked(() => LoadWithSeed == null ? Load(scene) : LoadWithSeed(scene, seed));
         }
         catch (Exception ex) when (IsGameError(ex)) { throw new GameFailure(ex, 0, "load"); }
@@ -517,6 +522,13 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         {
             throw new GameFailure(ex, Simulation<TInput>.FailedTick(ex) ?? game.Tick, command);
         }
+    }
+
+    // Do not retain the first frame's textures on the play stack after a watched replacement.
+    private void CheckFirstFrame(TGame game)
+    {
+        if (Images != null && DrawFrame != null)
+            FrameQuery.Record<TGame, TInput>(game, DrawFrame, out _, Images.Load());
     }
 
     private object RunGame(TGame game, string command, Dictionary<string, string> options,
@@ -567,8 +579,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             var target = options.GetValueOrDefault("--record");
             if (target != null && !string.Equals(Path.GetExtension(target), ".json", StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("--record requires a new .json file.");
-            if (Images != null && DrawFrame != null)
-                FrameQuery.Record<TGame, TInput>(game, DrawFrame, out _, Images.Load());
+            CheckFirstFrame(game);
             using var pending = target == null ? null : new PendingFile(target, "--record");
             using var window = interactive ? OpenWindow(game, sync, diagnostics) : null;
             if (watch != null)
@@ -711,8 +722,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         }
         if (command == "capture")
         {
-            if (Images != null && DrawFrame != null)
-                FrameQuery.Record<TGame, TInput>(game, DrawFrame, out _, Images.Load());
+            CheckFirstFrame(game);
             using var view = CreateView();
             if (view != null)
             {

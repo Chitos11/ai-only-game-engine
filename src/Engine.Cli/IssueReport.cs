@@ -83,6 +83,7 @@ public static class IssueReport
 
         string example = OperatingSystem.IsWindows() ? $"Game.exe {command}" : $"dotnet run -- {command}";
         if (options.ContainsKey("--scene")) example += " --scene scene.json";
+        if (options.ContainsKey("--data")) example += " --data data";
         if (options.ContainsKey("--replay")) example += " --replay replay.json";
         if (options.ContainsKey("--seed")) example += " --seed SEED";
         if (options.ContainsKey("--scene-mismatch")) example += " --scene-mismatch allow";

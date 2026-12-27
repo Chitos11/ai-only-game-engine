@@ -22,7 +22,7 @@ public sealed partial class FrameDevice : IDisposable
     const GPUTextureFormat Format = GPUTextureFormat.R8G8B8A8Unorm;
     readonly FrameBatch batch = new();
     readonly FontBook fonts;
-    readonly Dictionary<string, Texture> images = new(StringComparer.Ordinal);
+    Dictionary<string, Texture> images = new(StringComparer.Ordinal);
     readonly string driver = OperatingSystem.IsWindows() ? "direct3d12" : "vulkan";
     readonly int owner = Environment.CurrentManagedThreadId;
     bool video, disposed;
@@ -174,6 +174,55 @@ public sealed partial class FrameDevice : IDisposable
             var image = sheet.Pixels;
             RegisterImage(sheet.Name, image.Width, image.Height, image.Rgba.Span);
         }
+    }
+
+    internal int TextureCount => images.Count;
+    internal int ImageUploads { get; private set; }
+
+    // Keep code-registered textures. Neither the next frame nor the game sees a partial upload.
+    internal void ReplaceImages(SpriteImages? before, SpriteImages after, Action install)
+    {
+        CheckOwner();
+        var staged = new Dictionary<string, Texture>(images, StringComparer.Ordinal);
+        var old = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (before != null)
+            foreach (var sheet in before.Entries)
+            {
+                old.Add(sheet.Name, sheet.Sha256);
+                staged.Remove(sheet.Name);
+            }
+
+        var created = new List<Texture>(after.Entries.Count);
+        try
+        {
+            foreach (var sheet in after.Entries)
+            {
+                if (staged.ContainsKey(sheet.Name))
+                    throw new ArgumentException($"Image '{sheet.Name}' is already registered.");
+                if (old.GetValueOrDefault(sheet.Name) == sheet.Sha256)
+                {
+                    staged.Add(sheet.Name, images[sheet.Name]);
+                    old.Remove(sheet.Name);
+                    continue;
+                }
+                var pixels = sheet.Pixels;
+                CheckSize(pixels.Width, pixels.Height);
+                var texture = Upload(pixels.Width, pixels.Height, pixels.Rgba.Span);
+                created.Add(texture);
+                staged.Add(sheet.Name, texture);
+            }
+            install();
+        }
+        catch
+        {
+            foreach (var texture in created) ReleaseGPUTexture(device, texture.Handle);
+            throw;
+        }
+
+        var previous = images;
+        images = staged;
+        ImageUploads += created.Count;
+        foreach (var name in old.Keys) ReleaseGPUTexture(device, previous[name].Handle);
     }
 
     /// <summary>Copy straight-alpha RGBA8 data. Each name is registered once for this device's lifetime.</summary>

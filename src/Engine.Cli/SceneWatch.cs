@@ -1,7 +1,8 @@
 using System.Diagnostics;
-using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Engine.Core;
+using Engine.Rendering;
 
 namespace Engine.Cli;
 
@@ -12,90 +13,80 @@ public interface ISceneWindow<TGame, TInput> : IPlayWindow<TGame, TInput>
     void Watch(SceneWatch<TGame, TInput> watch);
 }
 
-/// <summary>Only the scene document is polled. File timestamps and directory events are irrelevant.</summary>
-internal sealed class SceneFile(string path, string initial)
-{
-    private string? previous = initial;
-    private string? consumed = initial;
-    private Task<string?>? read;
-    private long next;
-
-    private string? Read()
-    {
-        try
-        {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var reader = new StreamReader(stream);
-            return reader.ReadToEnd();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
-    }
-
-    // At most one read in flight. Even on an idle frame, don't wait on a busy editor.
-    public string? Poll(long now)
-    {
-        if (read == null)
-        {
-            if (now < next) return null;
-            read = Task.Run(Read);
-        }
-        if (!read.IsCompleted) return null;
-        var text = read.GetAwaiter().GetResult();
-        read = null;
-        next = now + 125;
-        var last = previous;
-        previous = text;
-        if (text == null || text != last || text == consumed) return null;
-        return consumed = text;
-    }
-
-    public bool Confirm(string text)
-    {
-        string? latest = Read();
-        if (latest == text) return true;
-        // The old snapshot may reappear after a temporary rename. Allow it to be retried.
-        previous = null;
-        consumed = null;
-        if (latest == null) throw new IOException("Could not confirm the edited scene. Waiting for the file.");
-        return false;
-    }
-}
-
-/// <summary>Prepare an isolated round, then publish game, inputs and metadata together between updates.</summary>
+/// <summary>Stage a consistent set of files and publish it between updates.</summary>
 public sealed class SceneWatch<TGame, TInput> where TGame : Simulation<TInput> where TInput : struct
 {
-    private readonly SceneFile file;
+    private readonly WatchFiles files;
     private readonly Func<string, long, TGame> load;
     private readonly Action<TGame>? validate;
+    private readonly Action<TGame, Frame2D>? draw;
+    private readonly SoundAssets? sounds;
+    private readonly SpriteImages? fixedImages;
     private readonly TextWriter output;
+    private readonly string? start;
     private readonly long seed;
     private TGame active;
-    private bool failed;
+    private WatchRevision applied;
+    private WatchRevision? rejected;
     private Replay? replay;
 
     public Recording<TInput> Recording { get; private set; } = new();
     public ReplayMetadata Metadata { get; private set; }
     public bool Replaying => replay != null;
+    // Stage GPU resources first. The callback installs the game only if all uploads succeeded.
+    internal Action<SpriteImages, Action>? ReplaceImages { get; set; }
 
     public SceneWatch(string path, long seed, Func<string, long, TGame> load, TextWriter output,
         out TGame game, Action<TGame>? validate = null)
+        : this(path, seed, load, output, out game, validate, null, null, false, null, null) { }
+
+    internal SceneWatch(string path, long seed, Func<string, long, TGame> load, TextWriter output, out TGame game,
+        Action<TGame>? validate, string? start, ImageProfile? profile, bool watchImages,
+        SoundAssets? sounds, Action<TGame, Frame2D>? draw)
     {
-        path = Path.GetFullPath(path);
-        string text = File.ReadAllText(path);
-        file = new(path, text);
+        files = new(path, watchImages ? profile?.Manifest : null);
         this.load = load;
         this.output = output;
         this.validate = validate;
-        active = game = load(text, seed);
-        Metadata = ReplayMetadata.Capture(game, Hash(text));
+        this.start = start;
+        this.sounds = sounds;
+        this.draw = draw;
+        this.seed = seed;
+        fixedImages = watchImages ? null : profile?.Load();
+        applied = files.Initial();
+        if (applied.Images != null) GameData.Install(files.Manifest!, applied.Images);
+        active = game = Build(applied);
+        Metadata = ReplayMetadata.Capture(game, applied.Hash);
         this.seed = Metadata.Seed ?? seed;
     }
 
-    private static string Hash(string text) => SceneHash.Compute(Encoding.UTF8.GetBytes(text));
+    private AssetNames Names(WatchRevision revision) =>
+        new(files.SceneFile, revision.Images ?? fixedImages, sounds);
 
-    private sealed class Replay(string text, TGame game, ReplayMetadata metadata)
+    private TGame Build(WatchRevision revision)
     {
-        public string Text => text;
+        if (start != null && revision.List == null)
+            throw new ArgumentException("--start-scene requires a scene list.");
+        var names = Names(revision);
+        TGame game;
+        try
+        {
+            game = revision.List == null ? load(revision.Scene, seed) :
+                Simulation<TInput>.FromScenes(revision.List, json => load(json, seed), start);
+        }
+        catch (SceneLoadException ex)
+        {
+            names.Check(ex.AssetReferences, ex);
+            throw;
+        }
+        names.Check(game.AssetReferences);
+        return game;
+    }
+
+    private sealed class Replay(WatchRevision files, TGame game, ReplayMetadata metadata)
+    {
+        public WatchRevision Files => files;
+        public bool Confirming { get; set; }
         public TGame Game => game;
         public ReplayMetadata Metadata => metadata;
         public Recording<TInput> Tape { get; } = new();
@@ -120,67 +111,138 @@ public sealed class SceneWatch<TGame, TInput> where TGame : Simulation<TInput> w
         }
     }
 
-    private static string Success(TGame game, ReplayMetadata metadata) => GameJson.Write(new
+    private bool Detailed(WatchRevision edit) =>
+        files.Manifest != null || applied.List != null || edit.List != null;
+
+    private string Line(WatchRevision edit, object result, bool replayed, Exception? failure = null)
     {
-        ok = true, game.Tick, metadata.SceneHash, hash = game.StateHash(), game.Finished
-    });
+        if (!Detailed(edit)) return GameJson.Write(result);
+        var body = JsonObject.Create(GameJson.ToElement(result))!;
+        var changed = edit.Changes(failure == null && rejected != null && edit.Same(applied) ? rejected : applied);
+        body["changedFiles"] = JsonNode.Parse(GameJson.Write(changed.Take(20).ToArray()));
+        body["changedCount"] = changed.Length;
+        body["replayed"] = replayed;
+        if (failure != null)
+        {
+            var scene = (failure as SceneLoadException)?.Errors.FirstOrDefault();
+            string? room = scene?.Scene != null && !scene.Path.StartsWith("$.scenes", StringComparison.Ordinal)
+                ? edit.Rooms.GetValueOrDefault(scene.Scene) : null;
+            bool imageError = failure is SpriteImageException or ImageManifestException or GameFailure { Error: SpriteImageException }
+                || scene == null && edit.Images != null && edit.Hash == Metadata.SceneHash;
+            body["file"] = edit.ErrorFile ?? room ?? (imageError ? files.ImageFile : null) ?? files.SceneFile;
+            body["path"] = scene?.Path ?? (failure as ImageManifestException)?.Errors.FirstOrDefault()?.Path ??
+                (failure as JsonException)?.Path ?? "$";
+        }
+        return GameJson.Write(body);
+    }
+
+    private string Success(WatchRevision edit, TGame game, ReplayMetadata metadata, bool replayed) =>
+        Line(edit, new { ok = true, game.Tick, metadata.SceneHash, hash = game.StateHash(), game.Finished }, replayed);
+
+    private void CheckFrame(WatchRevision edit, TGame game)
+    {
+        validate?.Invoke(game);
+        if (draw != null) FrameQuery.Record<TGame, TInput>(game, draw, out _, edit.Images ?? fixedImages);
+    }
+
+    private void Publish(WatchRevision edit, Action install)
+    {
+        if (edit.Images != null)
+        {
+            if (ReplaceImages != null) ReplaceImages(edit.Images, install);
+            else install();
+            GameData.Install(files.Manifest!, edit.Images);
+        }
+        else install();
+        applied = edit;
+        rejected = null;
+    }
 
     /// <summary>Call from the update thread. Supply current for hosts that can restart or resume independently.</summary>
     public bool Pump(long milliseconds, Action<TGame, Recording<TInput>> replace, Func<TGame>? current = null)
     {
+        WatchRevision? edit = replay?.Files ?? files.Poll(milliseconds);
+        if (edit == null) return false;
         string result;
+        bool redraw = true;
         try
         {
-            if (replay == null)
+            if (edit.Error != null)
             {
-                if (file.Poll(milliseconds) is not string text) return false;
-                string hash = Hash(text);
-                if (hash == Metadata.SceneHash)
+                // Keep waiting silently through temporary renames of a lone scene file.
+                if (!Detailed(edit) && edit.Error is IOException or UnauthorizedAccessException) return false;
+                throw edit.Error;
+            }
+            if (replay == null && edit.Hash == Metadata.SceneHash)
+            {
+                // Never replace the running game or its tape for an art-only edit.
+                bool same = edit.Same(applied);
+                if (rejected == null && (same || !Detailed(edit))) return false;
+                var game = current == null ? active : current();
+                if (!same && edit.Images != null)
                 {
-                    if (!failed || !file.Confirm(text)) return false;
-                    // Acknowledge the corrected file without replaying or interrupting live input.
-                    result = Success(current == null ? active : current(), Metadata);
-                    failed = false;
-                    output.WriteLine(result);
-                    output.Flush();
-                    return false;
+                    Names(edit).Check(game.AssetReferences);
+                    CheckFrame(edit, game);
                 }
-                var game = load(text, seed);
-                var metadata = ReplayMetadata.Capture(game, hash);
+                result = Success(edit, game, Metadata, false);
+                redraw = !same && edit.Images != null;
+                if (redraw) Publish(edit, static () => { });
+                else rejected = null;
+            }
+            else if (replay == null)
+            {
+                var game = Build(edit);
+                var metadata = ReplayMetadata.Capture(game, edit.Hash);
                 if (metadata.TickRate != Metadata.TickRate || metadata.Seed != Metadata.Seed)
                     throw new InvalidDataException("The edited scene changed the tick rate or seed.");
-                replay = new(text, game, metadata);
+                replay = new(edit, game, metadata);
                 return true;
             }
-            if (!replay.Advance(Recording.Segments)) return true;
-            var next = replay.Game;
-            validate?.Invoke(next);
-            result = Success(next, replay.Metadata);
-            if (!file.Confirm(replay.Text))
+            else
             {
-                replay = null;
-                return true;
+                if (!replay.Confirming)
+                {
+                    if (!replay.Advance(Recording.Segments)) return true;
+                    CheckFrame(edit, replay.Game);
+                    files.Confirm();
+                    replay.Confirming = true;
+                    return true;
+                }
+                bool? confirmed = files.Confirmed(edit);
+                if (confirmed == null) return true;
+                if (confirmed == false)
+                {
+                    replay = null;
+                    return true;
+                }
+                result = Success(edit, replay.Game, replay.Metadata, true);
+                Commit(replay, replace);
             }
-            replace(next, replay.Tape);
-            active = next;
-            Recording = replay.Tape;
-            Metadata = replay.Metadata;
-            failed = false;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            failed = true;
+            rejected = edit;
             long tick = Simulation<TInput>.FailedTick(ex) ?? replay?.Game.Tick ?? 0;
-            result = ex switch
+            object failure = ex switch
             {
-                SceneLoadException e => GameJson.Write(new { ok = false, e.Errors, e.ErrorCount }),
-                JsonException e => GameJson.Write(new { ok = false, errors = new[] { new SceneError(e.Path ?? "$", e.Message) }, errorCount = 1 }),
-                _ => GameJson.Write(new { ok = false, tick, error = ex.Message })
+                SceneLoadException e => new { ok = false, e.Errors, e.ErrorCount },
+                ImageManifestException e => new { ok = false, e.Errors, e.ErrorCount },
+                JsonException e => new { ok = false, errors = new[] { new SceneError(e.Path ?? "$", e.Message) }, errorCount = 1 },
+                _ => new { ok = false, tick, error = ex.Message }
             };
+            result = Line(edit, failure, false, ex);
         }
         replay = null;
         output.WriteLine(result);
         output.Flush();
-        return true;
+        return redraw;
+    }
+
+    private void Commit(Replay next, Action<TGame, Recording<TInput>> replace)
+    {
+        Publish(next.Files, () => replace(next.Game, next.Tape));
+        active = next.Game;
+        Recording = next.Tape;
+        Metadata = next.Metadata;
     }
 }

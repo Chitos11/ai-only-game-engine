@@ -26,9 +26,9 @@ public sealed class ImageManifestTests : IDisposable
     public void Dispose() => Directory.Delete(folder, true);
 
     private GameCli<Demo, Input> Game(string name = "hero/idle", RectangleF? source = null, long start = 0,
-        Action<Demo>? play = null) => new()
+        Action<Demo>? play = null, string? level = null) => new()
     {
-        DefaultScene = Path.Combine(AppContext.BaseDirectory, "starter", "level.json"),
+        DefaultScene = level ?? Path.Combine(AppContext.BaseDirectory, "starter", "level.json"),
         Load = path => new Demo(File.ReadAllText(path)),
         Inspect = (g, id) => g.Snapshot(id),
         Images = new(Manifest),
@@ -61,6 +61,39 @@ public sealed class ImageManifestTests : IDisposable
         string raw = (code == 0 ? output : error).ToString();
         Assert.Single(raw.Split('\n', StringSplitOptions.RemoveEmptyEntries));
         return JsonNode.Parse(raw)!;
+    }
+
+    [Fact]
+    public void DataUsesSourceArtAndSceneAcrossCommandsWithoutChangingTheNextRun()
+    {
+        File.Copy(Game().DefaultScene, FileName("level.json"));
+        var cli = Game("new/idle", level: FileName("level.json"));
+        string data = Directory.CreateDirectory(FileName("source art")).FullName;
+        string scene = Path.Combine(data, "level.json");
+        File.WriteAllText(scene, File.ReadAllText(cli.DefaultScene).Replace("120", "71"));
+        File.Copy(FileName("tile.png"), Path.Combine(data, "tile.png"));
+        File.WriteAllText(Path.Combine(data, "images.json"), File.ReadAllText(Manifest).Replace("hero", "new"));
+        var checks = FileName("art.json");
+        File.WriteAllText(checks, """
+            [{"tick":0,"expect":{"goal":71},"frame":[{"entity":"player","visible":true}]}]
+            """);
+        Assert.Equal("hero", (string?)Call(cli, 0, "images")["images"]![0]!["name"]);
+        foreach (string verb in new[] { "--help", "describe" })
+            foreach (string command in new[] { "validate", "assets", "images", "frame", "verify", "play", "capture" })
+                Assert.Contains("--data", Call(cli, 0, verb)["commands"]![command]!.ToString());
+        Assert.Equal("new", (string?)Call(cli, 0, "images", "--data", data)["images"]![0]!["name"]);
+        Assert.Equal(2, (int)Call(cli, 0, "validate", "--data", data)["images"]!);
+        Assert.Equal(1, (int)Call(cli, 0, "assets", "--name", "new", "--data", data)["assets"]!.AsArray().Count);
+        Call(cli, 0, "frame", "--data", data);
+        Call(cli, 0, "verify", "--data", data, "--checks", checks);
+        Assert.Equal(120, (int)Call(cli, 0, "run", "--data", data, "--scene", cli.DefaultScene)["state"]!["goal"]!);
+        File.Delete(scene);
+        Call(cli, 2, "validate", "--data", data);
+        Call(cli, 0, "validate", "--data", data, "--scene", cli.DefaultScene);
+        File.Delete(Path.Combine(data, "images.json"));
+        Call(cli, 2, "images", "--data", data);
+        Call(cli, 2, "run", "--data", FileName("missing"), "--scene", cli.DefaultScene);
+        Assert.Equal("hero", (string?)Call(cli, 0, "images")["images"]![0]!["name"]);
     }
 
     [Fact]

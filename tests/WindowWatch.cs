@@ -8,6 +8,11 @@ internal static partial class WindowDriver
 {
     public static void Watch(SdlWindow<Demo, Input> host, string file, Action<Keycode, bool> key)
     {
+        if (Environment.GetEnvironmentVariable("PROBE_ART") is string data)
+        {
+            WatchImages(host, data, key);
+            return;
+        }
         var field = typeof(SdlWindow<Demo, Input>).GetField("frame",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
         void Pixel(double fraction)
@@ -83,6 +88,7 @@ internal static partial class WindowDriver
         public override void WriteLine(string? line)
         {
             sink.WriteLine(line);
+            Results++;
             if (line?.Contains("\"ok\":false") == true) FailedEdit = true;
         }
     }

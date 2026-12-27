@@ -91,6 +91,99 @@ public sealed class AssetReferenceTests(ITestOutputHelper output) : IDisposable
             components = new Dictionary<string, object> { ["test.art"] = new Dictionary<string, string?> { [kind] = name } } } }
     });
 
+    [Fact]
+    public void ImageAndSceneEditsAreAtomicInEitherOrder()
+    {
+        var source = Make();
+        string path = Write("level.json", Scene("clip", "hero/walk"));
+        string images = File.ReadAllText(FileName("images.json"));
+        using var events = new StringWriter();
+        var cli = new GameCli<Game, Input>
+        {
+            DefaultScene = path, Load = source.Load, LoadSceneText = source.LoadSceneText,
+            Inspect = source.Inspect, Images = source.Images, Sounds = source.Sounds,
+            Window = new("sdl", (game, _, _) => new TestWindow(game, Exercise))
+        };
+        var result = new StringWriter();
+        int code = cli.Run(["play", "--data", dir.FullName, "--watch", "true"], result, events);
+        Assert.True(code == 0, events.ToString());
+
+        void Exercise(TestWindow host, SceneWatch<Game, Input> watch)
+        {
+            host.Game.Step(new(true));
+            watch.Recording.Append(new(true));
+            long now = 0;
+            void Pump() { watch.Pump(now += 150, (next, _) => host.Game = next); Thread.Sleep(1); }
+            void Edit(string file, string content, bool ok, bool replayed)
+            {
+                var game = host.Game;
+                string state = game.StateHash();
+                var tape = watch.Recording;
+                events.GetStringBuilder().Clear();
+                Write(file, content);
+                var timer = Stopwatch.StartNew();
+                while (events.GetStringBuilder().Length == 0)
+                {
+                    Assert.True(timer.Elapsed.TotalSeconds < 8, file);
+                    Pump();
+                }
+                for (int i = 0; i < 12; i++) Pump();
+                var row = JsonNode.Parse(events.ToString())!;
+                Assert.Equal(ok, (bool)row["ok"]!);
+                Assert.Equal(replayed, (bool)row["replayed"]!);
+                Assert.Contains(file, row["changedFiles"]!.ToString());
+                Assert.Equal(1, watch.Recording.Ticks);
+                if (!replayed)
+                {
+                    Assert.Same(game, host.Game);
+                    Assert.Same(tape, watch.Recording);
+                    Assert.Equal(state, host.Game.StateHash());
+                }
+                else Assert.NotSame(game, host.Game);
+            }
+            Edit("level.json", Scene("clip", "hero/run"), false, false);
+            Edit("images.json", images.Replace("walk", "run"), true, true);
+            Edit("images.json", "{", false, false);
+            Edit("images.json", images, false, false);
+            Assert.NotNull(source.Images!.Load().GetClip("hero/run"));
+            Edit("level.json", Scene("clip", "hero/walk"), true, true);
+            Edit("images.json", images.Replace("\"fps\":2", "\"fps\":7"), true, false);
+            Assert.Equal(7, source.Images!.Load().GetClip("hero/walk").Fps);
+        }
+    }
+
+    private sealed class TestWindow(Game game, Action<TestWindow, SceneWatch<Game, Input>> run)
+        : ISceneWindow<Game, Input>
+    {
+        private SceneWatch<Game, Input> watch = null!;
+        public Game Game { get; set; } = game;
+        public string Driver => "test";
+        public string Device => "test";
+        public bool Vsync => false;
+        public void Dispose() { }
+        public void Watch(SceneWatch<Game, Input> changes) => watch = changes;
+        public void Play(Recording<Input>? tape) => run(this, watch);
+    }
+
+    [Fact]
+    public void DataAlsoRedirectsSoundProfilesAndManifestQueries()
+    {
+        var cli = Make();
+        Write("level.json", Scene("music", "theme"));
+        string data = Directory.CreateDirectory(FileName("source")).FullName;
+        foreach (string file in new[] { "tile.png", "hit.wav", "images.json" })
+            File.Copy(FileName(file), Path.Combine(data, file));
+        Write("source/level.json", Scene("music", "night"));
+        Write("source/sounds.json", File.ReadAllText(FileName("sounds.json")).Replace("theme", "night"));
+        Call(cli, 0, "validate", "--data", data);
+        Call(cli, 0, "sound", "--data", data);
+        var result = Call(cli, 0, "assets", "--kind", "music", "--data", data);
+        Assert.Equal("night", (string?)Assert.Single(result["assets"]!.AsArray())!["name"]);
+        File.Delete(FileName("source/sounds.json"));
+        Call(cli, 2, "validate", "--data", data);
+        Call(cli, 0, "validate");
+    }
+
     [Theory]
     [InlineData("image", "hero")]
     [InlineData("clip", "hero/walk")]

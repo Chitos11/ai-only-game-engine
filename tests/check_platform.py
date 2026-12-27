@@ -143,6 +143,7 @@ def check_guide(project, template, extra):
     for phrase in ("World", "Load", "static", "files", "--case ", "leak"):
         require(phrase in guide, f"{template} needs case isolation guidance: {phrase}")
     require("SDL is the default" in guide and "play --scene" in guide and "Alt+Enter" in guide, "Missing SDL play instructions")
+    require("dotnet run -- play --data data --watch true" in guide, "Missing source data example")
     require("Only starter and RELAY" not in guide, "Stale frame guidance")
     require("dotnet run -- frame --replay data/win.json --ticks 15 --groups true" in guide, "Missing group example")
     require("--entity" in guide and "--name" in guide, "Missing group selectors")

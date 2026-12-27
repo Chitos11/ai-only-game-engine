@@ -12,7 +12,7 @@ internal sealed record FontManifest(FontEntry[] Fonts);
 /// <summary>Read-only inspection. Bad files retain their raw metadata when it is readable.</summary>
 internal sealed class AssetInventory(string defaultScene)
 {
-    private readonly string data = DirectoryOf(defaultScene);
+    private readonly string fontDirectory = DirectoryOf(defaultScene);
     private readonly Dictionary<string, (long Bytes, string Hash)> files = new(StringComparer.Ordinal);
     public List<AssetRow> Rows { get; } = [];
     public List<AssetUse> Uses { get; } = [];
@@ -121,11 +121,11 @@ internal sealed class AssetInventory(string defaultScene)
 
     private void ReadFonts()
     {
-        if (!File.Exists(Path.Combine(data, "fonts.json"))) return;
+        if (!File.Exists(Path.Combine(fontDirectory, "fonts.json"))) return;
         FontManifest manifest;
-        try { manifest = GameJson.Read<FontManifest>(AssetPath.Resolve(data, "fonts.json", "Font", "JSON")); }
+        try { manifest = GameJson.Read<FontManifest>(AssetPath.Resolve(fontDirectory, "fonts.json", "Font", "JSON")); }
         catch (Exception e) when (Unreadable(e)) { throw new InvalidDataException("Cannot read font manifest."); }
-        string root = Path.GetDirectoryName(data) ?? data;
+        string root = Path.GetDirectoryName(fontDirectory) ?? fontDirectory;
         foreach (var item in manifest.Fonts)
         {
             if (item == null) throw new InvalidDataException("Expected a font entry.");
@@ -154,6 +154,7 @@ internal sealed class AssetInventory(string defaultScene)
 
     private void ScanData()
     {
+        string data = DirectoryOf(GameData.Resolve(defaultScene));
         var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
         foreach (string full in Directory.EnumerateFiles(data, "*", options))
         {

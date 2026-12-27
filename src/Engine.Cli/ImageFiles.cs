@@ -47,6 +47,7 @@ internal sealed partial class ImageFiles
     internal sealed record Sheet(string Name, string? File, IEnumerable<string> Regions,
         IEnumerable<string> Clips, string? Error);
     internal Action<Sheet>? Inspect { get; init; }
+    internal Func<string, string, (PngImage Pixels, string Hash)>? ReadPng { get; init; }
 
     private readonly List<ImageError> errors = [];
     private int count;
@@ -117,14 +118,14 @@ internal sealed partial class ImageFiles
     private static bool Unreadable(Exception e) =>
         e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException;
 
-    public SpriteImages Read(string manifest)
+    public SpriteImages Read(string manifest, byte[]? contents = null)
     {
         List<SpriteImage> entries = [];
         try
         {
             string full = Path.GetFullPath(manifest), directory = Path.GetDirectoryName(full)!;
             string list = AssetPath.Resolve(directory, Path.GetFileName(full), "Image", "JSON");
-            using var stream = File.OpenRead(list);
+            using Stream stream = contents == null ? File.OpenRead(list) : new MemoryStream(contents, writable: false);
             using var doc = JsonDocument.Parse(stream);
             if (Object(doc.RootElement, "$", "format", "images"))
                 ReadEntries(doc.RootElement, directory, entries);
@@ -162,13 +163,17 @@ internal sealed partial class ImageFiles
         {
             try
             {
-                string full = AssetPath.Resolve(directory, file, "Image", "PNG");
-                using var input = File.OpenRead(full);
-                pixels = PngImage.Read(input);
-                if (inspect == null)
+                if (ReadPng != null) (pixels, hash) = ReadPng(directory, file);
+                else
                 {
-                    input.Position = 0;
-                    hash = Convert.ToHexStringLower(SHA256.HashData(input));
+                    string full = AssetPath.Resolve(directory, file, "Image", "PNG");
+                    using var input = File.OpenRead(full);
+                    pixels = PngImage.Read(input);
+                    if (inspect == null)
+                    {
+                        input.Position = 0;
+                        hash = Convert.ToHexStringLower(SHA256.HashData(input));
+                    }
                 }
             }
             catch (InvalidDataException e) { Error(at, e.Message); }

@@ -233,8 +233,8 @@ internal static class Program
 
             dotnet run -- input --keys D,Space
 
-        {{(template == "starter" ? ImageInstructions : SoundInstructions) + "\n"}}Check data/level.json. Keep entities in spawn order.
-        For lists use --scene LIST --start-scene NAME (docs/scenes.md).
+        {{(template == "starter" ? ImageInstructions : SoundInstructions) + "\n"}}Check data/level.json. Keep spawn order.
+        Lists use --scene LIST --start-scene NAME (docs/scenes.md).
 
             dotnet run -- validate --scene data/level.json
 
@@ -284,9 +284,10 @@ internal static class Program
 
             dotnet publish -c Release -o ../game-build
 
-        SDL is the default. Alt+Enter toggles fullscreen. Use --vsync false to disable sync.
+        SDL is the default. Alt+Enter toggles fullscreen. Disable sync with --vsync false.
         `dotnet run -- play --record round.json`
-        `dotnet run -- play --scene data/level.json --watch true` logs edits to stderr.
+        Watch source scenes and images with `dotnet run -- play --data data --watch true`.
+        Use `play --scene data/level.json --watch true` for scenes alone. Edits log to stderr.
         {{(template == "sunpost" ? "Test saves with ENGINE_SAVE_DIR set to an existing absolute directory.\n" : "")}}
         ## Windows
 
@@ -298,7 +299,7 @@ internal static class Program
         Keep Directory.Build.props, lib and ENGINE-LICENSE.txt. Use *.Windows.cs for desktop code.
 
         V2 checks scene hash, tick rate and seed. Use --scene-mismatch allow only for deliberate edits.
-        This template has no random resource. To support --seed, supply GameCli.LoadWithSeed and
-        initialize engine.random from the supplied seed. V2 restores it automatically.
+        For --seed support, add GameCli.LoadWithSeed and seed engine.random.
+        V2 restores the seed automatically.
         """;
 }

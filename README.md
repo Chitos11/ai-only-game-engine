@@ -34,7 +34,7 @@ In games with a window use `dotnet run -- play --record round.json` to save a ne
 
 For multiple levels, use a [scene list](docs/scenes.md) with `--scene LIST` and choose an entry point with `--start-scene NAME`.
 
-Use [live scene editing](docs/scene-watch.md) to change scene values in an open SDL window and replay your inputs automatically.
+Use [live editing](docs/scene-watch.md) to change scenes and images in an open SDL window. `play --data data --watch true` replays your inputs after scene changes and swaps images in place.
 
 Before editing, run `dotnet run -- trace --replay data/win.json --out before.jsonl`.
 After editing, run `dotnet run -- diff --before before.jsonl --replay data/win.json` to find the first changed tick, entity and field. See [comparing traces](docs/hybrid.md#comparing-traces).
