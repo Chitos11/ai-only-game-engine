@@ -67,7 +67,9 @@ def check_portable(app, tool=False, sounds=True, render=True, window=False, imag
     if window:
         hidden = dict(os.environ, SDL_VIDEO_DRIVER="dummy")
         error = cli(app, codes=(2,), env=hidden)
-        require("render" in error["error"] and error == cli(app, "play", codes=(2,), env=hidden), error)
+        require(error == cli(app, "play", codes=(2,), env=hidden), error)
+        require("Play needs a visible desktop. Use render --out frame.png without a display." in error["error"]
+                and "--help" in error["error"], error)
     else:
         require(cli(app) == help_text, "Headless startup must show help")
     for name in ("play", "capture"):

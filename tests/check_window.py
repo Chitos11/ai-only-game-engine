@@ -1,4 +1,6 @@
 """Build disposable games with a deterministic clock. Only the probe injects SDL events."""
+from contextlib import ExitStack
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -17,12 +19,31 @@ def run(*args, code=0, env=None):
     return result.stderr if code else result.stdout
 
 
+def default_city_save(player, slot, cleanup):
+    if os.name == "nt":
+        if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
+            print("SUNPOST Windows default save check skipped outside GitHub-hosted Actions")
+            return None
+        # Use the same Windows known folder as GameStorage. XDG_DATA_HOME has no effect here.
+        player = Path(subprocess.check_output(
+            ["pwsh", "-NoProfile", "-Command", "[Environment]::GetFolderPath('LocalApplicationData')"],
+            encoding="utf-8", timeout=30).strip())
+        if not player.is_absolute() or not player.is_dir():
+            raise RuntimeError("Missing LocalApplicationData")
+
+    save = player / slot
+    engine = save.parent.parent
+    if not engine.is_dir():
+        engine.mkdir(parents=True)
+        cleanup.callback(engine.rmdir)
+    save.parent.mkdir()  # Refuse even an empty pre-existing SUNPOST directory.
+    cleanup.callback(save.parent.rmdir)
+    return save
+
+
 def city_test(app, project):
     slot = Path("AIOnlyGameEngine/Sunpost/journey-v2.json")
     player = project / "player"
-    original = player / slot
-    original.parent.mkdir(parents=True)
-    original.write_bytes(b"player's save")
 
     def steps(label, root, *args, load_only=False):
         trace = project / (label + ".log")
@@ -36,35 +57,51 @@ def city_test(app, project):
             env["ENGINE_SAVE_DIR"] = str(root)
         if load_only:
             env["PROBE_LOAD_EXISTING"] = "1"
+        else:
+            env.pop("PROBE_LOAD_EXISTING", None)
         run(app, "play", *args, env=env)
         rows = trace.read_text(encoding="utf-8").splitlines()
         assert len(rows) == 80 and rows[18].startswith("18 ") and "True" in rows[20] and "False" in rows[21], rows
         return rows
 
-    scratch = project / "sdl-slot"
-    scratch.mkdir()
-    sdl = steps("sdl", scratch)
-    assert "저장 완료" in sdl[65] and "불러오기 완료" in sdl[70] and "True" in sdl[70]
-    assert sdl[65].split()[:2] == sdl[70].split()[:2] and "False" in sdl[72]
-    assert "꺼짐" in sdl[22] and "켜짐" in sdl[75]
-    with tempfile.TemporaryDirectory(prefix="desktop-check-") as folder:
-        assert steps("isolated", folder, "--renderer", "sdl") == sdl and (Path(folder) / slot).is_file()
-    for label, root in (("missing", project / "missing"), ("relative", ".")):
-        unavailable = steps(label, root)
-        assert "확인" in unavailable[65] and "확인" in unavailable[70]
-        assert not (project / "missing").exists()
-    assert original.read_bytes() == b"player's save"
-    if os.name == "nt":
-        isolated = project / "desktop-slot"
-        isolated.mkdir()
-        assert steps("desktop", isolated, "--renderer", "winforms") == sdl, "WinForms and SDL diverged"
-    else:
-        unavailable = steps("homeless", None)
-        assert "확인" in unavailable[65] and "확인" in unavailable[70]
-        saved = (scratch / slot).read_bytes()
-        original.write_bytes(saved)
-        resumed = steps("existing", None, load_only=True)
-        assert resumed[70] == sdl[70] and original.read_bytes() == saved
+    with ExitStack() as cleanup:
+        original = default_city_save(player, slot, cleanup)
+        scratch = project / "sdl-slot"
+        scratch.mkdir()
+        sdl = steps("sdl", scratch)
+        assert "저장 완료" in sdl[65] and "불러오기 완료" in sdl[70] and "True" in sdl[70]
+        assert sdl[65].split()[:2] == sdl[70].split()[:2] and "False" in sdl[72]
+        assert "꺼짐" in sdl[22] and "켜짐" in sdl[75]
+        if original is not None:
+            # Valid JSON, with trailing whitespace so a repeat F5 of the same game changes the hash.
+            with original.open("xb") as file:
+                cleanup.callback(original.unlink, missing_ok=True)
+                file.write((scratch / slot).read_bytes() + b"\n")
+            digest = hashlib.sha256(original.read_bytes()).digest()
+
+        def checked(label, *args, **kwargs):
+            rows = steps(label, *args, **kwargs)
+            if original is not None:
+                assert hashlib.sha256(original.read_bytes()).digest() == digest, f"{label}: default save changed"
+            return rows
+
+        with tempfile.TemporaryDirectory(prefix="desktop-check-") as folder:
+            assert checked("isolated", folder, "--renderer", "sdl") == sdl and (Path(folder) / slot).is_file()
+        for label, root in (("missing", project / "missing"), ("relative", ".")):
+            unavailable = checked(label, root)
+            assert "확인" in unavailable[65] and "확인" in unavailable[70]
+            assert not (project / "missing").exists()
+        if os.name == "nt":
+            isolated = project / "desktop-slot"
+            isolated.mkdir()
+            assert checked("desktop", isolated, "--renderer", "winforms") == sdl, "WinForms and SDL diverged"
+        else:
+            unavailable = checked("homeless", None)
+            assert "확인" in unavailable[65] and "확인" in unavailable[70]
+        if original is not None:
+            resumed = checked("existing", None, load_only=True)
+            assert resumed[70] == sdl[70]
+            print("SUNPOST default save hash preserved and existing game loaded without ENGINE_SAVE_DIR")
     print("SUNPOST clicks, pause, mute, save, resume and unavailable storage passed")
 
 

@@ -20,7 +20,8 @@ public static class WindowCoordinates
 
 internal sealed class WindowSurface : IDisposable
 {
-    const string NoDisplay = "Play needs a visible desktop. Use render --out frame.png without a display.";
+    const string NoDisplay = "Play needs a visible desktop. Use render --out frame.png without a display. " +
+        "Use --help to list commands.";
     readonly Action<string> warn;
     readonly Action<FrameDevice>? registerImages;
     readonly bool sync;
