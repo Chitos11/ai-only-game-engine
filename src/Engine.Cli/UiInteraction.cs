@@ -6,34 +6,59 @@ public sealed partial class UiLayout
 {
     private UiElement? focused, hovered, held;
     private readonly Queue<UiElement> pending = new();
+    private readonly Stack<(int Blocker, UiElement? Opener)> dialogs = new();
     private readonly List<Rectangle> exposed = [];
 
     private void UpdateTargets()
     {
-        bool blocked = false;
+        int blocker = -1;
         for (int i = elements.Length - 1; i >= 0; --i)
         {
             var item = elements[i];
             item.Reason = !item.Visible ? "hidden" : item.Kind != "button" ? "notButton" :
-                !item.Enabled ? "disabled" : blocked ? "blocked" :
+                !item.Enabled ? "disabled" : blocker >= 0 ? "blocked" :
                 !screen.IntersectsWith(item.Bounds) || item.Bounds.Width == 0 || item.Bounds.Height == 0
                     ? "offscreen" : Covered(i) ? "covered" : null;
-            if (item.Visible && item.Blocks) blocked = true;
+            if (blocker < 0 && item.Visible && item.Blocks) blocker = i;
         }
         if (held is { CanPress: false }) Release();
         if (hovered is { CanPress: false }) Hover(null);
-        if (focused?.CanPress != true)
-        {
-            Focus(null);
-            foreach (var item in elements)
-                if (item.CanPress) { Focus(item); break; }
-        }
+        UpdateFocus(blocker);
         // A button made unavailable even briefly must lose any buffered presses.
         for (int n = pending.Count; n > 0; --n)
         {
             var target = pending.Dequeue();
             if (target.CanPress) pending.Enqueue(target);
         }
+    }
+
+    private void UpdateFocus(int blocker)
+    {
+        // The last visible blocker in paint order is on top. A single bind can close several.
+        var target = focused;
+        while (dialogs.TryPeek(out var dialog) && dialog.Blocker > blocker)
+            target = dialogs.Pop().Opener;
+        if (blocker >= 0 && (!dialogs.TryPeek(out var top) || top.Blocker != blocker))
+            dialogs.Push((blocker, target));
+
+        // Disabled buttons keep an existing focus, never acquire a new one. A modal still
+        // takes precedence even when the button's reported rejection reason is disabled.
+        if (target?.CanPress != true)
+        {
+            int index = target == null ? -1 : Array.IndexOf(elements, target);
+            if (target?.Reason != "disabled" || index <= blocker)
+                target = NearbyButton(target is { Visible: false } ? index : blocker, blocker);
+        }
+        if (target != focused) Focus(target);
+    }
+
+    private UiElement? NearbyButton(int index, int blocker)
+    {
+        for (int i = index + 1; i < elements.Length; ++i)
+            if (elements[i].CanPress) return elements[i];
+        for (int i = index - 1; i > blocker; --i)
+            if (elements[i].CanPress) return elements[i];
+        return null;
     }
 
     // Subtract later buttons from the visible part. Two adjacent buttons can cover a third

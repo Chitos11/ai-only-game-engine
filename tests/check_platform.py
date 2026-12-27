@@ -124,6 +124,9 @@ def check_cases(app, project, recordings):
 
 def check_repository_guide():
     guide = Path("AGENTS.md").read_text(encoding="utf-8")
+    readme = Path("README.md").read_text(encoding="utf-8")
+    for doc in ("docs/ui.md", "docs/collision-2d.md"):
+        require(f"]({doc})" in readme and Path(doc).is_file(), f"Missing guide link to {doc}")
     rows = [line.split("|") for line in guide.splitlines() if line.startswith("|") and "dotnet test" in line]
     require(len(rows) >= 7, "Missing engine navigation table")
     for row in rows:
@@ -144,8 +147,12 @@ def check_guide(project, template, extra):
         require(phrase in guide, f"{template} needs case isolation guidance: {phrase}")
     require("SDL is the default" in guide and "play --scene" in guide and "Alt+Enter" in guide, "Missing SDL play instructions")
     require("dotnet run -- play --data data --watch true" in guide, "Missing source data example")
+    require(any(all(word in line for word in ("GameCli.Ui", "button", "layout", "docs/ui.md"))
+                for line in guide.splitlines()), "Missing button layout and UI registration guidance")
     if template != "skyway":
         require("collision --entity" in guide, "Missing opt-in collision query guidance")
+        require(any("GameCli.Collision" in line and "docs/collision-2d.md" in line
+                    for line in guide.splitlines()), "Missing collision registration guidance")
     require("Only starter and RELAY" not in guide, "Stale frame guidance")
     require("dotnet run -- frame --replay data/win.json --ticks 15 --groups true" in guide, "Missing group example")
     require("--entity" in guide and "--name" in guide, "Missing group selectors")

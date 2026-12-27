@@ -1,6 +1,7 @@
 using System.Drawing;
 using Engine.Cli;
 using Engine.Controls;
+using Engine.Rendering;
 using Starter;
 using Xunit.Abstractions;
 
@@ -161,10 +162,123 @@ public sealed class UiTests(ITestOutputHelper log)
         ui.Set("c",visible:false);
         ui.Set("b",enabled:false);
         ui.Arrange(new(60,60));
+        Assert.True(ui["d"].Focused);
+        ui.Navigate("up");
         ui.Confirm();
         Assert.Equal("a", ui.TakePress()?.Name);
         ui.Navigate("right");
         Assert.True(ui["d"].Focused);
+    }
+
+    private static UiLayout Upgrades()
+    {
+        var ui = Layout("""
+            {"name":"list","kind":"stack","axis":"vertical","children":[
+                {"name":"up1","kind":"button"},{"name":"up2","kind":"button"},
+                {"name":"up3","kind":"button"},{"name":"up4","kind":"button"},
+                {"name":"up5","kind":"button"}]},
+            {"name":"dialog","kind":"stack","axis":"vertical","blocks":true,"children":[
+                {"name":"buy","kind":"button"},{"name":"cancel","kind":"button"}]},
+            {"name":"details","kind":"box","blocks":true,"children":[{"name":"back","kind":"button"}]}
+            """);
+        ui.Set("dialog", visible: false);
+        ui.Set("details", visible: false);
+        ui.Arrange(new(100, 100));
+        for (int i = 0; i < 3; ++i) ui.Navigate("down");
+        Assert.True(ui["up4"].Focused);
+        return ui;
+    }
+
+    [Fact]
+    public void DisablingAnUpgradeKeepsItsOutlineAndCannotRedirectConfirm()
+    {
+        var ui = Upgrades();
+        ui.Confirm();
+        Assert.Equal("up4", ui.TakePress()?.Name);
+        ui.Set("up4", enabled: false);
+        ui.Arrange(new(100, 100));
+        ui.Confirm();
+        Assert.Null(ui.TakePress());
+        Assert.True(ui["up4"].Focused);
+        var frame = new Frame2D();
+        frame.Begin(100, 100);
+        ui.Draw(frame);
+        frame.End();
+        Assert.Contains(Enumerable.Range(0, frame.Count).Select(i => frame[i]),
+            c => c.Name == "up4" && c.Kind == Shape.Rectangle && c.Stroke > 0);
+        ui.Set("up4");
+        ui.Arrange(new(100, 100));
+        ui.Confirm();
+        Assert.Equal("up4", ui.TakePress()?.Name);
+
+        ui.Set("up4", enabled: false);
+        ui.Arrange(new(100, 100));
+        ui.Navigate("up");
+        Assert.True(ui["up3"].Focused);
+        ui.Navigate("down");
+        Assert.True(ui["up5"].Focused);
+    }
+
+    [Fact]
+    public void ClosingDialogsRestoresEachPriorFocusEvenWhenDisabled()
+    {
+        var ui = Upgrades();
+        ui.Set("up4", enabled: false);
+        ui.Arrange(new(100, 100));
+        ui.Set("dialog");
+        ui.Arrange(new(100, 100));
+        Assert.False(ui["up4"].Focused);
+        Assert.True(ui["buy"].Focused);
+        ui.Navigate("down");
+        Assert.True(ui["cancel"].Focused);
+        ui.Set("details");
+        ui.Arrange(new(100, 100));
+        ui.Arrange(new(100, 100));
+        Assert.True(ui["back"].Focused);
+        ui.Set("details", visible: false);
+        ui.Arrange(new(100, 100));
+        Assert.True(ui["cancel"].Focused);
+        ui.Set("dialog", visible: false);
+        ui.Arrange(new(100, 100));
+        Assert.True(ui["up4"].Focused);
+        ui.Confirm();
+        Assert.Null(ui.TakePress());
+    }
+
+    [Fact]
+    public void RestoreTheOpenerWhenBothDialogsCloseAtOnce()
+    {
+        var ui = Upgrades();
+        ui.Set("dialog");
+        ui.Arrange(new(100, 100));
+        ui.Set("details");
+        ui.Arrange(new(100, 100));
+        ui.Set("dialog", visible: false);
+        ui.Set("details", visible: false);
+        ui.Arrange(new(100, 100));
+        ui.Confirm();
+        Assert.Equal("up4", ui.TakePress()?.Name);
+    }
+
+    [Fact]
+    public void HiddenOpenerFallsForwardThenBackInFileOrder()
+    {
+        var ui = Upgrades();
+        ui.Set("dialog");
+        ui.Arrange(new(100, 100));
+        ui.Set("up4", visible: false);
+        ui.Set("dialog", visible: false);
+        ui.Arrange(new(100, 100));
+        Assert.True(ui["up5"].Focused);
+        ui.Set("up5", visible: false);
+        ui.Set("up3", enabled: false);
+        ui.Arrange(new(100, 100));
+        Assert.True(ui["up2"].Focused);
+        ui.Set("list", visible: false);
+        ui.Arrange(new(100, 100));
+        Assert.DoesNotContain(ui.Elements, item => item.Focused);
+        ui.Confirm();
+        Assert.Null(ui.TakePress());
     }
 
     [Fact]

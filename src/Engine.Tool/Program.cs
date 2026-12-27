@@ -203,7 +203,7 @@ internal static class Program
         """;
 
     private const string RenderInstructions = """
-        After a visual edit, inspect a new PNG. Configure fonts in data/fonts.json.
+        Check a fresh PNG after visual edits. Set fonts in data/fonts.json.
 
             dotnet run -- render --replay data/win.json --ticks 15 --out check.png
 
@@ -261,7 +261,7 @@ internal static class Program
 
             dotnet run -- snapshot --replay data/win.json --ticks 15
 
-        Compare Release CPU costs on one machine. Bytes vary less than time.
+        Compare Release CPU on one host. Bytes vary less than time.
 
             dotnet run -c Release -- perf --replay data/win.json
 
@@ -273,7 +273,7 @@ internal static class Program
 
             dotnet run -- diff --before before.jsonl --replay data/win.json
 
-        Draft a local engine issue.
+        Draft a local issue.
 
             dotnet run -- report --out issue.md
 
@@ -288,8 +288,8 @@ internal static class Program
         `dotnet run -- play --record round.json`
         `dotnet run -- play --data data --watch true`
         `play --scene FILE --watch true` for scenes only.
-        `ui` (opt)
-        {{(template == "skyway" ? "" : "Optional `collision --entity ID`.\n")}}{{(template == "sunpost" ? "Use an existing absolute ENGINE_SAVE_DIR for test saves.\n" : "")}}
+        Set `GameCli.Ui` for button layout and `ui --press NAME` (docs/ui.md).
+        {{(template == "skyway" ? "" : "Set `GameCli.Collision` for `collision --entity ID` (docs/collision-2d.md).\n")}}{{(template == "sunpost" ? "Use an existing absolute ENGINE_SAVE_DIR for test saves.\n" : "")}}
         ## Windows
 
         Capture uses render. For the old view use --renderer {{(template == "skyway" ? "auto" : "winforms")}}.
@@ -300,7 +300,6 @@ internal static class Program
         Keep Directory.Build.props, lib and ENGINE-LICENSE.txt. Use *.Windows.cs for desktop code.
 
         V2 checks scene hash, tick rate and seed. Use --scene-mismatch allow only for deliberate edits.
-        This template has no random resource. To support --seed, supply GameCli.LoadWithSeed and
-        initialize engine.random from the supplied seed. V2 restores it automatically.
+        For --seed, add GameCli.LoadWithSeed to seed engine.random. V2 restores the seed.
         """;
 }

@@ -223,9 +223,14 @@ Changing the title color affects this window alone. Escape closes it.
   that element yourself, using its bounds and flags. Every element has a named frame group.
 - A visible container with `blocks: true` shields all earlier buttons, even outside the panel.
   Later buttons win in overlaps, including disabled ones. Release over the same active button
-  to click. Focus loss cancels pending input. The first available button gets focus when the
-  current one disappears. Navigation uses the nearest center in the requested half-plane,
-  breaking ties in file order. A valid enabled `next` link takes priority. Override
+  to click. Losing window focus cancels pending input.
+- Focus starts on the first available button. If it becomes disabled, it keeps its outline
+  and ignores confirmation until enabled again. You can move away from it. Navigation skips
+  disabled buttons. Closing a blocking panel restores the previous focus, one panel at a time.
+  If the focused or restored button is hidden, focus moves to the next available button
+  in file order, or the previous one if none follows.
+- Navigation uses the nearest center in the requested half-plane, breaking ties in file order.
+  A valid enabled `next` link takes priority. Override
   `UiProfile.Actions` to select other existing input button names.
 - `ui` lists elements in file order. `--at x,y` returns frontmost first and tests at that point.
   Page with `--from` and `--limit`. `--size WxH` changes only this calculation.
