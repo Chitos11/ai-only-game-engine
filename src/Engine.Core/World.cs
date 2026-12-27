@@ -9,7 +9,9 @@ public sealed class Entity
     private World? _world;
 
     internal Entity(World world, string id, long order) => (_world, Id, Order) = (world, id, order);
-    internal long Order { get; }
+    /// <summary>Stable across snapshots, distinct even when an ID is reused.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public long Order { get; }
     internal void Detach() => _world = null;
     public string Id { get; }
 
@@ -40,6 +42,9 @@ public sealed class World
     internal long NextOrder { get; set; }
     internal IReadOnlyDictionary<Type, object> Resources => _resources;
     public IReadOnlyList<Entity> Entities { get; }
+    /// <summary>Invalidate local indices when membership changes or a component reference is replaced.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public long StructureVersion { get; private set; }
 
     public World() => Entities = _ordered.AsReadOnly();
 
@@ -84,6 +89,7 @@ public sealed class World
         if (!_byId.TryAdd(id, entity))
             throw new ArgumentException($"Duplicate entity ID '{id}'.", nameof(id));
         _ordered.Add(entity);
+        StructureVersion++;
         return entity;
     }
 
@@ -98,6 +104,7 @@ public sealed class World
         foreach (var pool in _pools.Values) pool.Remove(entity);
         _ordered.Remove(entity);
         entity.Detach();
+        StructureVersion++;
         return true;
     }
 
@@ -110,6 +117,7 @@ public sealed class World
         var pool = Pool<T>();
         if (pool is null) _pools.Add(typeof(T), pool = new ComponentPool<T>());
         pool.Add(entity, value);
+        StructureVersion++;
     }
 
     public IEnumerable<T> Components<T>() where T : notnull => Pool<T>()?.Items ?? [];
@@ -134,7 +142,12 @@ public sealed class World
         {
             var values = pool.Values;
             var owners = pool.Owners;
-            for (int i = 0; i < values.Length; i++) visit(owners[i], ref values[i]);
+            for (int i = 0; i < values.Length; i++)
+            {
+                var before = values[i];
+                visit(owners[i], ref values[i]);
+                if (!typeof(T).IsValueType && !ReferenceEquals(before, values[i])) StructureVersion++;
+            }
         }
         finally { _queryDepth--; }
     }
@@ -157,7 +170,11 @@ public sealed class World
             {
                 if (a[i].Order < b[j].Order) { i++; continue; }
                 if (a[i].Order > b[j].Order) { j++; continue; }
+                var left = av[i];
+                var right = bv[j];
                 visit(a[i], ref av[i], ref bv[j]);
+                if (!typeof(T).IsValueType && !ReferenceEquals(left, av[i]) ||
+                    !typeof(U).IsValueType && !ReferenceEquals(right, bv[j])) StructureVersion++;
                 i++;
                 j++;
             }

@@ -144,6 +144,8 @@ def check_guide(project, template, extra):
         require(phrase in guide, f"{template} needs case isolation guidance: {phrase}")
     require("SDL is the default" in guide and "play --scene" in guide and "Alt+Enter" in guide, "Missing SDL play instructions")
     require("dotnet run -- play --data data --watch true" in guide, "Missing source data example")
+    if template != "skyway":
+        require("collision --entity" in guide, "Missing opt-in collision query guidance")
     require("Only starter and RELAY" not in guide, "Stale frame guidance")
     require("dotnet run -- frame --replay data/win.json --ticks 15 --groups true" in guide, "Missing group example")
     require("--entity" in guide and "--name" in guide, "Missing group selectors")
@@ -217,6 +219,8 @@ def samples():
 
 PHYSICS = """
 using Engine.Physics2D;
+using Engine.TwoD;
+using System.Linq;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 internal static class PhysicsProbe
@@ -224,6 +228,10 @@ internal static class PhysicsProbe
     [ModuleInitializer]
     internal static void Run()
     {
+        var body = new CollisionBody2D(Vector2.Zero, "hero", radius: 1);
+        var names = body.GetType().Assembly.GetExportedTypes().Select(t => t.Name);
+        if (typeof(PhysicsWorld2D).Assembly.GetExportedTypes().Any(t => names.Contains(t.Name)))
+            throw new Exception("Ambiguous public type in action2d");
         var world = new PhysicsWorld2D(new(0, 10));
         var ball = world.Create("ball", Vector2.Zero, Motion.Dynamic);
         ball.Circle(1);
@@ -316,6 +324,7 @@ PROBES = {"random": 600, "physics": 600, "camera": 600}
 
 
 def trace_cases():
+    yield "collision", 6, True
     for name, runs in GAMES.items():
         for key, (tick, _) in runs.items():
             yield f"{name}-{key}", tick, True
@@ -329,7 +338,10 @@ def record(folder):
     build(probe)
     for name, tick, _ in trace_cases():
         target = folder / f"{name}.jsonl"
-        if name in PROBES:
+        if name == "collision":
+            from check_collision import record_collision
+            result = record_collision(target)
+        elif name in PROBES:
             options = ["--seed", "314159"] if name == "random" else []
             result = cli(binary(probe, "PlatformProbe", False), name, "trace", "--out", target,
                          "--to", str(tick), *options)

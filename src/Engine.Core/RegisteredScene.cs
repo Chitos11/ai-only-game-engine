@@ -5,6 +5,15 @@ namespace Engine.Core;
 
 public sealed partial class ComponentRegistry
 {
+    private Action<World, SceneValidation>? _validators;
+
+    /// <summary>Check registered components together, before the game's own scene rules.</summary>
+    public void AddSceneValidator(Action<World, SceneValidation> validate)
+    {
+        ArgumentNullException.ThrowIfNull(validate);
+        _validators += validate;
+    }
+
     /// <summary>Read a scene into a fresh world. Rules can inspect the valid subset to report independent errors.</summary>
     public World CreateWorldFromScene(string json, Action<World, SceneValidation>? validate = null)
     {
@@ -77,6 +86,8 @@ public sealed partial class ComponentRegistry
             }
             if (!root.TryGetProperty("resources", out _)) _errors.Add(new("$.resources"), "Missing resources object.");
             if (!root.TryGetProperty("entities", out _)) _errors.Add(new("$.entities"), "Missing entities array.");
+            _errors.HasInputErrors = _errors.Count != 0;
+            registry._validators?.Invoke(_world, _errors);
             _errors.HasInputErrors = _errors.Count != 0;
             validate?.Invoke(_world, _errors);
             _errors.ThrowIfInvalid();

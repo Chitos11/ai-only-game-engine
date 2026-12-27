@@ -286,9 +286,9 @@ internal static class Program
 
         SDL is the default. Alt+Enter toggles fullscreen. --vsync false disables sync.
         `dotnet run -- play --record round.json`
-        `dotnet run -- play --data data --watch true` logs source edits to stderr.
+        `dotnet run -- play --data data --watch true`
         `play --scene FILE --watch true` for scenes only.
-        {{(template == "sunpost" ? "Test saves with ENGINE_SAVE_DIR set to an existing absolute directory.\n" : "")}}
+        {{(template == "skyway" ? "" : "Optional `collision --entity ID`.\n")}}{{(template == "sunpost" ? "Use an existing absolute ENGINE_SAVE_DIR for test saves.\n" : "")}}
         ## Windows
 
         Capture uses render. For the old view use --renderer {{(template == "skyway" ? "auto" : "winforms")}}.

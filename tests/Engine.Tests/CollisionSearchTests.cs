@@ -1,0 +1,195 @@
+using System.Diagnostics;
+using System.Numerics;
+using Engine.Core;
+using Engine.TwoD;
+using Xunit.Abstractions;
+
+namespace Engine.Tests;
+
+public sealed class CollisionSearchTests(ITestOutputHelper log)
+{
+    // Exhaustive reference: minimize convex signed separation along each segment,
+    // then bisect the first crossing. No grid, slab or corner intersection code.
+    readonly record struct Shape(Vector2 P, Vector2 Half, float R)
+    {
+        public CollisionBody2D Body(string layer) =>
+            R > 0 ? new(P, layer, radius: R) : new(P, layer, size: 2 * Half);
+        public double Gap(Shape other, Vector2 delta = default, double t = 0)
+        {
+            double x = Math.Abs((double)P.X - other.P.X + t * delta.X) - Half.X - other.Half.X;
+            double y = Math.Abs((double)P.Y - other.P.Y + t * delta.Y) - Half.Y - other.Half.Y;
+            if (x <= 0 || y <= 0) return Math.Max(x, y) - R - other.R;
+            return Math.Sqrt(x * x + y * y) - R - other.R;
+        }
+        public bool Approaches(Shape other, Vector2 axis)
+        {
+            // A contact blocks only motion into the obstacle.
+            if (Vector2.Dot(other.P - P, axis) <= 0) return false;
+            bool x = axis.X != 0;
+            // Crossing a core's face requires starting outside the face on that
+            // axis. Small rounding errors on the other axis must not block sliding.
+            var offset = Vector2.Abs(other.P - P);
+            if (x ? offset.X < Half.X + other.Half.X : offset.Y < Half.Y + other.Half.Y) return false;
+            float size = x ? Half.Y : Half.X, extent = x ? other.Half.Y : other.Half.X;
+            if (R + other.R > 0) return Math.Abs(x ? (double)P.Y - other.P.Y : (double)P.X - other.P.X)
+                < (double)size + extent + R + other.R;
+            float a = (x ? P.Y : P.X) - size, b = (x ? other.P.Y : other.P.X) - extent;
+            return a < b + 2 * extent && b < a + 2 * size;
+        }
+
+        public double? Cast(Shape other, Vector2 delta)
+        {
+            if (Gap(other) < 0) return 0;
+            double a = 0, b = 1;
+            for (int i = 0; i < 52; i++)
+            {
+                double l = (2 * a + b) / 3, r = (a + 2 * b) / 3;
+                if (Gap(other, delta, l) < Gap(other, delta, r)) b = r;
+                else a = l;
+            }
+            if (Gap(other, delta, b) > 1e-9) return null;
+            a = 0;
+            for (int i = 0; i < 45; i++)
+            {
+                double t = (a + b) / 2;
+                if (Gap(other, delta, t) <= 0) b = t;
+                else a = t;
+            }
+            return b;
+        }
+    }
+
+    [Fact]
+    public void GridAndSweepsAgreeWithAllPairs()
+    {
+        Random rng = new(473);
+        float F(float radius) => rng.NextSingle() * radius;
+        Vector2 Point() => new(F(160) - 80, F(160) - 80);
+        Shape RandomShape(int i) => i % 2 == 0
+            ? new(Point(), new(1 + F(9), 1 + F(9)), 0) : new(Point(), default, 1 + F(9));
+        for (int scene = 0; scene < 30; scene++)
+        {
+            var world = new World();
+            var space = CollisionTests.Space(world);
+            Shape[] walls = Enumerable.Range(0, 48).Select(RandomShape)
+                .Append(new Shape(new(-100, 90), new(100000, 4), 0)).ToArray();
+            for (int i = 0; i < walls.Length; i++)
+                world.Spawn($"w{i}").Add(walls[i].Body("player"));
+            var expected = new List<(string, string)>();
+            for (int i = 0; i < walls.Length; i++)
+                for (int j = i + 1; j < walls.Length; j++)
+                    if (walls[i].Gap(walls[j]) <= 0) expected.Add(($"w{i}", $"w{j}"));
+            // Change the layer rules for the contact-only world so every pair is eligible.
+            var contacts = new World();
+            var tracker = CollisionSpace2D.Create(contacts, new CollisionLayer2D("all", [], ["all"]));
+            for (int i = 0; i < walls.Length; i++) contacts.Spawn($"w{i}").Add(walls[i].Body("all"));
+            tracker.StepContacts(1);
+            Assert.Equal(expected, tracker.Events.ToArray().Select(e => (e.A.Entity!, e.B.Entity!)));
+            var buffer = new CollisionTarget2D[walls.Length];
+            for (int n = 0; n < 12; n++)
+            {
+                Shape shape = RandomShape(n);
+                var d = Point() * 3;
+                int count = shape.R == 0 ? space.OverlapBox(shape.P, 2 * shape.Half, buffer) :
+                    space.OverlapCircle(shape.P, shape.R, buffer);
+                var overlaps = walls.Select((w, i) => (w, i)).Where(x => shape.Gap(x.w) < 0).Select(x => $"w{x.i}").ToArray();
+                Assert.Equal(overlaps, buffer.Take(count).Select(t => t.Entity));
+                var cast = shape.R == 0 ? space.CastBox(shape.P, 2 * shape.Half, d) : space.CastCircle(shape.P, shape.R, d);
+                CheckCast(shape, cast);
+                CheckCast(new(shape.P, default, 0), space.Raycast(shape.P, d));
+                void CheckCast(Shape movingShape, CollisionHit2D? actual)
+                {
+                    var best = walls.Select((w, i) => (i, t: movingShape.Cast(w, d)))
+                        .Where(x => x.t != null).OrderBy(x => x.t).FirstOrDefault();
+                    Assert.Equal(best.t == null ? null : $"w{best.i}", actual?.Target.Entity);
+                    if (actual is not { } hit) return;
+                    Assert.InRange(Math.Abs(best.t!.Value - hit.Fraction), 0, .00001);
+                    if (hit.Fraction == 0) return;
+                    var point = new Shape(hit.Point, default, 0);
+                    Assert.InRange(Math.Abs(point.Gap(walls[best.i])), 0, .0001);
+                    Assert.InRange(Math.Abs(point.Gap(movingShape with { P = movingShape.P + hit.Fraction * d })), 0, .0001);
+                    Assert.InRange(hit.Normal.Length(), .9999f, 1.0001f);
+                    Assert.True(Vector2.Dot(hit.Normal, d) <= 0);
+                }
+                var actor = shape.Body("player");
+                world.Spawn("actor").Add(actor);
+                actor.Velocity = d;
+                var move = space.Move("actor", 1);
+                Assert.Equal(overlaps.Length > 0, move.StartedOverlapping);
+                var current = shape;
+                foreach (bool x in new[] { true, false })
+                {
+                    Vector2 axis = x ? new(d.X, 0) : new(0, d.Y);
+                    var best = walls.Select((w, i) => (w, i)).Where(v => shape.Gap(v.w) >= 0 &&
+                            current.Approaches(v.w, axis))
+                        .Select(v => (v.i, t: current.Cast(v.w, axis)))
+                        .Where(v => v.t != null).OrderBy(v => v.t).FirstOrDefault();
+                    var actualWall = (x ? move.Horizontal : move.Vertical)?.Entity;
+                    var expectedWall = best.t == null ? null : $"w{best.i}";
+                    if (actualWall != expectedWall)
+                        log.WriteLine($"scene {scene} n {n} {axis} {shape} {current} {d} {best} {walls[best.i]} {current.Gap(walls[best.i])} {move} {actor.Center}");
+                    Assert.Equal(expectedWall, actualWall);
+                    var p = current.P + axis * (float)(best.t ?? 1);
+                    Assert.InRange(Math.Abs(x ? p.X - actor.Center.X : p.Y - actor.Center.Y), 0, .0001f);
+                    // The X boundary is rounded to float before the Y sweep.
+                    current = current with { P = new(actor.Center.X, p.Y) };
+                }
+                world.Remove("actor");
+            }
+        }
+    }
+
+    [Fact]
+    public void StableQueriesAllocateNothingAndDoublingAreaScales()
+    {
+        long Measure(int rows)
+        {
+            World world = new();
+            var space = CollisionTests.Space(world);
+            var movers = new List<string>();
+            for (int i = 0; i < rows * 50; i++)
+            {
+                var id = $"e{i}";
+                bool moving = i % 5 == 0;
+                var p = new Vector2(i % 50 * 16 - 400, i / 50 * 20 - 400);
+                world.Spawn(id).Add(new CollisionBody2D(p, moving ? "player" : "wall", size: new(16)));
+                if (moving) movers.Add(id);
+            }
+            void Tick(int tick)
+            {
+                foreach (string id in movers)
+                {
+                    world.Find(id).Get<CollisionBody2D>().Velocity = new(0, tick % 2 == 0 ? -1 : 1);
+                    space.Move(id, .1f);
+                }
+                space.StepContacts(tick);
+            }
+            for (int i = 0; i < 8; i++) Tick(i);
+            long before = space.NarrowPhaseTests, allocated = GC.GetAllocatedBytesForCurrentThread();
+            long start = Stopwatch.GetTimestamp();
+            for (int i = 8; i < 28; i++) Tick(i);
+            var elapsed = Stopwatch.GetElapsedTime(start);
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
+            long pairs = (space.NarrowPhaseTests - before) / 20;
+            log.WriteLine($"{rows * 50} bodies, {movers.Count} movers: {elapsed.TotalMilliseconds / 20:F4} ms/tick, {bytes / 20.0:F1} B/tick, {pairs} narrow tests/tick");
+            Assert.InRange(pairs, 1, rows * 50 * 100L);
+            var buffer = new CollisionTarget2D[16];
+            void Query()
+            {
+                space.OverlapBox(default, new(16), buffer, "wall");
+                space.OverlapBox(default, new(200), buffer, "wall");
+                space.OverlapCircle(default, 16, buffer, "player", "e0");
+                space.Raycast(default, new(70, 10), "wall");
+                space.CastCircle(default, 3, new(-80, -20), "wall");
+                space.CastBox(default, new(30), new(-60, 10), "player");
+            }
+            for (int i = 0; i < 20; i++) Query();
+            allocated = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 100; i++) Query();
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - allocated);
+            return pairs;
+        }
+        long small = Measure(50), large = Measure(100);
+        Assert.True(large <= small * 2.5, $"{small} => {large}");
+    }
+}

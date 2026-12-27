@@ -40,6 +40,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     public required Func<TGame, string?, object> Inspect { get; init; }
     /// <summary>Use the game's registration method to discover components without loading a scene.</summary>
     public Action<ComponentRegistry>? RegisterComponents { get; init; }
+    /// <summary>Optional headless collision inspection of the game at the selected tick.</summary>
+    public Func<TGame, IReadOnlyDictionary<string, string>, object>? Collision { get; init; }
     public Action<TGame, Recording<TInput>?>? Play { get; init; }
     public WindowCommand<TGame, TInput>? Window { get; init; }
     public InputProfile<TInput>? Controls { get; init; }
@@ -64,7 +66,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         {
             var result = Execute(args, diagnostics, error);
             string json = diagnostics.Serialize(result);
-            if (args.FirstOrDefault() is "frame" or "input" or "sound" or "perf" or "scene" or "images" or "assets" ||
+            if (args.FirstOrDefault() is "frame" or "input" or "sound" or "perf" or "scene" or "images" or "assets" or "collision" ||
                 args.FirstOrDefault() == "validate" && result is JsonObject body && body.ContainsKey("images")) output.Write(json + "\n");
             else output.WriteLine(json);
             if (result is VerificationSummary summary) return summary.ExitCode;
@@ -222,6 +224,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             commands["frame"] = ["--scene", "--replay", "--ticks", "--entity", "--name", "--at", "--from", "--limit", "--detail", "--groups"];
         if (CanRender)
             commands["render"] = ["--scene", "--replay", "--ticks", "--out", "--size"];
+        if (Collision != null)
+            commands["collision"] = ["--scene", "--replay", "--ticks", "--entity", "--ray", "--layer", "--exclude", "--from", "--limit"];
         if (Controls != null) commands["input"] = ["--keys", "--stick", "--input"];
         if (Images != null) commands["images"] = ["--name", "--from", "--limit", "--clip"];
         if (Sounds != null) commands["sound"] = ["--scene", "--replay", "--ticks", "--name", "--from", "--limit", "--out"];
@@ -515,7 +519,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             if (recorded != null) diagnostics.CheckGame(recorded, initial!);
             var result = RunGame(game, command, options, replay?.Inputs ?? test?.Inputs ?? [], initial, diagnostics, before,
                 test, observations, perf, watch, audio);
-            return list != null && command is "run" or "inspect" or "snapshot" or "trace" or "frame" or "scene" or "validate"
+            return list != null && command is "run" or "inspect" or "snapshot" or "trace" or "frame" or "scene" or "validate" or "collision"
                 ? SceneQuery.WithScene(game, command, result) : result;
         }
         catch (Exception ex) when (IsGameError(ex))
@@ -685,6 +689,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 DrawFrame == null ? null : () => FrameQuery.Record<TGame, TInput>(game, DrawFrame, out _, Images?.Load()), log);
         }
         Advance(ticks);
+        if (command == "collision") return Collision!(game, options);
         if (command == "sound") return log!.Result(game.Tick, assetsForLog!.Music.Count > 0, export?.Finish(game.Tick));
         if (command == "frame") return FrameQuery.Read<TGame, TInput>(game, DrawFrame!, options, Images?.Load());
         if (command == "render" || command == "capture" && UsePortable(command, options))
