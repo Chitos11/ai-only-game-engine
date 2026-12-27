@@ -196,14 +196,14 @@ internal static class Program
         """;
 
     private const string SoundInstructions = """
-        Check sound requests in data/sounds.json.
+        Check sounds in data/sounds.json.
 
             dotnet run -- sound --replay data/win.json
 
         """;
 
     private const string RenderInstructions = """
-        Check a fresh PNG after visual edits. Set fonts in data/fonts.json.
+        Check edits in a new PNG. Set fonts in data/fonts.json.
 
             dotnet run -- render --replay data/win.json --ticks 15 --out check.png
 
@@ -240,7 +240,7 @@ internal static class Program
 
             dotnet run -- assets
 
-        Share components with prefabs. Add --entity ID for sources.
+        Prefabs share components. Use --entity ID for sources.
 
             dotnet run -- scene
 
@@ -252,8 +252,8 @@ internal static class Program
 
             dotnet run -- inspect --replay data/win.json --ticks 15
 
-        List groups first. Replace --groups true with --entity ID or --name NAME and --detail true.
-        Missing visible means true. SKYWAY's scene3d is one image. Use --at X,Y for hits.
+        Replace --groups true with --entity ID or --name NAME plus --detail true.
+        Use --at X,Y for hits. Missing visible means true. SKYWAY has one scene3d image.
 
             dotnet run -- frame --replay data/win.json --ticks 15 --groups true
 
@@ -261,15 +261,15 @@ internal static class Program
 
             dotnet run -- snapshot --replay data/win.json --ticks 15
 
-        Compare Release CPU on one host. Bytes vary less than time.
+        Compare CPU on one host. Bytes vary less than time.
 
             dotnet run -c Release -- perf --replay data/win.json
 
-        Trace before edits to a new file. Keep scenes, inputs and seeds private.
+        Trace before edits. Keep scenes, inputs and seeds private.
 
             dotnet run -- trace --replay data/win.json --out before.jsonl
 
-        Find the first change. Exit 0 means a match.
+        Find the first change. Exit 0 if equal.
 
             dotnet run -- diff --before before.jsonl --replay data/win.json
 
@@ -277,8 +277,8 @@ internal static class Program
 
             dotnet run -- report --out issue.md
 
-        Read [REPORTING.md](REPORTING.md), redact private details and check for duplicates.
-        Only with permission, submit through {{IssueReport.Form}}
+        Read [REPORTING.md](REPORTING.md). Redact private data. Check for duplicates.
+        Submit only with permission via {{IssueReport.Form}}
 
         Publish to a new sibling directory.
 
@@ -300,6 +300,7 @@ internal static class Program
         Keep Directory.Build.props, lib and ENGINE-LICENSE.txt. Use *.Windows.cs for desktop code.
 
         V2 checks scene hash, tick rate and seed. Use --scene-mismatch allow only for deliberate edits.
-        For --seed, add GameCli.LoadWithSeed to seed engine.random. V2 restores the seed.
+        This template has no random resource. To support --seed, supply GameCli.LoadWithSeed and
+        initialize engine.random from the supplied seed. V2 restores it automatically.
         """;
 }
