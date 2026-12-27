@@ -146,7 +146,10 @@ def game(tool, template, project):
         render = json.loads(run(original, "render", *args, "--out", portable))
         assert default.read_bytes() == portable.read_bytes() and default.stat().st_size
         assert capture["ok"] and capture["driver"] and capture["device"] and "renderer" not in capture
-        assert capture.pop("image") == str(default) and render.pop("image") == str(portable)
+        # Windows can expand the short name of the temporary directory in GetFullPath.
+        for response, target in ((capture, default), (render, portable)):
+            image = Path(response.pop("image"))
+            assert image.is_absolute() and image.samefile(target)
         assert capture == render, (capture, render)
     else:
         for driver in ("", "offscreen", "dummy"):

@@ -220,7 +220,7 @@ internal static class Program
 
             {"name":"start","replay":"data/win.json","observe":[0,1]}
 
-        Use unique names, relative paths and checks or observe with replay or inputs.
+        Use unique names and relative paths. Pair replay or inputs with checks or observe.
         Initialize World in Load. Avoid static state and shared files. Check --case start for leaks.
 
         ## Linux and Windows
@@ -298,6 +298,7 @@ internal static class Program
         Keep Directory.Build.props, lib and ENGINE-LICENSE.txt. Use *.Windows.cs for desktop code.
 
         V2 checks scene hash, tick rate and seed. Use --scene-mismatch allow only for deliberate edits.
-        For --seed add GameCli.LoadWithSeed and seed engine.random. V2 restores it automatically.
+        This template has no random resource. To support --seed, supply GameCli.LoadWithSeed and
+        initialize engine.random from the supplied seed. V2 restores it automatically.
         """;
 }
