@@ -22,6 +22,11 @@
       "name": "m0-complete",
       "commit": "aa7175122362757b8f9e7565dad6bc2c97a9d050",
       "message": "M0 complete: AI usability benchmark, baseline results and batch verification"
+    },
+    {
+      "name": "m2-complete",
+      "commit": "7b728c5620e96479dc03cd3c9e57950f8dab2e69",
+      "message": "M2 complete: SDL windows and rendering on Windows and Linux, frame, input, sound and cost queries"
     }
   ],
   "accepted": [
