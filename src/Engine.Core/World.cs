@@ -46,6 +46,16 @@ public sealed class World
     [System.Text.Json.Serialization.JsonIgnore]
     public long StructureVersion { get; private set; }
 
+    /// <summary>Raised after attachment, reference replacement or entity removal.
+    /// Record the affected entity here and update derived indices between queries.</summary>
+    public event Action<Entity>? ComponentsChanged;
+
+    private void Invalidate(Entity entity)
+    {
+        StructureVersion++;
+        ComponentsChanged?.Invoke(entity);
+    }
+
     public World() => Entities = _ordered.AsReadOnly();
 
     // Only the selected resource values go through the snapshot contract. Entities and
@@ -104,7 +114,7 @@ public sealed class World
         foreach (var pool in _pools.Values) pool.Remove(entity);
         _ordered.Remove(entity);
         entity.Detach();
-        StructureVersion++;
+        Invalidate(entity);
         return true;
     }
 
@@ -117,7 +127,7 @@ public sealed class World
         var pool = Pool<T>();
         if (pool is null) _pools.Add(typeof(T), pool = new ComponentPool<T>());
         pool.Add(entity, value);
-        StructureVersion++;
+        Invalidate(entity);
     }
 
     public IEnumerable<T> Components<T>() where T : notnull => Pool<T>()?.Items ?? [];
@@ -146,7 +156,7 @@ public sealed class World
             {
                 var before = values[i];
                 visit(owners[i], ref values[i]);
-                if (!typeof(T).IsValueType && !ReferenceEquals(before, values[i])) StructureVersion++;
+                if (!typeof(T).IsValueType && !ReferenceEquals(before, values[i])) Invalidate(owners[i]);
             }
         }
         finally { _queryDepth--; }
@@ -174,7 +184,7 @@ public sealed class World
                 var right = bv[j];
                 visit(a[i], ref av[i], ref bv[j]);
                 if (!typeof(T).IsValueType && !ReferenceEquals(left, av[i]) ||
-                    !typeof(U).IsValueType && !ReferenceEquals(right, bv[j])) StructureVersion++;
+                    !typeof(U).IsValueType && !ReferenceEquals(right, bv[j])) Invalidate(a[i]);
                 i++;
                 j++;
             }

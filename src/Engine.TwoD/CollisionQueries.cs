@@ -28,11 +28,11 @@ public sealed partial class CollisionSpace2D
     private static float Circle(float radius) => Positive(radius) ? radius :
         throw new ArgumentOutOfRangeException(nameof(radius));
 
-    private List<int> Candidates(CollisionShape shape, Vector2 delta, string? layer)
+    private List<Entry> Candidates(CollisionShape shape, Vector2 delta, string? layer)
     {
         Sync();
         if (layer != null) GetRule(layer);
-        return grid.Find(entries.Count, shape, delta);
+        return grid.Find(shape, delta);
     }
 
     private static bool Include(Entry e, string? layer, string? exclude) =>
@@ -44,9 +44,8 @@ public sealed partial class CollisionSpace2D
         if (!Finite(center)) throw new ArgumentOutOfRangeException(nameof(center));
         var shape = CollisionShape.At(center, size, radius);
         int count = 0;
-        foreach (int i in Candidates(shape, default, layer))
+        foreach (var entry in Candidates(shape, default, layer))
         {
-            var entry = entries[i];
             if (!Include(entry, layer, exclude)) continue;
             NarrowPhaseTests++;
             if (!shape.Intersects(entry.Shape)) continue;
@@ -62,9 +61,8 @@ public sealed partial class CollisionSpace2D
         var shape = CollisionShape.At(center, size, radius);
         double nearest = double.PositiveInfinity;
         CollisionHit2D? result = null;
-        foreach (int i in Candidates(shape, delta, layer))
+        foreach (var entry in Candidates(shape, delta, layer))
         {
-            var entry = entries[i];
             if (!Include(entry, layer, exclude)) continue;
             NarrowPhaseTests++;
             var obstacle = entry.Shape;

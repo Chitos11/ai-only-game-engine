@@ -144,9 +144,12 @@ Omit the `Collision` hook in games that do not offer this command.
 * `Move(id, seconds)` sweeps X then Y. Only the moving layer's `blocks`
   matters. Each blocked axis loses its velocity. Check `Horizontal` and
   `Vertical` for the blocker. An initially overlapping blocker sets
-  `StartedOverlapping` and is ignored for this move. Move bodies in a stable
-  order. Each sees the positions left by earlier moves. Use `Teleport` to
-  set a center directly. It clears that body's last move.
+  `StartedOverlapping` and is ignored for this move. If the exact stopping
+  position falls between floats, the body stops on the free side. This
+  counts as contact and allows sliding across flat seams without overlap.
+  Move bodies in a stable order. Each sees the positions left by earlier
+  moves. Use `Teleport` to set a center directly. It clears that body's
+  last move.
 * After moving, call `StepContacts(Tick + 1)` once. Either layer's `touches`
   opts a pair in. The `Events` span reports enter, stay and exit, including
   contact at a boundary. Read it before the next step. The runtime resource
@@ -162,8 +165,18 @@ Omit the `Collision` hook in games that do not offer this command.
   `CastCircle(center, radius, delta)` test a segment and give the closest
   target, point, outward normal and fraction in [0, 1]. Starting inside
   returns fraction zero, the starting center and a zero normal. A stationary
-  cast tests only the interior. `OverlapBox` and `OverlapCircle` take a
+  cast tests only the interior. Box and circle casts ignore paths that
+  merely graze a surface. Moving into a surface from its boundary gives
+  fraction zero and the surface normal. Rays include grazing hits so a
+  line of sight cannot pass through a seam between walls.
+  `OverlapBox` and `OverlapCircle` take a
   `Span<CollisionTarget2D>` in place of the delta and require strict
   overlap. They write what fits and return the total count. All five calls
   accept optional `layer` and `exclude` (entity ID). Reuse the buffer for
   allocation-free queries after the index and scratch lists have warmed up.
+* Each shape occupies one grid cell at a scale chosen from its longest
+  side or diameter. Spawning, removing or replacing a body updates its
+  own entry. Queries still return tiles first and entities in spawn order.
+  `NarrowPhaseTests` counts detailed shape tests and `GridInsertions` counts
+  entries into cells, including moves between cells. Both counters start
+  fresh after a restore and have no effect on the state hash.

@@ -7,28 +7,34 @@ namespace Engine.TwoD;
 public sealed partial class CollisionSpace2D
 {
     private readonly record struct Rule(uint Bit, uint Blocks, uint Touches);
-    private readonly record struct Entry(CollisionTarget2D Id, CollisionBody2D? Body, CollisionShape Tile)
+    private sealed class Entry(CollisionTarget2D id, CollisionBody2D? body, CollisionShape tile) : IComparable<Entry>
     {
+        public CollisionTarget2D Id { get; } = id;
+        public CollisionBody2D? Body { get; } = body;
+        public int CompareTo(Entry? other) => other == null ? 1 : Compare(Id, other.Id);
         public bool Enabled => Body?.Enabled ?? true;
         public string Layer => Body?.Layer ?? Id.Layer;
         public CollisionTarget2D Target => Id with { Layer = Layer };
-        public CollisionShape Shape => Body == null ? Tile : CollisionShape.Of(Body);
+        public CollisionShape Shape => Body == null ? tile : CollisionShape.Of(Body);
     }
 
     private readonly World world;
     private readonly CollisionHistory history;
     private readonly Dictionary<string, Rule> rules = new(StringComparer.Ordinal);
     private readonly List<string> tileLayers = [];
-    private readonly List<Entry> tiles = [], entries = [];
-    private readonly Dictionary<string, int> indices = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Entry> bodies = new(StringComparer.Ordinal);
+    private readonly List<Entity> pending = [];
     private readonly CollisionGrid grid = new();
-    private long version = -1;
+    private bool initialized;
+    private int tileCount;
     private int registered;
     private List<TouchEvent2D> next = [];
     private readonly List<string> expired = [];
 
     /// <summary>Diagnostic counter for actual shape comparisons. Never saved.</summary>
     public long NarrowPhaseTests { get; private set; }
+    /// <summary>Number of grid insertions, including moves to another cell. Never saved.</summary>
+    public long GridInsertions => grid.Insertions;
     public ReadOnlySpan<TouchEvent2D> Events => CollectionsMarshal.AsSpan(history.Events);
 
     private CollisionSpace2D(World world)
@@ -63,53 +69,64 @@ public sealed partial class CollisionSpace2D
                 !float.IsFinite(r.Right) || !float.IsFinite(r.Bottom))
                 throw new ArgumentException("Expected finite, positive tile rectangles.");
         foreach (var r in rectangles)
-            tiles.Add(new(new(layer, null, tiles.Count, tiles.Count), null, new(r, 0)));
+        {
+            grid.Add(new(new(layer, null, tileCount, tileCount), null, new(r, 0)));
+            tileCount++;
+        }
         registered++;
-        version = -1;
     }
 
-    // A structural change can replace an entity while preserving both its ID and the total count.
     private void Sync()
     {
         if (registered < tileLayers.Count)
             throw new InvalidOperationException($"Call RegisterTiles for '{tileLayers[registered]}' after load or restore.");
-        if (version == world.StructureVersion) return;
-        entries.Clear();
-        indices.Clear();
-        entries.AddRange(tiles);
-        foreach (var entity in world.Entities)
+        if (!initialized)
         {
-            if (!entity.Has<CollisionBody2D>()) continue;
-            var body = entity.Get<CollisionBody2D>();
+            world.ComponentsChanged += pending.Add;
+            initialized = true;
+            foreach (var entity in world.Entities)
+                if (entity.Has<CollisionBody2D>()) pending.Add(entity);
+        }
+        if (pending.Count == 0) return;
+        foreach (var entity in pending)
+        {
+            string id = entity.Id;
+            var body = entity.Has<CollisionBody2D>() ? entity.Get<CollisionBody2D>() : null;
+            // Detached entities have no body. Order distinguishes a respawn with the same ID.
+            if (bodies.TryGetValue(id, out var old))
+            {
+                if (old.Id.Order == entity.Order && ReferenceEquals(old.Body, body)) continue;
+                grid.Remove(old);
+                bodies.Remove(id);
+            }
+            if (body == null) continue;
             CheckBody(body, static (field, message) => throw new ArgumentException($"{field}: {message}"));
             GetRule(body.Layer);
-            indices.Add(entity.Id, entries.Count);
-            entries.Add(new(new(body.Layer, entity.Id, entity.Order), body, default));
+            var entry = new Entry(new(body.Layer, id, entity.Order), body, default);
+            bodies.Add(id, entry);
+            grid.Add(entry);
         }
-        grid.Clear(entries.Count);
-        for (int i = 0; i < entries.Count; i++) grid.Add(i, entries[i].Shape);
-        version = world.StructureVersion;
+        pending.Clear();
     }
 
-    private int Index(string id) => indices.TryGetValue(id, out int index) ? index :
+    private Entry Find(string id) => bodies.TryGetValue(id, out var entry) ? entry :
         throw new KeyNotFoundException($"No collision body for '{id}'.");
 
     public void Teleport(string id, Vector2 center)
     {
         if (!Finite(center)) throw new ArgumentOutOfRangeException(nameof(center));
         Sync();
-        int index = Index(id);
-        var entry = entries[index];
+        var entry = Find(id);
         var before = entry.Shape;
         entry.Body!.Center = center;
-        grid.Move(index, before, entry.Shape);
+        grid.Move(entry, before);
         history.Moves.Remove(id);
     }
 
     public CollisionMove2D? LastMove(string id)
     {
         Sync();
-        var entry = entries[Index(id)];
+        var entry = Find(id);
         return history.Moves.TryGetValue(id, out var saved) && saved.Order == entry.Id.Order ? saved.Move : null;
     }
 
@@ -118,8 +135,7 @@ public sealed partial class CollisionSpace2D
     {
         if (!float.IsFinite(seconds) || seconds < 0) throw new ArgumentOutOfRangeException(nameof(seconds));
         Sync();
-        int index = Index(id);
-        var entry = entries[index];
+        var entry = Find(id);
         var body = entry.Body!;
         var delta = body.Velocity * seconds;
         if (!Finite(body.Center + delta)) throw new InvalidOperationException("Invalid position or velocity.");
@@ -129,7 +145,7 @@ public sealed partial class CollisionSpace2D
         var x = Sweep(true, delta.X);
         var y = Sweep(false, delta.Y);
         body.Velocity = new(x == null ? body.Velocity.X : 0, y == null ? body.Velocity.Y : 0);
-        grid.Move(index, original, entry.Shape);
+        grid.Move(entry, original);
         Contact2D blocked = (x == null ? Contact2D.None : delta.X > 0 ? Contact2D.Right : Contact2D.Left) |
                             (y == null ? Contact2D.None : delta.Y > 0 ? Contact2D.Down : Contact2D.Up);
         CollisionMove2D result = new(blocked, x, y, inside);
@@ -146,10 +162,9 @@ public sealed partial class CollisionSpace2D
             if (entry.Enabled && blocks != 0)
             {
                 var path = horizontal ? new Vector2(amount, 0) : new Vector2(0, amount);
-                foreach (int other in grid.Find(entries.Count, shape, path))
+                foreach (var wall in grid.Find(shape, path))
                 {
-                    var wall = entries[other];
-                    if (other == index || !wall.Enabled || (blocks & GetRule(wall.Layer).Bit) == 0) continue;
+                    if (wall == entry || !wall.Enabled || (blocks & GetRule(wall.Layer).Bit) == 0) continue;
                     NarrowPhaseTests++;
                     var obstacle = wall.Shape;
                     if (original.Intersects(obstacle)) { inside = true; continue; }
@@ -178,14 +193,12 @@ public sealed partial class CollisionSpace2D
     {
         Sync();
         if (layer != null) GetRule(layer);
-        int index = Index(id);
-        var body = entries[index];
+        var body = Find(id);
         if (!body.Enabled) return;
         var rule = GetRule(body.Layer);
         var shape = body.Shape;
-        foreach (int i in grid.Find(entries.Count, shape))
+        foreach (var other in grid.Find(shape))
         {
-            var other = entries[i];
             if (!Include(other, layer, id)) continue;
             if (Touching(rule, shape, other)) contacts.Add(other.Target);
             NarrowPhaseTests++;
@@ -201,25 +214,20 @@ public sealed partial class CollisionSpace2D
         var previous = history.Events;
         int old = 0;
         next.Clear();
-        for (int i = 0; i < entries.Count; i++)
+        foreach (var a in grid.Entries)
         {
-            var a = entries[i];
             if (!a.Enabled) continue;
             var rule = GetRule(a.Layer);
             var shape = a.Shape;
-            foreach (int j in grid.Find(entries.Count, shape))
-            {
-                if (j <= i) continue;
-                var b = entries[j];
+            foreach (var b in grid.Find(shape, after: a))
                 if (Touching(rule, shape, b)) Merge(a.Target, b.Target);
-            }
         }
         while (old < previous.Count) End(previous[old++]);
         (history.Events, next) = (next, previous);
         history.Tick = tick;
         expired.Clear();
         foreach (var (id, saved) in history.Moves)
-            if (!indices.TryGetValue(id, out int index) || entries[index].Id.Order != saved.Order) expired.Add(id);
+            if (!bodies.TryGetValue(id, out var entry) || entry.Id.Order != saved.Order) expired.Add(id);
         foreach (string id in expired) history.Moves.Remove(id);
 
         // Merge two streams ordered by tile registration then spawn order. Layer
@@ -247,7 +255,8 @@ public sealed partial class CollisionSpace2D
         {
             if (prior.Phase != TouchPhase2D.Exit) next.Add(prior with { Phase = TouchPhase2D.Exit });
         }
-        static int Compare(CollisionTarget2D a, CollisionTarget2D b) =>
-            a.Tile.HasValue == b.Tile.HasValue ? a.Order.CompareTo(b.Order) : a.Tile.HasValue ? -1 : 1;
     }
+
+    private static int Compare(CollisionTarget2D a, CollisionTarget2D b) =>
+        a.Tile.HasValue == b.Tile.HasValue ? a.Order.CompareTo(b.Order) : a.Tile.HasValue ? -1 : 1;
 }
