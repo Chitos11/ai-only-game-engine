@@ -29,37 +29,40 @@ public sealed partial class MusicTests
     {
         foreach (bool music in new[] { false, true })
         {
-            var game = new Crowd(count);
-            int calls = 0;
-            var profile = new SoundProfile<Crowd, int>("unused", [], _ => (_, _) => { })
+            AllocationCheck.Zero(() =>
             {
-                Music = music ? _ => { ++calls; return "t"; } : null
-            };
-            var session = profile.Start(game);
-            for (int i = 0; i < 200; ++i)
-            {
-                game.Step(0);
-                session.Collect();
-            }
-            var times = new double[300];
-            long ordinary = 0;
-            long start = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < times.Length; ++i)
-            {
-                game.Step(0);
-                long before = GC.GetAllocatedBytesForCurrentThread();
-                long time = Stopwatch.GetTimestamp();
-                session.Collect();
-                times[i] = Stopwatch.GetElapsedTime(time).TotalMilliseconds;
-                if (game.Tick % game.TickRate != 0)
-                    ordinary += GC.GetAllocatedBytesForCurrentThread() - before;
-            }
-            long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
-            Array.Sort(times);
-            output.WriteLine($"N={count} music={music} median={(times[149] + times[150]) / 2:F6} ms p95={times[284]:F6} ms " +
-                $"step+collect={bytes / 300d:F1} B/tick ordinary={ordinary} B");
-            Assert.Equal(music ? 501 : 0, calls);
-            Assert.Equal(0, ordinary);
+                var game = new Crowd(count);
+                int calls = 0;
+                var profile = new SoundProfile<Crowd, int>("unused", [], _ => (_, _) => { })
+                {
+                    Music = music ? _ => { ++calls; return "t"; } : null
+                };
+                var session = profile.Start(game);
+                for (int i = 0; i < 200; ++i)
+                {
+                    game.Step(0);
+                    session.Collect();
+                }
+                var times = new double[300];
+                long ordinary = 0;
+                long start = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < times.Length; ++i)
+                {
+                    game.Step(0);
+                    long before = GC.GetAllocatedBytesForCurrentThread();
+                    long time = Stopwatch.GetTimestamp();
+                    session.Collect();
+                    times[i] = Stopwatch.GetElapsedTime(time).TotalMilliseconds;
+                    if (game.Tick % game.TickRate != 0)
+                        ordinary += GC.GetAllocatedBytesForCurrentThread() - before;
+                }
+                long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+                Array.Sort(times);
+                output.WriteLine($"N={count} music={music} median={(times[149] + times[150]) / 2:F6} ms p95={times[284]:F6} ms " +
+                    $"step+collect={bytes / 300d:F1} B/tick ordinary={ordinary} B");
+                Assert.Equal(music ? 501 : 0, calls);
+                return ordinary;
+            }, output.WriteLine, $"({count}, music={music})");
         }
     }
 
@@ -200,19 +203,22 @@ public sealed partial class MusicTests
         Wave(FileName("tone.wav"), 48000, 1, 1024, (_, _) => 8192);
         var tracks = Enumerable.Range(0, 8).ToDictionary(i => "t" + i,
             _ => new { file = "tone.wav", loop = true, fadeMs = 10 });
-        using var mixer = new SoundMixer(Profile(tracks).Load(), realtime: true);
-        var buffer = new float[960];
-        foreach (var name in tracks.Keys)
+        AllocationCheck.Zero(() =>
         {
-            mixer.SetMusic(name);
-            mixer.Mix(buffer.AsSpan(0, 2));
-        }
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        mixer.Mix(buffer);
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.Equal(0, bytes);
-        Assert.Equal(.25f, buffer[^1]);
-        Assert.False(mixer.Underrun);
+            using var mixer = new SoundMixer(Profile(tracks).Load(), realtime: true);
+            var buffer = new float[960];
+            foreach (var name in tracks.Keys)
+            {
+                mixer.SetMusic(name);
+                mixer.Mix(buffer.AsSpan(0, 2));
+            }
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            mixer.Mix(buffer);
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Equal(.25f, buffer[^1]);
+            Assert.False(mixer.Underrun);
+            return bytes;
+        }, output.WriteLine);
     }
 
     [Fact]

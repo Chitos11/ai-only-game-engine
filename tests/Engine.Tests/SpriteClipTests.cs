@@ -415,28 +415,32 @@ public sealed class SpriteClipTests(ITestOutputHelper log) : IDisposable
     [Fact]
     public void RecordingAThousandClipsReusesTheCommandBuffer()
     {
-        var frame = new Frame2D { Images = Sheet(Grid + "," + Run).Load() };
-        void Record(bool animate, int tick)
-        {
-            frame.Begin(640, 480);
-            RectangleF box = new(0, 0, 8, 8);
-            for (int i = 0; i < 1000; i++)
-            {
-                if (animate) frame.SpriteClip("hero/run", tick + i, 60, box);
-                else frame.SpriteRegion("hero/1", box);
-            }
-            frame.End();
-        }
+        var images = Sheet(Grid + "," + Run).Load();
         foreach (bool animate in new[] { false, true })
         {
-            for (int i = 0; i < 50; i++) Record(animate, i);
-            long start = Stopwatch.GetTimestamp();
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 200; i++) Record(animate, i);
-            long delta = GC.GetAllocatedBytesForCurrentThread() - before;
-            double ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds / 200;
-            log.WriteLine($"1000 sprites, animate={animate}: {ms:F4} ms/frame, {delta} bytes over 200 frames");
-            Assert.Equal(0, delta);
+            AllocationCheck.Zero(() =>
+            {
+                var frame = new Frame2D { Images = images };
+                void Record(int tick)
+                {
+                    frame.Begin(640, 480);
+                    RectangleF box = new(0, 0, 8, 8);
+                    for (int i = 0; i < 1000; i++)
+                    {
+                        if (animate) frame.SpriteClip("hero/run", tick + i, 60, box);
+                        else frame.SpriteRegion("hero/1", box);
+                    }
+                    frame.End();
+                }
+                for (int i = 0; i < 50; i++) Record(i);
+                long start = Stopwatch.GetTimestamp();
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 200; i++) Record(i);
+                long delta = GC.GetAllocatedBytesForCurrentThread() - before;
+                double ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds / 200;
+                log.WriteLine($"1000 sprites, animate={animate}: {ms:F4} ms/frame, {delta} bytes over 200 frames");
+                return delta;
+            }, log.WriteLine, $"(animate={animate})");
         }
     }
 }

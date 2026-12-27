@@ -15,45 +15,49 @@ public sealed partial class MusicTests
         var files = Profile(new { a = new { file = "constant.wav", loop = true } }).Load();
         float[] Render(int block)
         {
-            using var mixer = new SoundMixer(files);
-            if (control == "effects") mixer.Add(Enumerable.Repeat(.5f, 6000).ToArray());
-            else mixer.SetMusic("a");
-            var levels = mixer.Levels;
-            void Set(bool down)
+            float[] samples = null!;
+            AllocationCheck.Zero(() =>
             {
-                float target = down ? 0 : .75f;
-                switch (control)
+                using var mixer = new SoundMixer(files);
+                if (control == "effects") mixer.Add(Enumerable.Repeat(.5f, 6000).ToArray());
+                else mixer.SetMusic("a");
+                var levels = mixer.Levels;
+                void Set(bool down)
                 {
-                    case "effects": levels.Effects = target; break;
-                    case "music": levels.Music = target; break;
-                    case "master": levels.Master = target; break;
-                    default: levels.Master = .75f; levels.Muted = down; break;
+                    float target = down ? 0 : .75f;
+                    switch (control)
+                    {
+                        case "effects": levels.Effects = target; break;
+                        case "music": levels.Music = target; break;
+                        case "master": levels.Master = target; break;
+                        default: levels.Master = .75f; levels.Muted = down; break;
+                    }
                 }
-            }
-            int at = 0;
-            var samples = new float[5000];
-            void Until(int end)
-            {
-                while (at < end)
+                int at = 0;
+                samples = new float[5000];
+                void Until(int end)
                 {
-                    int count = Math.Min(end - at, block);
-                    mixer.Mix(samples.AsSpan(2 * at, 2 * count));
-                    at += count;
+                    while (at < end)
+                    {
+                        int count = Math.Min(end - at, block);
+                        mixer.Mix(samples.AsSpan(2 * at, 2 * count));
+                        at += count;
+                    }
                 }
-            }
-            Set(false);
-            Until(1);
-            long start = GC.GetAllocatedBytesForCurrentThread();
-            Set(true);
-            Until(121);
-            Set(false);
-            Until(601);
-            Set(true);
-            Until(1201);
-            Set(false);
-            Until(2500);
-            long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
-            Assert.Equal(0, bytes);
+                Set(false);
+                Until(1);
+                long start = GC.GetAllocatedBytesForCurrentThread();
+                Set(true);
+                Until(121);
+                Set(false);
+                Until(601);
+                Set(true);
+                Until(1201);
+                Set(false);
+                Until(2500);
+                long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+                return bytes;
+            }, output.WriteLine, $"({control}, block={block})", nameof(PlayerLevelsRampForTenMillisecondsAndReverseFromCurrentValue));
             return samples;
         }
 

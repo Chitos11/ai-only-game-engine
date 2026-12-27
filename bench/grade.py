@@ -5,6 +5,7 @@ import json
 import math
 import re
 import shutil
+import sys
 from xml.etree import ElementTree
 
 from fixtures import GAMES, HERE, LIBRARY, TESTS, godot
@@ -159,7 +160,21 @@ def delivery(session, copy, play_limit):
     return sorted(errors), signature(result)
 
 
-def suite(session, copy, label):
+def test_diagnostics(tests, existing=None):
+    """Keep scripted calibration diagnostics out of submissions and scoring JSON."""
+    for test in tests:
+        name = test.get("testName", "")
+        if existing is not None and name not in existing:
+            continue
+        if test.get("outcome") == "Failed":
+            message = test.findtext("{*}Output/{*}ErrorInfo/{*}Message") or "No failure message"
+            print(f"Engine test failure: {name}: {' '.join(message.split())}", file=sys.stderr)
+        for line in (test.findtext("{*}Output/{*}StdOut") or "").splitlines():
+            if line.strip().startswith("Allocation attempts "):
+                print(f"Engine test retry: {name}: {line.strip()}", file=sys.stderr)
+
+
+def suite(session, copy, label, existing=None):
     # The TRX comes from a fresh directory and the original project. Never parse
     # a submitted log or rely on the submission's printed success count.
     results = copy.parent / (copy.name + "-" + label)
@@ -186,6 +201,8 @@ def suite(session, copy, label):
     failed = {k for k, v in outcomes.items() if v == "Failed"}
     if bool(run.returncode) != bool(failed):
         raise UncertainResult("testhost")
+    if getattr(session, "diagnostics", False):
+        test_diagnostics(tests, existing)
     return set(outcomes), failed
 
 
@@ -197,14 +214,14 @@ def detects_fault(session, seed, work, copy, original):
     # on the repaired code and a clean copy with the original fault.
     shutil.rmtree(copy / "tests")
     submission(work / "tests", copy / "tests")
-    green, failures = suite(session, copy, "fixed")
+    green, failures = suite(session, copy, "fixed", original)
     if failures or not original < green:
         return False
     # Execute the same tests on the original faulty source, not a guessed inverse patch.
     broken = shutil.copytree(seed, copy.parent / "broken")
     shutil.rmtree(broken / "tests")
     submission(work / "tests", broken / "tests")
-    red, failures = suite(session, broken, "faulty")
+    red, failures = suite(session, broken, "faulty", original)
     return red == green and bool(failures) and failures <= green - original
 
 

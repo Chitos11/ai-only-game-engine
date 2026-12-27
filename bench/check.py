@@ -50,6 +50,9 @@ class Calibration(unittest.TestCase):
         old = self.out.read_bytes() if self.out.exists() else b""
         proc = subprocess.run([sys.executable, str(HERE / "run.py"), task, engine,
                                "--results", str(self.out), *args], capture_output=True, text=True, env=env)
+        for line in proc.stderr.splitlines():
+            if line.startswith(("Engine test failure:", "Engine test retry:")):
+                print(line, file=sys.stderr, flush=True)
         self.assertTrue(self.out.exists(), proc.stderr[-500:])
         data = self.out.read_bytes()
         self.assertTrue(data.startswith(old))

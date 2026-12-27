@@ -75,7 +75,7 @@ jobs:
       - name: Build engine, game and Windows host
         run: dotnet build GameEngine.slnx -c Release
       - name: Run regression tests
-        run: dotnet test GameEngine.slnx -c Release --no-build
+        run: dotnet test GameEngine.slnx -c Release --no-build --logger "console;verbosity=detailed"
       - name: Check issue pagination and deduplication with mock data
         shell: pwsh
         run: |
@@ -205,7 +205,8 @@ jobs:
           test -f "$VK_DRIVER_FILES"
           echo "VK_DRIVER_FILES=$VK_DRIVER_FILES" >> "$GITHUB_ENV"
       - run: dotnet build GameEngine.slnx -c Release
-      - run: dotnet test tests/Engine.Tests -c Release --no-build
+      - name: Run dotnet test tests/Engine.Tests -c Release --no-build
+        run: dotnet test tests/Engine.Tests -c Release --no-build --logger "console;verbosity=detailed"
       - name: Check native commands, Windows cross-compilation and v2 playback
         run: python3 tests/check_platform.py samples
       - name: Verify standalone headless games and inventory the generated files

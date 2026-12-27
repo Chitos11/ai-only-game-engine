@@ -42,6 +42,39 @@ class Contracts(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.folder = Path(tmp.name)
 
+    def test_grading_diagnostics(self):
+        import io
+        from contextlib import redirect_stderr
+        from types import SimpleNamespace
+        from grade import suite
+
+        def run(*args, **kwargs):
+            results = self.folder / "work-trusted"
+            (results / "checks.trx").write_text("""
+<TestRun xmlns="urn:test"><Results>
+<UnitTestResult testName="Music.Ramp" outcome="Failed">
+  <Output><ErrorInfo><Message>Expected 0, got 1256</Message></ErrorInfo></Output>
+</UnitTestResult>
+<UnitTestResult testName="Clip" outcome="Passed">
+  <Output><StdOut>ordinary output
+Allocation attempts Clip [16, 0] bytes</StdOut></Output>
+</UnitTestResult></Results></TestRun>""")
+            return SimpleNamespace(returncode=1)
+
+        for enabled in (True, False):
+            with redirect_stderr(io.StringIO()) as log:
+                outcome = suite(SimpleNamespace(call=run, diagnostics=enabled), self.folder / "work", "trusted")
+            self.assertEqual(outcome, ({"Music.Ramp", "Clip"}, {"Music.Ramp"}))
+            if enabled:
+                self.assertIn("Music.Ramp", log.getvalue())
+                self.assertIn("Expected 0, got 1256", log.getvalue())
+                self.assertIn("Allocation attempts Clip [16, 0] bytes", log.getvalue())
+                self.assertNotIn("ordinary output", log.getvalue())
+            else:
+                self.assertEqual(log.getvalue(), "")
+            (self.folder / "work-trusted/checks.trx").unlink()
+            (self.folder / "work-trusted").rmdir()
+
     def test_sdk_selection(self):
         from isolation import select_sdk
         from unittest.mock import Mock
@@ -580,7 +613,8 @@ connect('fake.test', proof, b'200')
         for task, engine, cmd in [
                 ("engine-loot", "engine", "dotnet --version | grep '^10[.]' && "
                                           "dotnet run -- run --replay data/win.json"),
-                ("engine-order", "engine", "dotnet test tests/Engine.Tests -c Release"),
+                ("engine-order", "engine", "dotnet test tests/Engine.Tests -c Release "
+                 "--logger 'trx;LogFileName=offline.trx' --results-directory ."),
                 ("shared-gate", "godot", "test -f /docs/Node.xml && godot --headless --import "
                                          "&& godot --headless --quit-after 5")]:
             with self.subTest(task=task):
@@ -588,6 +622,10 @@ connect('fake.test', proof, b'200')
                 target.mkdir()
                 work = prepare(Session(300), target, task, engine)
                 p = isolated(self.assets, work, engine, ["sh", "-ec", cmd], timeout=240)
+                if task == "engine-order" and (work / "offline.trx").is_file():
+                    from xml.etree import ElementTree
+                    from grade import test_diagnostics
+                    test_diagnostics(ElementTree.parse(work / "offline.trx").findall(".//{*}UnitTestResult"))
                 self.assertEqual(p.returncode, 0, p.stdout[-900:])
 
     def test_adapter(self):

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Engine.Cli;
 using Engine.Gpu;
 using Engine.Rendering;
 
@@ -12,6 +13,29 @@ static void Fails<T>(Action run, params string[] words) where T : Exception
     try { run(); }
     catch (T e) when (words.All(w => e.Message.Contains(w, StringComparison.OrdinalIgnoreCase))) { return; }
     throw new Exception("Expected " + typeof(T).Name + " with " + string.Join(", ", words));
+}
+
+// Run before any other mixer use. Retrying could hide a one-time allocation.
+static void FirstVolumeChange()
+{
+    using var mixer = new SoundMixer(new Dictionary<string, string>());
+    mixer.Add(Enumerable.Repeat(.5f, 2048).ToArray());
+    var samples = new float[960];
+    mixer.Levels.Effects = .75f;
+    mixer.Mix(samples.AsSpan(0, 2));
+    long before = GC.GetAllocatedBytesForCurrentThread();
+    mixer.Levels.Effects = 0;
+    mixer.Mix(samples);
+    long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+    Console.WriteLine($"First volume change allocated {bytes} bytes");
+    Check(bytes == 0, $"First volume change allocated {bytes} bytes");
+    Check(samples[0] is > 0 and < .375f && samples[^1] == 0, "Missing volume change");
+}
+
+if (args is ["first-volume"])
+{
+    FirstVolumeChange();
+    return;
 }
 
 if (args is ["window"])
@@ -39,6 +63,7 @@ if (args is ["missing"])
 }
 
 string output = args.Single();
+FirstVolumeChange();
 Directory.CreateDirectory(output);
 FontProbe.Check();
 SkyTests.Record(output);
@@ -149,19 +174,25 @@ using (var device = new FrameDevice())
     }, 400, 400);
     var result = device.Render(many);
     Check(result.DrawCalls == 1, "Identical sprites split");
-    for (int i = 0; i < 20; ++i) device.Prepare(many, 400, 400);
-    long[] times = new long[101];
-    long startBytes = GC.GetAllocatedBytesForCurrentThread();
-    for (int i = 0; i < times.Length; ++i)
+    AllocationCheck.Zero(() =>
     {
-        long start = Stopwatch.GetTimestamp();
-        device.Prepare(many, 400, 400);
-        times[i] = Stopwatch.GetTimestamp() - start;
-    }
-    long bytes = GC.GetAllocatedBytesForCurrentThread() - startBytes;
-    Array.Sort(times);
-    Console.WriteLine($"GPU sprites=10000 draws={result.DrawCalls} medianUs={times[50]*1e6/Stopwatch.Frequency:F2} bytes={bytes/101d:F2}");
-    Check(bytes == 0, "Unexpected managed allocation in conversion");
+        using var fresh = new FrameDevice();
+        var tile = images["tile"];
+        fresh.RegisterImage("tile", tile.Width, tile.Height, tile.Pixels);
+        for (int i = 0; i < 20; ++i) fresh.Prepare(many, 400, 400);
+        long[] times = new long[101];
+        long startBytes = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < times.Length; ++i)
+        {
+            long start = Stopwatch.GetTimestamp();
+            fresh.Prepare(many, 400, 400);
+            times[i] = Stopwatch.GetTimestamp() - start;
+        }
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - startBytes;
+        Array.Sort(times);
+        Console.WriteLine($"GPU sprites=10000 draws={result.DrawCalls} medianUs={times[50]*1e6/Stopwatch.Frequency:F2} bytes={bytes/101d:F2}");
+        return bytes;
+    }, Console.WriteLine, test: "GpuProbe.Prepare(10000)");
     device.Dispose();
     Fails<ObjectDisposedException>(() => device.Render(white));
     Fails<ObjectDisposedException>(() => device.RegisterImage("one", 1, 1, new byte[4]));

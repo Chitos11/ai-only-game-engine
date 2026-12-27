@@ -118,6 +118,7 @@ def attempt(task, engine, results, *, answer=None, command=None, timeout=480, pl
                             raise InvalidAnswer("modified-seed")
                         before = fingerprint(work)
                         grading = Session(log=logs["grading.log"] if keep else None)
+                        grading.diagnostics = fake
                         failures, observations = grade(grading, work, task, engine, play_limit)
                         if hasattr(grading, "allocation_ratios"):
                             row["allocation_ratios"] = grading.allocation_ratios

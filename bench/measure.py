@@ -114,6 +114,7 @@ def evaluate(assets, job, plan, *, fake=None, tool=None, login=None, evidence=No
                 check_tree(work)
                 before = fingerprint(work)
                 judge = Judge(assets, engine)
+                judge.diagnostics = bool(fake)
                 failures, observation = grade(judge, work, task, engine, 10)
                 if hasattr(judge, "allocation_ratios"):
                     row["allocation_ratios"] = judge.allocation_ratios

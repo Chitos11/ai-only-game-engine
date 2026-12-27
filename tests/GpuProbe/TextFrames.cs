@@ -11,10 +11,8 @@ static partial class FontProbe
         Require(Ink(device.Render(Label("1"))) > 20, "font on recreated device");
     }
 
-    public static void Render(string output, Dictionary<string, ImageData> images)
+    static void RegisterFonts(FrameDevice device)
     {
-        using var device = new FrameDevice();
-        foreach (var (name, image) in images) device.RegisterImage(name, image.Width, image.Height, image.Pixels);
         device.RegisterFont("Mono", Mono);
         device.RegisterFont("Latin", Latin);
         device.RegisterFont("Latin", Bold, bold: true);
@@ -27,6 +25,13 @@ static partial class FontProbe
         device.RegisterFont("Consolas", Font("DejaVuSansMono-Bold"), bold: true);
         device.AddFallbackFont("Korean");
         device.AddFallbackFont("Latin");
+    }
+
+    public static void Render(string output, Dictionary<string, ImageData> images)
+    {
+        using var device = new FrameDevice();
+        foreach (var (name, image) in images) device.RegisterImage(name, image.Width, image.Height, image.Pixels);
+        RegisterFonts(device);
         Require(SDL3.TTF.Version() == 3002002, "SDL_ttf version");
         SDL3.TTF.GetFreeTypeVersion(out int a, out int b, out int c);
         SDL3.TTF.GetHarfBuzzVersion(out int d, out int e, out int f);
@@ -44,8 +49,8 @@ static partial class FontProbe
             Comparison.Record(output, scene, "gpu", full.Rgba);
             Console.WriteLine($"Text sample {scene.Name} labels={scene.Frame.Count - without.Count} draws={full.DrawCalls}" +
                 $" skipped={full.SkippedText} truncated={full.TruncatedLines} fallback={full.Fallbacks.Count} synthetic={full.SyntheticBoldFonts.Count}");
-            Measure(device, scene, scene.Frame);
-            Measure(device, scene, without);
+            Measure(images, scene, scene.Frame);
+            Measure(images, scene, without);
         }
 
         CheckTransforms(device);
@@ -65,23 +70,29 @@ static partial class FontProbe
         yield return new("text-starter", frame, frame.Width, frame.Height);
     }
 
-    static void Measure(FrameDevice device, Scene scene, Frame2D frame)
+    static void Measure(Dictionary<string, ImageData> images, Scene scene, Frame2D frame)
     {
-        void Prepare() => device.Prepare(frame, scene.Width, scene.Height);
-        for (int i = 0; i < 20; ++i) Prepare();
-        var times = new long[101];
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < times.Length; ++i)
-        {
-            long start = Stopwatch.GetTimestamp();
-            Prepare();
-            times[i] = Stopwatch.GetTimestamp() - start;
-        }
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
-        Array.Sort(times);
         string mode = frame == scene.Frame ? "full" : "no-text";
-        Console.WriteLine($"Text cost {scene.Name} {mode} medianUs={times[50] * 1e6 / Stopwatch.Frequency:F2} bytes={bytes / 101d:F2}");
-        Require(bytes == 0, "warm conversion allocated " + scene.Name);
+        AllocationCheck.Zero(() =>
+        {
+            using var device = new FrameDevice();
+            foreach (var (name, image) in images) device.RegisterImage(name, image.Width, image.Height, image.Pixels);
+            RegisterFonts(device);
+            void Prepare() => device.Prepare(frame, scene.Width, scene.Height);
+            for (int i = 0; i < 20; ++i) Prepare();
+            var times = new long[101];
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < times.Length; ++i)
+            {
+                long start = Stopwatch.GetTimestamp();
+                Prepare();
+                times[i] = Stopwatch.GetTimestamp() - start;
+            }
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            Array.Sort(times);
+            Console.WriteLine($"Text cost {scene.Name} {mode} medianUs={times[50] * 1e6 / Stopwatch.Frequency:F2} bytes={bytes / 101d:F2}");
+            return bytes;
+        }, Console.WriteLine, $"({scene.Name}, {mode})", "FontProbe.Measure");
     }
 
     // Fraction of non-background pixels with intermediate coverage. Lower is crisper.

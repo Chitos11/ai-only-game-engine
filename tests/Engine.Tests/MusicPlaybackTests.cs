@@ -239,21 +239,24 @@ public sealed partial class MusicTests
         Fixture("ten-minutes.ogg");
         long before = GC.GetTotalMemory(true);
         var profile = Profile(new { a = new { file = "ten-minutes.ogg" } });
-        using var mixer = new SoundMixer(profile.Load(), realtime: true);
-        mixer.SetMusic("a");
-        Assert.True(SpinWait.SpinUntil(() => mixer.BufferedFrames >= 8192, 5000));
-        var block = new float[256];
-        mixer.Mix(block);
-        long delta = GC.GetTotalMemory(true) - before;
-        Assert.True(delta < 32 * 1024 * 1024, $"Heap growth {delta}");
-        long start = Stopwatch.GetTimestamp();
-        long bytes = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 60; i++) mixer.Mix(block);
-        bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
-        var elapsed = Stopwatch.GetElapsedTime(start);
-        Assert.Equal(0, bytes);
-        Assert.False(mixer.Underrun);
-        output.WriteLine($"10 min Vorbis, heap delta {delta} B, 7680 frames in {elapsed.TotalMilliseconds:F3} ms, allocated {bytes} B");
+        AllocationCheck.Zero(() =>
+        {
+            using var mixer = new SoundMixer(profile.Load(), realtime: true);
+            mixer.SetMusic("a");
+            Assert.True(SpinWait.SpinUntil(() => mixer.BufferedFrames >= 8192, 5000));
+            var block = new float[256];
+            mixer.Mix(block);
+            long delta = GC.GetTotalMemory(true) - before;
+            Assert.True(delta < 32 * 1024 * 1024, $"Heap growth {delta}");
+            long start = Stopwatch.GetTimestamp();
+            long bytes = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 60; i++) mixer.Mix(block);
+            bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
+            var elapsed = Stopwatch.GetElapsedTime(start);
+            Assert.False(mixer.Underrun);
+            output.WriteLine($"10 min Vorbis, heap delta {delta} B, 7680 frames in {elapsed.TotalMilliseconds:F3} ms, allocated {bytes} B");
+            return bytes;
+        }, output.WriteLine);
 
         // Also traverse the entire file, including the final packet. Bound retained state
         // in the middle and at the end rather than inferring it from startup alone.
@@ -261,13 +264,13 @@ public sealed partial class MusicTests
         full.SetMusic("a");
         var buffer = new float[9600];
         long retained = 0;
-        start = Stopwatch.GetTimestamp();
+        long start = Stopwatch.GetTimestamp();
         for (int i = 1; i <= 6000; ++i)
         {
             full.Mix(buffer);
             if (i % 1000 == 0) retained = Math.Max(retained, GC.GetTotalMemory(true) - before);
         }
-        elapsed = Stopwatch.GetElapsedTime(start);
+        var elapsed = Stopwatch.GetElapsedTime(start);
         Assert.True(retained < 32 * 1024 * 1024, $"Playback heap growth {retained}");
         Assert.Equal(0, full.Peak);
         output.WriteLine($"Full Vorbis decode and mix, peak observed heap delta {retained} B, 28800000 frames in {elapsed.TotalMilliseconds:F1} ms");
