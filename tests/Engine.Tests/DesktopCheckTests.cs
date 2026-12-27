@@ -5,6 +5,17 @@ namespace Engine.Tests;
 public class DesktopCheckTests
 {
     [Fact]
+    public void TenSecondMemoryTrialFitsInTheFinalTwentySeconds()
+    {
+        int duration = new MemoryTrial("alternating").DurationMs;
+        Assert.False(Segment.OutOfTime(160_000, duration));
+        Assert.False(Segment.OutOfTime(164_999, duration));
+        Assert.True(Segment.OutOfTime(165_000, duration));
+        Assert.True(Segment.OutOfTime(165_000, 0));
+        Assert.True(Segment.OutOfTime(160_000, 15_000));
+    }
+
+    [Fact]
     public void ForcedVsyncCannotPassAnImmediateRelayTrial()
     {
         var trial = new Trial("Relay", "sdl", 1, false)

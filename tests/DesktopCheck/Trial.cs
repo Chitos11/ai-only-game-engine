@@ -44,6 +44,11 @@ internal abstract record Segment(string Scene, bool RequestedVsync)
         Unsupported ? "Requested present mode unavailable" :
         Reason ?? (reference ? null : "Not a reference PC run");
 
+    // Stop starting work 15 seconds before the three-minute limit. A ten-second
+    // memory trial can use that allowance, leaving five seconds for cleanup.
+    public static bool OutOfTime(long elapsedMs, int neededMs) =>
+        elapsedMs >= 165_000 || elapsedMs + neededMs >= 175_000;
+
     public static T Collect<T>(Func<T> create, Action<T> sample, Func<bool> expired) where T : Segment
     {
         var run = create();

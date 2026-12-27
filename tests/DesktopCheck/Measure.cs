@@ -24,7 +24,6 @@ internal sealed class Measure(Results result) : IDisposable
             ? time.Seconds * 1000 + time.Nanoseconds / 1e6 : null;
     }
 
-    const int LimitMs = 165_000;
     readonly Stopwatch total = new();
     IDisplay? current;
 
@@ -76,7 +75,7 @@ internal sealed class Measure(Results result) : IDisposable
 
     bool Expired(int neededMs = 0)
     {
-        if (total.ElapsedMilliseconds + neededMs >= LimitMs) result.TimedOut = true;
+        if (Segment.OutOfTime(total.ElapsedMilliseconds, neededMs)) result.TimedOut = true;
         return result.TimedOut;
     }
 
