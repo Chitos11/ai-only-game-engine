@@ -44,6 +44,12 @@ def measure():
     assert data["completed"] and data["quick"] and not data["reference"]
     assert data["gpuDebug"] == (os.getenv("ENGINE_GPU_DEBUG") == "1")
     assert data["drawable"] == "320x180"
+    check = data["cycle64Check"]
+    assert check["comparedPixels"] == 320 * 180
+    assert 0 <= check["differentPixels"] <= check["comparedPixels"]
+    assert (check["differentPixels"] == 0) == (check["maxDifference"] == 0)
+    assert check["pass"] and 0 <= check["maxDifference"] <= 1, check
+    print("DesktopCheck cycle64", check, flush=True)
     if re.search("llvmpipe|lavapipe|Microsoft Basic Render", data["gpu"], re.I):
         assert data["software"]
     cover = data["coverageProbe"]
@@ -102,6 +108,7 @@ def measure():
 def controls():
     partial = run("controls", "--answers-only", answers="y\nn\n소리가 늦음\ns\nq\n")
     assert partial["answersOnly"] and not partial["completed"]
+    assert partial["cycle64Check"] is None
     assert [a["answer"] for a in partial["answers"]] == ["y", "n", "s"]
     assert partial["answers"][1]["note"] == "소리가 늦음"
     retry = run("controls", "--answers-only", answers="n\nfullscreen\n창 전환 오류\nn\na/b\n\ns\nq\n",

@@ -80,6 +80,11 @@ generate occlusion events. An invalid segment gets one retry while time remains.
   10,000 sprites with one image (`single`), two alternating images (`alternating`) or
   64 images in sequence (`cycle64`). The overdraw scenes overlap 50 half-screen translucent
   sprites or gradients. Game scenes advance one tick of the matching `win.json` per frame, looping as needed.
+* Before timing the first `cycle64` trial, the same device renders the frame and a reference
+  with one white texture tinted per sprite. `cycle64Check` records `comparedPixels`,
+  `differentPixels` and the largest absolute RGBA channel difference (`maxDifference`).
+  Each pixel counts once. A difference above 1 fails the image check and valid `cycle64`
+  trials, even on a software device. A null check means the comparison did not run.
 * `intervalMs` measures consecutive submissions including pacing and driver waits.
   `cpuMs` measures main-thread CPU time for input replay, drawing and submission before pacing.
   OS thread timers can be coarse, especially on Windows. `drawCalls` counts 2D batches and 3D
@@ -89,7 +94,7 @@ generate occlusion events. An invalid segment gets one retry while time remains.
 * Windows also runs the same game scenes through `GameWindow.Refresh` with the same pacing
   requests. This includes the existing paint and double buffering. Native draw count and
   compositor VSync are unknown. Keep these costs separate from SDL timings.
-* Only `reference: true` can produce a performance verdict (Windows, i7-10700, RTX 3070,
+* Only `reference: true` can produce a timing verdict (Windows, i7-10700, RTX 3070,
   240 Hz, a 1920×1080 drawable and a monitor at least that large). Compare `drawable` with
   the monitor mode in `resolution`. The `gpuDebug` flag records the debug setting used to
   create the SDL GPU device. Leave `ENGINE_GPU_DEBUG` unset for measurements.

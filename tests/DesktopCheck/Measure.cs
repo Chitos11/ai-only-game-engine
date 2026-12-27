@@ -105,7 +105,7 @@ internal sealed class Measure(Results result) : IDisposable
             {
                 var trial = Segment.Collect(() => new Trial(name, renderer, round, sync),
                     t => Sample(t, process), () => Expired());
-                trial.Grade(result.Reference);
+                trial.Grade(result.Reference, result.Cycle64Check);
                 result.Trials.Add(trial);
                 result.Save();
             }
@@ -188,6 +188,13 @@ internal sealed class Measure(Results result) : IDisposable
             new Display(result, scene, trial.RequestedVsync);
         trial.Vsync = display.Vsync;
         trial.Reason = SwitchTo(display);
+        // The scene is still on tick zero. Read back once on the measured GPU
+        // before warming up, outside every timed interval, even on software.
+        if (trial.Scene == "cycle64" && display is Display sdl && result.Cycle64Check == null)
+        {
+            result.Cycle64Check = sdl.CheckCycle64();
+            result.Save();
+        }
         if (trial.Reason != null) return;
         var timer = Stopwatch.StartNew();
         do

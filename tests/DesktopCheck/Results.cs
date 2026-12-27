@@ -47,6 +47,7 @@ internal sealed class Results(bool quick, bool answersOnly)
     public List<PlayResult> Plays { get; } = [];
     public List<Response> Answers { get; } = [];
     public Trial? CoverageProbe { get; set; }
+    public Cycle64Check? Cycle64Check { get; set; }
     public string? PreflightSkippedReason { get; set; }
     public bool TimedOut { get; set; }
 
@@ -104,12 +105,15 @@ internal sealed class Results(bool quick, bool answersOnly)
     public void Summary()
     {
         Console.WriteLine($"\n요약  {file}");
-        if (Trials.Count > 0) Console.WriteLine("장면          창        회차  VSync 요청  실제   프레임  p99(ms)  성능");
         static string Grade(bool? value) => value switch { true => "통과", false => "실패", _ => "—" };
+        if (Cycle64Check is { } check)
+            Console.WriteLine($"cycle64 그림 {Grade(check.Pass)}  비교 {check.ComparedPixels}픽셀  " +
+                $"다름 {check.DifferentPixels}픽셀  최대 채널 차이 {check.MaxDifference}");
         static string Mode(bool? value) => value switch { true => "켬", false => "끔", _ => "—" };
         static string Verdict(Segment t, bool? pass) =>
             (t.Unsupported ? "미지원" : t.Valid ? Grade(pass) : $"무효 ({t.Reason})") +
             (t.Retried ? " 재측정" : "");
+        if (Trials.Count > 0) Console.WriteLine("장면          창        회차  VSync 요청  실제   프레임  p99(ms)  성능");
         foreach (Trial t in Trials)
             Console.WriteLine($"{t.Scene,-12} {t.Renderer,-9} {t.Round}        {Mode(t.RequestedVsync)}     {Mode(t.Vsync)}   " +
                 $"{t.Frames,6}  {t.IntervalMs?.P99,7:F2}  {Verdict(t, t.Pass)}");

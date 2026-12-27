@@ -50,13 +50,32 @@ internal sealed class Scene(string name)
         else if (name == "cycle64")
         {
             for (int i = 0; i < Cycle.Length; ++i)
-                device.RegisterImage(Cycle[i], 1, 1, [(byte)(i * 4), 90, (byte)(255 - i * 4), 128]);
+            {
+                Color c = CycleColor(i);
+                device.RegisterImage(Cycle[i], 1, 1, [c.R, c.G, c.B, c.A]);
+            }
         }
         else if (relay == null)
         {
             device.RegisterImage("a", 1, 1, [10, 90, 250, 128]);
             device.RegisterImage("b", 1, 1, [250, 120, 10, 128]);
         }
+    }
+
+    static Color CycleColor(int index) => Color.FromArgb(128, index * 4, 90, 255 - index * 4);
+
+    static RectangleF SpriteBox(int i, int tick) => new(i % 125 * 15 + tick % 8, i / 125 * 13, 11, 11);
+
+    // Match the first cycle64 frame without switching textures or descriptor heaps.
+    public static Frame2D TintedCycle(FrameDevice device)
+    {
+        device.RegisterImage("white", 1, 1, [255, 255, 255, 255]);
+        var frame = new Frame2D();
+        frame.Begin(1920, 1080);
+        for (int i = 0; i < 10000; ++i)
+            frame.Sprite("white", new(0, 0, 1, 1), SpriteBox(i, 0), tint: CycleColor(i % Cycle.Length));
+        frame.End();
+        return frame;
     }
 
     public void Next()
@@ -85,7 +104,7 @@ internal sealed class Scene(string name)
                     for (int i = 0; i < 10000; i++)
                         Frame.Sprite(name == "cycle64" ? Cycle[i % Cycle.Length] :
                             name == "single" || i % 2 == 0 ? "a" : "b", new(0, 0, 1, 1),
-                            new(i % 125 * 15 + tick % 8, i / 125 * 13, 11, 11));
+                            SpriteBox(i, tick));
                 }
                 else
                 {

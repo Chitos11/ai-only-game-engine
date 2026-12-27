@@ -1,7 +1,9 @@
 using System.Diagnostics;
+using System.Numerics;
 using Color = System.Drawing.Color;
 using Engine.Gpu;
 using Engine.Rendering;
+using Engine.ThreeD;
 using static SDL3.SDL;
 
 // The same probe runs with the pinned pre-batching Engine.Gpu and the candidate.
@@ -29,11 +31,12 @@ internal static class BatchProbe
         }
     }
 
-    static Frame2D Grid(int count, int images) => Scenes.List(f =>
+    static Frame2D Grid(int count, int images, bool withScene = false) => Scenes.List(f =>
     {
         using var group = f.Group(pixelated: true);
         for (int i = 0; i < count; ++i)
-            f.Sprite(Names[i % images], new(0, 0, 2, 2), new(i % 128 * 2, i / 128 * 2, 2, 2));
+            f.Sprite(withScene && i == 0 ? "sky" : Names[i % images], new(0, 0, 2, 2),
+                new(i % 128 * 2, i / 128 * 2, 2, 2));
     }, Width, Height);
 
     static Frame2D Mixed() => Scenes.List(f =>
@@ -118,5 +121,28 @@ internal static class BatchProbe
         Compare("alternating", Grid(10000, 2), 1);
         Compare("cycle64", Grid(10000, 64), 2500);
         Compare("rollover", Grid(3073 * 4, 64), 3073);
+        if (!baseline) CheckPipelineBinds(device);
+    }
+
+    // The baseline DLL has no counter. Keep access in a candidate-only method.
+    static void CheckPipelineBinds(FrameDevice device)
+    {
+        foreach (bool withScene in new[] { false, true })
+        {
+            if (withScene)
+            {
+                var camera = new Camera3D(Vector3.Zero, -Vector3.UnitZ, Vector3.UnitY, MathF.PI / 2);
+                device.RegisterScene("sky", 2, 2, r => r.Begin(camera, 0xff0000, 0x0000ff));
+            }
+            foreach (var (batches, expected) in new[] { (512, 1), (513, 2), (1024, 2), (1025, 3), (3073, 7), (0, 0) })
+            {
+                var pixels = device.Render(Grid(batches * 4, 64, withScene));
+                int binds = device.Last2DPipelineBinds;
+                Console.WriteLine($"{device.Backend} scene={withScene} batches={pixels.DrawCalls} binds={binds}");
+                if (pixels.DrawCalls != batches || device.LastDrawCalls != batches + (withScene ? 1 : 0) ||
+                    binds != expected)
+                    throw new InvalidDataException($"Expected {expected} pipeline binds for {batches} 2D batches, got {binds}");
+            }
+        }
     }
 }

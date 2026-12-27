@@ -4,6 +4,37 @@ namespace Engine.Tests;
 
 public class DesktopCheckTests
 {
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    [InlineData(255, false)]
+    public void Cycle64CountsPixelsAndRejectsAnyChannelBeyondOne(byte delta, bool pass)
+    {
+        byte[] expected = [0, 0, 0, 0, 10, 20, 30, 255, 0, 0, 0, 255];
+        byte[] actual = [delta, delta, delta, 0, 10, 20, 30, (byte)(255 - delta), 0, 0, 0, 255];
+        var check = Cycle64Check.Compare(actual, expected);
+        Assert.Equal(3, check.ComparedPixels);
+        Assert.Equal(delta == 0 ? 0 : 2, check.DifferentPixels);
+        Assert.Equal(delta, check.MaxDifference);
+        Assert.Equal(pass, check.Pass);
+
+        var trial = new Trial("cycle64", "sdl", 1, false) { Vsync = false, IntervalMs = new(1, 1, 1, 1) };
+        trial.Grade(true, check);
+        Assert.Equal(pass, trial.Pass);
+        trial.Grade(false, check);
+        Assert.Equal(pass ? (bool?)null : false, trial.Pass);
+        var unsupported = trial with { Vsync = true };
+        unsupported.Grade(true, check);
+        Assert.Null(unsupported.Pass);
+        var invalid = trial with { Reason = "Covered or lost focus" };
+        invalid.Grade(true, check);
+        Assert.Null(invalid.Pass);
+        var other = trial with { Scene = "single" };
+        other.Grade(true, check);
+        Assert.True(other.Pass);
+    }
+
     [Fact]
     public void TenSecondMemoryTrialFitsInTheFinalTwentySeconds()
     {

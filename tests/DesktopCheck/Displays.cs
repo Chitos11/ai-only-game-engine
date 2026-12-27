@@ -63,6 +63,15 @@ internal sealed class Display : IDisplay
             invalid = "Display or adapter changed";
     }
 
+    public Cycle64Check CheckCycle64()
+    {
+        var actual = device.Render(scene!.Frame, size.Width, size.Height);
+        var expected = device.Render(Scene.TintedCycle(device), size.Width, size.Height);
+        if (actual.DrawCalls != 2500 || expected.DrawCalls != 1)
+            throw new InvalidOperationException("Expected 2500 cycle64 batches and one reference batch.");
+        return Cycle64Check.Compare(actual.Rgba, expected.Rgba);
+    }
+
     public bool Present() => window.Present(scene!.Frame);
 
     public string? Check()

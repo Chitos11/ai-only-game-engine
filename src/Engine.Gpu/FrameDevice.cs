@@ -35,6 +35,7 @@ public sealed partial class FrameDevice : IDisposable
     internal string DeviceName => GetStringProperty(GetGPUDeviceProperties(device), "SDL.gpu.device.name", "unknown") ?? "unknown";
     internal string? DriverVersion => GetStringProperty(GetGPUDeviceProperties(device), Props.GPUDeviceDriverVersionString, "");
     internal int LastDrawCalls { get; private set; }
+    internal int Last2DPipelineBinds { get; private set; }
     internal int Version => GetVersion();
     internal bool DebugMode { get; private set; }
 
@@ -306,17 +307,26 @@ public sealed partial class FrameDevice : IDisposable
         var pass = Need(BeginGPURenderPass(cmd, new ReadOnlySpan<GPUColorTargetInfo>(in targetInfo), 1, 0));
         try
         {
+            Last2DPipelineBinds = 0;
             if (batch.Vertices.IsEmpty) return;
-            BindGPUGraphicsPipeline(pass, pipeline);
+            // SDL D3D12 replaces both descriptor heaps when its 2048 samplers run out.
+            // Rebinding the pipeline marks the command stream dirty even though its
+            // buffer handle is unchanged. SDL writes samplers first, then the stream
+            // into the new heap. 3D uses no samplers and the swapchain blit comes last.
+            const int batchesPerHeap = 2048 / Batch.Capacity;
             var binding = new GPUBufferBinding { Buffer = vertices };
-            BindGPUVertexBuffers(pass, 0, new ReadOnlySpan<GPUBufferBinding>(in binding), 1);
-            BindGPUFragmentStorageBuffers(pass, 0, new ReadOnlySpan<nint>(in commands), 1);
-            // SDL's D3D12 sampler heap has 2048 entries. Scene shaders use none,
-            // every 2D draw binds four (including padding), and only the final
-            // swapchain blit can use a single sampler after these draws.
             Span<GPUTextureSamplerBinding> samplers = stackalloc GPUTextureSamplerBinding[Batch.Capacity];
-            foreach (ref readonly var run in batch.Batches)
+            var runs = batch.Batches;
+            for (int index = 0; index < runs.Length; ++index)
             {
+                if (index % batchesPerHeap == 0)
+                {
+                    BindGPUGraphicsPipeline(pass, pipeline);
+                    Last2DPipelineBinds++;
+                    BindGPUVertexBuffers(pass, 0, new ReadOnlySpan<GPUBufferBinding>(in binding), 1);
+                    BindGPUFragmentStorageBuffers(pass, 0, new ReadOnlySpan<nint>(in commands), 1);
+                }
+                ref readonly var run = ref runs[index];
                 for (int i = 0; i < Batch.Capacity; ++i)
                 {
                     nint texture = run.Textures[i];

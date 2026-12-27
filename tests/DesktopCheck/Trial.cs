@@ -97,6 +97,27 @@ internal sealed record MemoryTrial(string Scene, int SecondMs = 1000) : Segment(
     }
 }
 
+internal sealed record Cycle64Check(int ComparedPixels, int DifferentPixels, int MaxDifference)
+{
+    public bool Pass => MaxDifference <= 1;
+
+    public static Cycle64Check Compare(ReadOnlySpan<byte> actual, ReadOnlySpan<byte> expected)
+    {
+        if (actual.IsEmpty || actual.Length != expected.Length || actual.Length % 4 != 0)
+            throw new ArgumentException("Expected two equally sized RGBA frames.");
+        int different = 0, maximum = 0;
+        for (int i = 0; i < actual.Length; i += 4)
+        {
+            int delta = 0;
+            for (int c = i; c < i + 4; c++)
+                delta = Math.Max(delta, Math.Abs(actual[c] - expected[c]));
+            if (delta != 0) different++;
+            maximum = Math.Max(maximum, delta);
+        }
+        return new(actual.Length / 4, different, maximum);
+    }
+}
+
 internal sealed record Trial(string Scene, string Renderer, int Round, bool RequestedVsync)
     : Segment(Scene, RequestedVsync)
 {
@@ -118,8 +139,14 @@ internal sealed record Trial(string Scene, string Renderer, int Round, bool Requ
     public bool? MemoryPass => null;
     public string MemoryReason => "See memoryTrials for continuous working set measurements";
 
-    public void Grade(bool reference)
+    public void Grade(bool reference, Cycle64Check? cycle64 = null)
     {
+        if (Valid && Scene == "cycle64" && cycle64 is { Pass: false })
+        {
+            Pass = false;
+            PassReason = "Cycle64 pixels differ from the single-batch reference";
+            return;
+        }
         Pass = null;
         PassReason = SkipReason(reference) ?? (Renderer != "sdl" ? "Legacy cost only" :
             Scene is "alpha" or "gradient" ? "Overdraw cost only" : null);
