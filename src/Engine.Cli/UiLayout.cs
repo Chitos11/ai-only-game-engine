@@ -77,12 +77,22 @@ public sealed partial class UiLayout
     {
         if (size.Width is <= 0 or > MaxPixels || size.Height is <= 0 or > MaxPixels)
             throw new ArgumentException($"Canvas dimensions must be between 1 and {MaxPixels}.");
+        ArrangeCanvas(size);
+    }
+
+    // A valid drawable can expand beyond the limit for explicit layout file coordinates.
+    internal void ArrangeCanvas(Size size)
+    {
         screen = new(Point.Empty, size);
         Place(elements[0], screen, true, true);
         UpdateTargets();
     }
 
-    private static void Place(UiElement item, Rectangle area, bool visible, bool enabled,
+    // Expansion can consume the whole positive int range. Keep Rectangle.Right/Bottom
+    // representable even if a child is pushed off the far edge by an offset.
+    private static int Pixel(long value) => (int)Math.Clamp(value, int.MinValue, int.MaxValue);
+
+    private void Place(UiElement item, Rectangle area, bool visible, bool enabled,
         int? column = null, int? row = null)
     {
         item.Visible = visible && item.Show;
@@ -101,14 +111,20 @@ public sealed partial class UiLayout
             "bottomLeft" or "bottom" or "bottomRight" => area.Height - h,
             _ => 0
         };
-        int x = area.X + dx + item.X, y = area.Y + dy + item.Y;
-        // Keep nested stack offsets and squared center distances in range even for hostile input.
-        if (x is < -500_000_000 or > 500_000_000 || y is < -500_000_000 or > 500_000_000)
+        int x = Pixel((long)area.X + dx + item.X), y = Pixel((long)area.Y + dy + item.Y);
+        bool large = screen.Width > MaxPixels || screen.Height > MaxPixels;
+        if (large)
+        {
+            w = Math.Min(w, int.MaxValue - Math.Max(0, x));
+            h = Math.Min(h, int.MaxValue - Math.Max(0, y));
+        }
+        else if (x is < -500_000_000 or > 500_000_000 || y is < -500_000_000 or > 500_000_000)
             throw new ArgumentException($"UI position for '{item.Name}' is too large.");
         item.Bounds = item.Visible ? new(x, y, w, h) : Rectangle.Empty;
         if (item.Children.Count == 0) return;
         int pad = item.Padding;
-        var inner = new Rectangle(x + pad, y + pad, Math.Max(0, w - 2 * pad), Math.Max(0, h - 2 * pad));
+        var inner = new Rectangle(Pixel((long)x + pad), Pixel((long)y + pad),
+            Math.Max(0, w - 2 * pad), Math.Max(0, h - 2 * pad));
         if (item.Kind != "stack")
         {
             foreach (var child in item.Children) Place(child, inner, item.Visible, item.Enabled);
@@ -127,9 +143,9 @@ public sealed partial class UiLayout
             if (length.Fill) ++fills;
             else occupied += length.Resolve(available);
         }
-        if (occupied > int.MaxValue / 2) throw new ArgumentException($"Stack '{item.Name}' is too large.");
-        int spare = Math.Max(0, available - (int)occupied);
-        int position = fills > 0 ? 0 : item.Align switch { "end" => spare, "center" => spare / 2, _ => 0 };
+        if (!large && occupied > int.MaxValue / 2) throw new ArgumentException($"Stack '{item.Name}' is too large.");
+        int spare = (int)Math.Max(0, available - occupied);
+        long position = fills > 0 ? 0 : item.Align switch { "end" => spare, "center" => spare / 2, _ => 0 };
         int remainder = fills == 0 ? 0 : spare % fills;
         foreach (var child in item.Children)
         {
@@ -137,9 +153,10 @@ public sealed partial class UiLayout
             int extent = !child.Show ? 0 : length.Fill ? spare / fills + (remainder-- > 0 ? 1 : 0)
                 : length.Resolve(available);
             var slot = inner;
-            slot.Offset(horizontal ? position : 0, horizontal ? 0 : position);
+            if (horizontal) slot.X = Pixel(slot.X + position);
+            else slot.Y = Pixel(slot.Y + position);
             Place(child, slot, item.Visible, item.Enabled, horizontal ? extent : null, horizontal ? null : extent);
-            if (child.Show) position += extent + item.Gap;
+            if (child.Show) position += (long)extent + item.Gap;
         }
     }
 

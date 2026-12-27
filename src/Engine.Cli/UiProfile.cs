@@ -25,6 +25,7 @@ public sealed record UiProfile<TGame, TInput>(string File, Size Canvas, Action<T
 internal interface IUiWindow<TGame, TInput> where TGame : Simulation<TInput> where TInput : struct
 {
     UiSession<TGame, TInput>? Ui { set; }
+    CanvasExpansion? Expansion { set; }
 }
 
 internal sealed class UiSession<TGame, TInput>(UiProfile<TGame, TInput> profile)
@@ -33,14 +34,16 @@ internal sealed class UiSession<TGame, TInput>(UiProfile<TGame, TInput> profile)
     // Load only on use. Checking a recorded run without screen assertions needs no presentation data.
     private UiLayout? layout;
     public UiLayout Layout => layout ??= UiLayout.Parse(File.ReadAllText(GameData.Resolve(profile.File)));
-    public Size Canvas => profile.Canvas;
+    public CanvasView? View { get; set; }
+    public Size Canvas => View?.Canvas ?? profile.Canvas;
     public UiActions Actions => profile.Actions;
 
     public void Refresh(TGame game, Size? size = null)
     {
         Layout.ResetBindings();
         profile.Bind(game, Layout);
-        Layout.Arrange(size ?? Canvas);
+        if (View is { } view) Layout.ArrangeCanvas(view.Canvas);
+        else Layout.Arrange(size ?? Canvas);
     }
 
     public string Inspect(TGame game, Size? size = null)

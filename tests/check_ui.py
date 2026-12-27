@@ -10,7 +10,7 @@ import tempfile
 from check_platform import binary, build, cli, require
 
 
-def shop(tool, project, window=False):
+def shop(tool, project, window=False, expand=False):
     cli(tool, "new", "--template", "starter", "--name", "ShopDemo", "--out", project)
     (project / "Program.Windows.cs").unlink()
     doc = Path("docs/ui.md").read_text(encoding="utf-8")
@@ -19,13 +19,26 @@ def shop(tool, project, window=False):
                                             "data/ui.json", "data/checks.json"}, "Incomplete shop example")
     for name, body in blocks:
         (project / name).write_bytes((body + "\n").encode("utf-8"))
+    program = project / "Program.cs"
+    source = program.read_text(encoding="utf-8")
+    if expand:
+        section = doc.split("## Expand the shop to the window")[1]
+        option, method, checks = re.findall(r"```(?:csharp|json)\n(.*?)\n```", section, re.S)
+        line = next(line for line in source.splitlines() if "DefaultScene =" in line)
+        old = next(line for line in source.splitlines() if "static void Background" in line)
+        source = source.replace(line, option + "\n" + line).replace(old, method)
+        program.write_text(source, encoding="utf-8")
+        (project / "portrait.json").write_text(checks, encoding="utf-8")
     if window:
-        program = project / "Program.cs"
-        source = program.read_text(encoding="utf-8")
         line = next(line for line in source.splitlines() if "Window = SdlWindow.Command" in line)
         hook = line.split(" = ")[1].removesuffix(",")
-        program.write_text(source.replace(hook, f"UiWindowDriver.Connect({hook})"), encoding="utf-8")
-        shutil.copyfile("tests/UiWindowDriver.cs", project / "UiWindowDriver.cs")
+        driver = "CanvasWindowDriver" if expand else "UiWindowDriver"
+        if expand:
+            source = source.replace("tape?.Append(input);", "input = CanvasWindowDriver.Resolve(game, input); tape?.Append(input);")
+            source = source.replace("WindowButton = name",
+                                    "DrawBetweenTicks = (frame, _) => Background(game, frame), WindowButton = name")
+        program.write_text(source.replace(hook, f"{driver}.Connect({hook})"), encoding="utf-8")
+        shutil.copyfile(f"tests/{driver}.cs", project / f"{driver}.cs")
     name = "GpuProbe" if window else "ShopDemo"
     build(project, "-p:EngineHeadless=true", f"-p:AssemblyName={name}")
     return binary(project, name, False)
@@ -36,7 +49,10 @@ def record_shop(target):
         sdk = Path(temp) / "sdk"
         subprocess.run(["dotnet", "publish", "src/Engine.Tool", "-c", "Release", "-o", sdk], check=True)
         app = shop(sdk / "engine.dll", Path(temp) / "ShopDemo")
-        return exercise(app, target)
+        result = exercise(app, target)
+        expanded = shop(sdk / "engine.dll", Path(temp) / "Expanded", expand=True)
+        exercise_expansion(expanded, Path(temp) / "Expanded")
+        return result
 
 
 def exercise(app, target):
@@ -143,3 +159,119 @@ def window_shop(tool, project):
     require(moved["elements"][0]["bounds"]["x"] == 408, moved)
     require(moved["hash"] == cli(app, "run", *replay)["hash"] == result["hash"], moved)
     print("SDL shop presses matched replay before and after moving buy", result["hash"])
+    window_expansion(tool, project.with_name("expanded-window"))
+
+
+def dimensions(result, width, height, cw, ch):
+    require(result["window"] == {"width": width, "height": height}, result)
+    require(result["canvas"] == {"width": cw, "height": ch}, result)
+
+
+def covered(pixels, w, h):
+    background = bytes((12, 20, 34, 255))
+    # The vector shader blends the outermost samples with the clear color.
+    clear = bytes((6, 10, 20, 255))
+    for row in (pixels[:4*w], pixels[-4*w:]):
+        require(clear not in row, "Empty row")
+    require(pixels[4*w+4:8*w-4] == background * (w-2), "Background misses top")
+    require(pixels[-8*w+4:-4*w-4] == background * (w-2), "Background misses bottom")
+    for y in range(1, h-1):
+        left, right = 4*y*w, 4*(y+1)*w
+        require(clear not in (pixels[left:left+4], pixels[right-4:right]) and
+                pixels[left+4:left+8] == background == pixels[right-8:right-4], f"Empty edge at {y}")
+
+
+def exercise_expansion(app, project):
+    from check_render import decode, ENV
+    checks = project / "portrait.json"
+    eight = ["--ticks", "8"]
+    baseline = cli(app, "ui", *eight)
+    dimensions(baseline, 800, 450, 800, 450)
+    tape = project / "offer.json"
+    offer = cli(app, "ui", *eight, "--press", "buy", "--record", tape, "--size", "1080x1920")
+    require(offer["hash"] == cli(app, "run", "--replay", tape)["hash"], offer)
+    for w, h, cw, ch in [(1920, 1080, 800, 450), (2560, 1080, 1067, 450), (1080, 1920, 800, 1422),
+                         (800, 450, 800, 450), (1024, 768, 800, 600)]:
+        size = ["--size", f"{w}x{h}"]
+        for args, expected, count in [(eight, baseline["hash"], 2), (["--replay", tape], offer["hash"], 4)]:
+            page = cli(app, "ui", *size, *args)
+            dimensions(page, w, h, cw, ch)
+            require(page["hash"] == expected and (page["width"], page["height"]) == (cw, ch), page)
+            boxes = []
+            for item in page["elements"]:
+                if item["kind"] != "button" or not item["visible"]:
+                    continue
+                box = item["bounds"]
+                x, y = box["x"], box["y"]
+                r, b = x + box["width"], y + box["height"]
+                require(0 <= x < r <= cw and 0 <= y < b <= ch, item)
+                for x0, y0, r0, b0 in boxes:
+                    require(x >= r0 or x0 >= r or y >= b0 or y0 >= b, boxes)
+                boxes.append((x, y, r, b))
+                if item["name"] == "buy" and args == eight:
+                    buy = box
+            require(len(boxes) == count, boxes)
+        frame = cli(app, "frame", *size, *eight, "--name", "buy")
+        dimensions(frame, w, h, cw, ch)
+        require(frame["commands"][0]["bounds"] == buy and frame["hashChecked"], frame)
+        png = project / f"shop-{w}x{h}.png"
+        image = cli(app, "render", *size, *eight, "--out", png, env=ENV)
+        dimensions(image, w, h, cw, ch)
+        rgba = decode(png, w, h)
+        covered(rgba, w, h)
+        # The two-unit gold focus stroke extends one canvas unit outside the rectangle.
+        gold = bytes((255, 204, 100, 255))
+        rows = [y for y in range(h) if gold in rgba[y*w*4:(y+1)*w*4] and
+                y > (buy["y"]-5)*h/ch]
+        require(rows, "Missing button outline")
+        line = rgba[rows[0]*w*4:(rows[0]+1)*w*4]
+        # Smooth vector samples are centered on integer positions.
+        measured = [line.find(gold)//4 - .5, rows[0] - .5, line.rfind(gold)//4 + .5, rows[-1] + .5]
+        expected = [(buy["x"]-1)*w/cw, (buy["y"]-1)*h/ch,
+                    (buy["x"]+buy["width"]+1)*w/cw, (buy["y"]+buy["height"]+1)*h/ch]
+        require(all(abs(a-b) <= 1 for a, b in zip(measured, expected)), (measured, expected))
+    portrait = ["--size", "1080x1920"]
+    result = cli(app, "verify", "--checks", checks, *portrait)
+    dimensions(result, 1080, 1920, 800, 1422)
+    require(result["hash"] == baseline["hash"], result)
+    cases = project / "cases.json"
+    cases.write_text(json.dumps([{"name": "portrait", "replay": str(tape),
+                                  "checks": json.loads(checks.read_bytes())}]), encoding="utf-8")
+    suite = cli(app, "verify", "--cases", cases, *portrait)
+    dimensions(suite["results"][0], 1080, 1920, 800, 1422)
+    layout = app.parent / "data/ui.json"
+    doc = json.loads(layout.read_bytes())
+    doc["root"]["children"][0]["children"][2]["children"][0]["y"] = 900
+    layout.write_text(json.dumps(doc), encoding="utf-8")
+    failed = cli(app, "verify", "--checks", checks, *portrait, codes=(1,))
+    dimensions(failed, 1080, 1920, 800, 1422)
+    require("frame[0]" in str(failed), failed)
+    print("Expanded shop passed five layouts, PNG bounds, portrait verification and negative control")
+
+
+def window_expansion(tool, project):
+    from check_render import decode, ENV
+    app = shop(tool, project, window=True, expand=True)
+    tape = project / "window.json"
+    play = subprocess.run(["dotnet", app, "play", "--record", tape], text=True, encoding="utf-8",
+                          capture_output=True, timeout=90)
+    require(play.returncode == 0, play.stderr)
+    result = json.loads(play.stdout)
+    require(any("Graphics device restored" in w for w in result["warnings"]), result)
+    require(result["tick"] == 11 and result["state"]["level"] == 1, result)
+    segments = json.loads(tape.read_bytes())["inputs"]
+    require([s["input"]["button"] for s in segments for _ in range(s["ticks"])] ==
+            [None]*9 + ["buy", "yes"], segments)
+    replay = cli(app, "play", env=dict(os.environ, SHOP_REPLAY=str(tape)))
+    require(replay["hash"] == result["hash"] == cli(app, "run", "--replay", tape)["hash"], result)
+    for label in ("wide", "tall", "recovered"):
+        capture, = app.parent.glob(f"{label}-*.rgba")
+        size = capture.stem.split("-")[1]
+        w, h = map(int, size.split("x"))
+        require((w > 2*h if label != "tall" else w < h), (label, w, h))
+        png = project / f"{label}.png"
+        cli(app, "render", "--size", size, "--out", png, env=ENV)
+        pixels = capture.read_bytes()
+        covered(pixels, w, h)
+        require(decode(png, w, h) == pixels, f"Window and render RGBA mismatch at {label} {size}")
+    print("Expanded SDL shop matched render, resize, device recovery and replay", result["hash"])

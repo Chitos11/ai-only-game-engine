@@ -43,6 +43,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     /// <summary>Optional headless collision inspection of the game at the selected tick.</summary>
     public Func<TGame, IReadOnlyDictionary<string, string>, object>? Collision { get; init; }
     public UiProfile<TGame, TInput>? Ui { get; init; }
+    /// <summary>Opt in to an expanding 2D canvas in both drawing callbacks and the CLI.</summary>
+    public CanvasExpansion? Expansion { get; init; }
     public Action<TGame, Recording<TInput>?>? Play { get; init; }
     public WindowCommand<TGame, TInput>? Window { get; init; }
     public InputProfile<TInput>? Controls { get; init; }
@@ -193,7 +195,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     private IPlayWindow<TGame, TInput> OpenWindow(TGame game, bool sync, ReplayDiagnostics diagnostics)
     {
         try { return Window!.Open(game, sync, message => diagnostics.Warn("play", message)); }
-        catch (Exception ex) when ((Play != null || OpenView != null) && IsInputError(ex))
+        catch (Exception ex) when (Expansion == null && (Play != null || OpenView != null) && IsInputError(ex))
         {
             string legacy = OpenView != null ? "auto" : "winforms";
             throw new InvalidDataException($"{ex.Message} To use the Windows view, try play --renderer {legacy}.", ex);
@@ -231,6 +233,11 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             commands["ui"] = ["--scene", "--replay", "--ticks", "--size", "--name", "--at", "--from", "--limit", "--press", "--record"];
         if (CanDraw)
             commands["frame"] = ["--scene", "--replay", "--ticks", "--entity", "--name", "--at", "--from", "--limit", "--detail", "--groups"];
+        if (Expansion != null)
+        {
+            if (CanDraw) commands["frame"] = [.. commands["frame"], "--size"];
+            commands["verify"] = [.. commands["verify"], "--size"];
+        }
         if (CanRender)
             commands["render"] = ["--scene", "--replay", "--ticks", "--out", "--size"];
         if (Collision != null)
@@ -314,6 +321,18 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             if (UsePortable(command, options) && options.ContainsKey("--shader"))
                 throw new ArgumentException("SDL uses precompiled shaders. Use --renderer warp --shader FILE on Windows.");
         }
+        if (Expansion is { } expansion)
+        {
+            if (Window?.RegistersScene == true)
+                throw new ArgumentException("Canvas expansion does not support registered 3D scenes with fixed-size textures.");
+            if (command is "play" or "capture" && !UsePortable(command, options))
+                throw new ArgumentException("Canvas expansion requires SDL. Legacy Windows renderers use a fixed canvas.");
+            if (Window?.Canvas is { } canvas && canvas != expansion.Basis ||
+                Ui != null && Ui.Canvas != expansion.Basis)
+                throw new ArgumentException("Use the same base size for canvas expansion, the SDL window and the UI.");
+            if (command is "ui" or "frame" or "verify" or "render")
+                diagnostics.View = expansion.Fit(RenderCommand.Size(options.GetValueOrDefault("--size"), expansion.Basis, command));
+        }
         bool watch = false;
         if (options.TryGetValue("--watch", out var value))
         {
@@ -369,9 +388,9 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
 
         if (options.TryGetValue("--cases", out var suite))
         {
-            if (options.Keys.Any(key => key is not ("--cases" or "--case" or "--start-scene" or "--data")))
+            if (options.Keys.Any(key => key is not ("--cases" or "--case" or "--start-scene" or "--data" or "--size")))
                 throw new ArgumentException("Use --cases only with --case NAME or --start-scene NAME.");
-            return VerifyCases(suite, options.GetValueOrDefault("--case"), options.GetValueOrDefault("--start-scene"));
+            return VerifyCases(suite, options.GetValueOrDefault("--case"), options.GetValueOrDefault("--start-scene"), diagnostics.View);
         }
         if (options.ContainsKey("--case")) throw new ArgumentException("--case requires --cases FILE.");
 
@@ -412,7 +431,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         return StartGame(command, options, diagnostics, requestedSeed, watchOutput: watch ? error : null);
     }
 
-    private VerificationSummary VerifyCases(string path, string? selected, string? start)
+    private VerificationSummary VerifyCases(string path, string? selected, string? start, CanvasView? view)
     {
         var cases = VerificationCase<TInput>.Read(path, selected, LoadWithSeed != null, Sounds?.Names);
         var results = new JsonObject[cases.Length];
@@ -421,7 +440,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         {
             var test = cases[i];
             if (start != null) test.Options.TryAdd("--start-scene", start);
-            var diagnostics = new ReplayDiagnostics();
+            var diagnostics = new ReplayDiagnostics { View = view };
             var observations = test.Observe.Length > 0 ? new JsonArray() : null;
             JsonObject row;
             int code;
@@ -447,6 +466,12 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                     retry.Add("--start-scene");
                     retry.Add(start);
                 }
+                if (view is { Window: var window })
+                {
+                    var retry = row["retry"]!.AsArray();
+                    retry.Add("--size");
+                    retry.Add($"{window.Width}x{window.Height}");
+                }
                 code = 3;
             }
             catch (Exception ex) when (IsInputError(ex))
@@ -456,7 +481,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             }
             row["name"] = test.Name;
             if (observations != null) row["observations"] = observations;
-            diagnostics.AddWarnings(row);
+            diagnostics.AddDetails(row);
             results[i] = row;
             if (code != 0) failed++;
             exitCode = Math.Max(code, exitCode);
@@ -521,7 +546,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 game = Checked(() => Simulation<TInput>.FromScenes(list, json => LoadSceneText!(json, seed), recorded?.StartScene ?? start));
             else if (watchOutput != null)
                 watch = new(scene, seed, LoadSceneText!, watchOutput, out game, null, start,
-                    Images, options.ContainsKey("--data"), audio, DrawFrame);
+                    Images, options.ContainsKey("--data"), audio, Drawing(null));
             else game = Checked(() => LoadWithSeed == null ? Load(scene) : LoadWithSeed(scene, seed));
         }
         catch (Exception ex) when (IsGameError(ex)) { throw new GameFailure(ex, 0, "load"); }
@@ -542,11 +567,24 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         }
     }
 
+    private Action<TGame, Frame2D>? Drawing(CanvasView? view, UiSession<TGame, TInput>? ui = null)
+    {
+        if (ui == null && (DrawFrame == null || Expansion == null)) return DrawFrame;
+        var fitted = view ?? Expansion?.Fit(Expansion.Basis);
+        return (game, frame) =>
+        {
+            frame.View = fitted;
+            if (DrawFrame != null) DrawFrame(game, frame);
+            else frame.Begin(ui!.Canvas.Width, ui.Canvas.Height);
+            ui?.Draw(game, frame);
+        };
+    }
+
     // Do not retain the first frame's textures on the play stack after a watched replacement.
     private void CheckFirstFrame(TGame game)
     {
         if (Images != null && DrawFrame != null)
-            FrameQuery.Record<TGame, TInput>(game, DrawFrame, out _, Images.Load());
+            FrameQuery.Record<TGame, TInput>(game, Drawing(null)!, out _, Images.Load());
     }
 
     private object RunGame(TGame game, string command, Dictionary<string, string> options,
@@ -562,17 +600,9 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             !long.TryParse(count, NumberStyles.None, CultureInfo.InvariantCulture, out ticks))
             throw new ArgumentException("--ticks must be a non-negative integer.");
 
-        var ui = Ui == null ? null : new UiSession<TGame, TInput>(Ui);
-        Action<TGame, Frame2D>? draw = DrawFrame;
-        if (ui != null)
-        {
-            draw = (current, frame) =>
-            {
-                if (DrawFrame != null) DrawFrame(current, frame);
-                else frame.Begin(ui.Canvas.Width, ui.Canvas.Height);
-                ui.Draw(current, frame);
-            };
-        }
+        var fitted = diagnostics.View ?? Expansion?.Fit(Expansion.Basis);
+        var ui = Ui == null ? null : new UiSession<TGame, TInput>(Ui) { View = fitted };
+        var draw = Drawing(fitted, ui);
         if (command == "validate")
         {
             ui?.Inspect(game);
@@ -612,11 +642,13 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             CheckFirstFrame(game);
             using var pending = target == null ? null : new PendingFile(target, "--record");
             using var window = interactive ? OpenWindow(game, sync, diagnostics) : null;
-            if (ui != null)
+            if (ui != null || Expansion != null)
             {
                 if (window is not IUiWindow<TGame, TInput> host)
-                    throw new ArgumentException("UI play requires an SDL window.");
+                    throw new ArgumentException(Expansion == null ? "UI play requires an SDL window." :
+                        "Canvas expansion requires an SDL window.");
                 host.Ui = ui;
+                host.Expansion = Expansion;
             }
             if (watch != null)
             {
@@ -736,7 +768,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         {
             string image = Path.GetFullPath(path!);
             var frame = FrameQuery.Record<TGame, TInput>(game, draw!, out bool hashChecked, Images?.Load());
-            var (width, height) = RenderCommand.Size(options.GetValueOrDefault("--size"), frame);
+            var output = fitted?.Window ?? RenderCommand.Size(options.GetValueOrDefault("--size"), new(frame.Width, frame.Height), "render");
+            int width = output.Width, height = output.Height;
             var current = State();
             var info = Render!.Save(game, frame, width, height, image);
             foreach (string warning in info.Warnings) diagnostics.Warn("render", warning);

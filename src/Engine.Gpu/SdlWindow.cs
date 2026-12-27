@@ -38,7 +38,8 @@ public static class SdlWindow
         Action<FrameDevice, Func<TGame>>? registerScene = null, ImageProfile? images = null)
         where TGame : Simulation<TInput> where TInput : struct =>
         new("sdl", (game, sync, warn) => new SdlWindow<TGame, TInput>(game, title, canvas, profile, start,
-            sounds?.Invoke(), registerImages, sync, warn, registerScene, images?.Load()));
+            sounds?.Invoke(), registerImages, sync, warn, registerScene, images?.Load()))
+        { Canvas = canvas, RegistersScene = registerScene != null };
 }
 
 internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>, IUiWindow<TGame, TInput>
@@ -72,6 +73,10 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>, IU
     internal WindowSurface Surface { get; }
     internal Func<TimeSpan> NextFrame { get; set; }
     public UiSession<TGame, TInput>? Ui { private get; set; }
+    public CanvasExpansion? Expansion { private get; set; }
+    internal Action<FramePixels>? Captured { get; set; }
+    CanvasView? presented;
+    Size presentedLogical;
     public TGame Game => session?.Current() ?? initial;
     public string Driver => Surface.Driver;
     public string Device => Surface.Device;
@@ -122,6 +127,18 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>, IU
         return elapsed;
     }
 
+    PointF? Pointer(PointF? point = null)
+    {
+        if (Expansion == null)
+            return point is { } p ? Surface.Pointer(p, canvas) : Surface.Pointer(canvas);
+        if (point == null)
+        {
+            GetMouseState(out float x, out float y);
+            point = new(x, y);
+        }
+        return presented?.Pointer(point.Value, presentedLogical);
+    }
+
     bool Events()
     {
         while (PollEvent(out var ev))
@@ -139,6 +156,10 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>, IU
                     input.Reset();
                     clock.Reset();
                     break;
+                case EventType.WindowResized:
+                case EventType.WindowPixelSizeChanged:
+                    if (Expansion != null) Ui?.Layout.CancelHold();
+                    break;
                 case EventType.WindowRestored:
                 case EventType.WindowMaximized: minimized = false; break;
                 case EventType.WindowFocusGained: focused = true; break;
@@ -152,11 +173,11 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>, IU
                     }
                     break;
                 case EventType.MouseButtonDown when focused && !minimized && ev.Button.Button == ButtonLeft:
-                    click = Surface.Pointer(new(ev.Button.X, ev.Button.Y), canvas);
+                    click = Pointer(new(ev.Button.X, ev.Button.Y));
                     Ui?.Layout.PointerDown(click);
                     break;
                 case EventType.MouseButtonUp when focused && !minimized && ev.Button.Button == ButtonLeft:
-                    Ui?.Layout.PointerUp(Surface.Pointer(new(ev.Button.X, ev.Button.Y), canvas));
+                    Ui?.Layout.PointerUp(Pointer(new(ev.Button.X, ev.Button.Y)));
                     break;
                 case EventType.GamepadAdded: pads.Connect(ev.GDevice.Which); break;
                 case EventType.GamepadRemoved: pads.Disconnect(ev.GDevice.Which); break;
@@ -246,6 +267,19 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>, IU
                 watch.Restart();
                 continue;
             }
+            Size logical = default;
+            bool resized = false;
+            if (Expansion != null)
+            {
+                if (!Surface.TryFit(frame, Expansion, out logical)) { Delay(4); continue; }
+                resized = presented != frame.View || logical != presentedLogical;
+                if (Ui != null)
+                {
+                    // Tick refreshes the new layout before consuming any completed click.
+                    if (resized) Ui.Layout.CancelHold();
+                    Ui.View = frame.View;
+                }
+            }
             int steps = clock.AdvanceFrame(elapsed);
             for (int i = 0; i < steps; i++)
             {
@@ -262,7 +296,7 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>, IU
                     SyncAudio();
                     break;
                 }
-                session.Pointer?.Invoke(Surface.Pointer(canvas));
+                session.Pointer?.Invoke(Pointer());
                 if (click is { } point) session.Click?.Invoke(point);
                 click = null;
                 var resolved = profile.Resolve(input.State);
@@ -276,10 +310,23 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>, IU
             if (session.DrawBetweenTicks is { } draw && (Game.Scene == null || Game.Tick != Game.SceneStartTick))
                 draw(frame, clock.Fraction);
             else session.DrawFrame(Game, frame);
-            Ui?.Draw(Game, frame, Surface.Pointer(canvas));
+            Ui?.Draw(Game, frame, resized ? null : Pointer());
             frame.End();
-            if (!Surface.Present(frame)) Delay(4);
-            else if (syncRequested && Vsync)
+            if (!Surface.Present(frame, Captured != null, out var capture))
+            {
+                // Until a new frame reaches the display, hits still belong to the previous layout.
+                if (resized && Ui != null && presented != null)
+                {
+                    Ui.View = presented;
+                    Ui.Refresh(Game);
+                }
+                Delay(4);
+                continue;
+            }
+            presented = frame.View;
+            presentedLogical = logical;
+            if (capture != null) Captured?.Invoke(capture);
+            if (syncRequested && Vsync)
             {
                 var mode = GetCurrentDisplayMode(GetDisplayForWindow(Surface.Handle));
                 var rate = mode?.RefreshRate ?? 0;

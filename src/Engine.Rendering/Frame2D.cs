@@ -51,6 +51,10 @@ public sealed class Frame2D
     private Scope? _scope;
     private bool _recording;
 
+    internal CanvasView? View { get; set; }
+    /// <summary>With expansion enabled, read before Begin in either drawing callback.</summary>
+    public Size CanvasSize => View?.Canvas ?? new Size(Width, Height);
+
     public int Width { get; private set; }
     public int Height { get; private set; }
     public SpriteImages? Images { get; init; }
@@ -60,6 +64,8 @@ public sealed class Frame2D
     public void Begin(int width, int height)
     {
         if (_recording) throw Error("frame", "already recording");
+        if (View is { Canvas: var expected } && (width != expected.Width || height != expected.Height))
+            throw new ArgumentException($"Frame2D.Begin received {width}x{height}, expected {expected.Width}x{expected.Height}. Use frame.CanvasSize.");
         _commands.Clear();
         if (width <= 0) throw Error("width");
         if (height <= 0) throw Error("height");

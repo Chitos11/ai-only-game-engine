@@ -18,7 +18,7 @@ internal static class UiQuery
         where TGame : Simulation<TInput> where TInput : struct
     {
         Size size = ui.Canvas;
-        if (options.TryGetValue("--size", out var dimensions))
+        if (ui.View == null && options.TryGetValue("--size", out var dimensions))
         {
             if (dimensions.Split('x') is not [var w, var h] ||
                 !int.TryParse(w, NumberStyles.None, CultureInfo.InvariantCulture, out int width) ||

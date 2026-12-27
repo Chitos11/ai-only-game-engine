@@ -324,7 +324,9 @@ public sealed class UiTests(ITestOutputHelper log)
     }
 
     [Fact]
-    public void MeasureUnchangedLayoutAndHitTest()
+    public void MeasureUnchangedLayoutAndHitTest() => AllocationCheck.Zero(LayoutBytes, log.WriteLine);
+
+    private long LayoutBytes()
     {
         var ui = Layout(string.Join(",", Enumerable.Range(0,199).Select(i =>
             $$"""{"name":"b{{i}}","kind":"button"}""")), """ "kind":"stack","axis":"vertical" """);
@@ -339,6 +341,6 @@ public sealed class UiTests(ITestOutputHelper log)
         for (int i = 0; i < 500; ++i) Tick();
         long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
         log.WriteLine($"200 elements, 500 ticks: {bytes} B total, {bytes / 500.0} B/tick");
-        Assert.Equal(0, bytes);
+        return bytes;
     }
 }

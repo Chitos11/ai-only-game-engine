@@ -38,14 +38,14 @@ public sealed class RenderCommand
 
     public RenderCommand(string unavailable) => Unavailable = unavailable;
 
-    internal static (int Width, int Height) Size(string? value, Frame2D frame)
+    internal static System.Drawing.Size Size(string? value, System.Drawing.Size fallback, string command)
     {
-        if (value == null) return (frame.Width, frame.Height);
+        if (value == null) return fallback;
         if (value.Split('x', 'X') is [var x, var y] &&
             int.TryParse(x, NumberStyles.None, CultureInfo.InvariantCulture, out int width) && width > 0 &&
             int.TryParse(y, NumberStyles.None, CultureInfo.InvariantCulture, out int height) && height > 0)
-            return (width, height);
-        throw new ArgumentException("render --size requires positive dimensions WxH, for example 800x450.");
+            return new(width, height);
+        throw new ArgumentException($"{command} --size requires positive dimensions WxH, for example 800x450.");
     }
 
     internal RenderResult Save(object game, Frame2D frame, int width, int height, string path)

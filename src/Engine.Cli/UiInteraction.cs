@@ -122,7 +122,8 @@ public sealed partial class UiLayout
         }
         var origin = focused.Bounds;
         UiElement? best = null;
-        long distance = long.MaxValue;
+        // Doubled center distances can exceed Int64 on very thin expanded canvases.
+        Int128 distance = Int128.MaxValue;
         foreach (var item in elements)
         {
             if (!item.CanPress || item == focused) continue;
@@ -134,7 +135,7 @@ public sealed partial class UiLayout
                 "left" => dx < 0, "right" => dx > 0, "up" => dy < 0, "down" => dy > 0,
                 _ => throw new ArgumentException("Expected left, right, up or down.")
             };
-            long squared = dx * dx + dy * dy;
+            Int128 squared = (Int128)dx * dx + (Int128)dy * dy;
             if (forward && squared < distance) (best, distance) = (item, squared);
         }
         if (best != null) Focus(best);
@@ -161,10 +162,15 @@ public sealed partial class UiLayout
         held = null;
     }
 
-    public void Cancel()
+    internal void CancelHold()
     {
         Release();
         Hover(null);
+    }
+
+    public void Cancel()
+    {
+        CancelHold();
         pending.Clear();
     }
 

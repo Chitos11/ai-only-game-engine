@@ -144,6 +144,13 @@ public sealed class CollisionSearchTests(ITestOutputHelper log)
     {
         long Measure(int rows)
         {
+            long pairs = 0;
+            AllocationCheck.Zero(() => QueryBytes(rows, out pairs), log.WriteLine, $"({rows * 50} bodies)");
+            return pairs;
+        }
+
+        long QueryBytes(int rows, out long pairs)
+        {
             World world = new();
             var space = CollisionTests.Space(world);
             var movers = new List<string>();
@@ -170,7 +177,7 @@ public sealed class CollisionSearchTests(ITestOutputHelper log)
             for (int i = 8; i < 28; i++) Tick(i);
             var elapsed = Stopwatch.GetElapsedTime(start);
             long bytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
-            long pairs = (space.NarrowPhaseTests - before) / 20;
+            pairs = (space.NarrowPhaseTests - before) / 20;
             log.WriteLine($"{rows * 50} bodies, {movers.Count} movers: {elapsed.TotalMilliseconds / 20:F4} ms/tick, {bytes / 20.0:F1} B/tick, {pairs} narrow tests/tick");
             Assert.InRange(pairs, 1, rows * 50 * 100L);
             var buffer = new CollisionTarget2D[16];
@@ -186,8 +193,7 @@ public sealed class CollisionSearchTests(ITestOutputHelper log)
             for (int i = 0; i < 20; i++) Query();
             allocated = GC.GetAllocatedBytesForCurrentThread();
             for (int i = 0; i < 100; i++) Query();
-            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - allocated);
-            return pairs;
+            return GC.GetAllocatedBytesForCurrentThread() - allocated;
         }
         long small = Measure(50), large = Measure(100);
         Assert.True(large <= small * 2.5, $"{small} => {large}");

@@ -249,6 +249,8 @@ public sealed partial class FrameDevice : IDisposable
         CheckOwner();
         ArgumentNullException.ThrowIfNull(frame);
         CheckSize(width, height);
+        if (frame.View != null && scene != null)
+            throw new ArgumentException("Canvas expansion does not support registered 3D scenes with fixed-size textures.");
         fonts.Begin();
         batch.Prepare(frame, width, height, images, white, fonts);
     }
@@ -287,6 +289,8 @@ public sealed partial class FrameDevice : IDisposable
             // Let the swapchain bound the number of queued frames without draining the GPU.
             Check(WaitAndAcquireGPUSwapchainTexture(cmd, window, out swap, out uint w, out uint h));
             if (swap == 0) return false;
+            // A resize between input and acquisition invalidates this layout. Redraw on the next frame.
+            if (frame.View is { Window: var size } && (size.Width != w || size.Height != h)) return false;
             Prepare(frame, (int)w, (int)h);
             fonts.UploadChanges();
             pixels = RenderPrepared((int)w, (int)h, ref cmd, swap, capture);

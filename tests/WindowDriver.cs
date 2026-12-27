@@ -146,7 +146,10 @@ internal static partial class WindowDriver
             int frames = 0;
             bool restarted = false, lost = false, jumping = false;
             Keycode previous = Keycode.Unknown;
-            SetWindowSize(host.Surface.Handle, 320, 200);
+            // The first synthetic click must be measured after the asynchronous resize.
+            if (!SetWindowSize(host.Surface.Handle, 320, 200)) throw new Exception(GetError());
+            SyncWindow(host.Surface.Handle);
+            PumpEvents();
             host.NextFrame = () =>
             {
                 if (++frames > moves.Count + 100) throw new Exception("Game did not finish");

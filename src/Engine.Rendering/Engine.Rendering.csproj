@@ -1,1 +1,7 @@
-<Project Sdk="Microsoft.NET.Sdk" />
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="Engine.Cli" />
+    <InternalsVisibleTo Include="Engine.Gpu" />
+    <InternalsVisibleTo Include="Engine.Tests" />
+  </ItemGroup>
+</Project>

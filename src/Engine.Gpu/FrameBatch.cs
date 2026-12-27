@@ -52,9 +52,18 @@ internal sealed class FrameBatch
         vertices.Clear();
         data.Clear();
         batches.Clear();
-        float scale = Math.Min((float)width / frame.Width, (float)height / frame.Height);
         var size = new Vector2(width, height);
-        var offset = (size - new Vector2(frame.Width, frame.Height) * scale) / 2;
+        Vector2 offset, scale;
+        if (frame.View is { Viewport: var viewport })
+        {
+            offset = new(viewport.X, viewport.Y);
+            scale = new(viewport.Width / frame.Width, viewport.Height / frame.Height);
+        }
+        else
+        {
+            scale = new(Math.Min((float)width / frame.Width, (float)height / frame.Height));
+            offset = (size - new Vector2(frame.Width, frame.Height) * scale) / 2;
+        }
         var fit = Matrix3x2.CreateScale(scale) * Matrix3x2.CreateTranslation(offset);
         var toNdc = new Vector2(2, -2) / size;
         for (int i = 0; i < frame.Count; ++i)

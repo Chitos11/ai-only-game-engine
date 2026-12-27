@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Engine.Core;
+using Engine.Rendering;
 
 namespace Engine.Cli;
 
@@ -53,16 +54,25 @@ internal sealed class ReplayDiagnostics
             _warnings.Add((field, $"Replay {field} '{recorded}' differs from current {field} '{current}'."));
     }
 
+    public CanvasView? View { get; set; }
+
     public string Serialize(object result)
     {
-        if (_warnings.Count == 0) return GameJson.Write(result);
+        if (_warnings.Count == 0 && View == null) return GameJson.Write(result);
         var body = JsonObject.Create(GameJson.ToElement(result))!;
-        AddWarnings(body);
+        AddDetails(body);
         return GameJson.Write(body);
     }
 
-    public void AddWarnings(JsonObject body)
+    public void AddDetails(JsonObject body)
     {
+        if (View is { } view)
+        {
+            static JsonObject Dimensions(System.Drawing.Size size) =>
+                new() { ["width"] = size.Width, ["height"] = size.Height };
+            body["window"] = Dimensions(view.Window);
+            body["canvas"] = Dimensions(view.Canvas);
+        }
         if (_warnings.Count != 0)
             body["warnings"] = new JsonArray(_warnings.Select(w => (JsonNode)w.Message).ToArray());
     }

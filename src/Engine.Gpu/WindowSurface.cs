@@ -75,6 +75,16 @@ internal sealed class WindowSurface : IDisposable
         Device = device.DeviceName;
     }
 
+    internal bool TryFit(Frame2D frame, CanvasExpansion expansion, out Size logical)
+    {
+        GetWindowSize(Handle, out int w, out int h);
+        GetWindowSizeInPixels(Handle, out int width, out int height);
+        logical = new(w, h);
+        if (w <= 0 || h <= 0 || width <= 0 || height <= 0) return false;
+        frame.View = expansion.Fit(new(width, height));
+        return true;
+    }
+
     public PointF? Pointer(Size canvas)
     {
         GetMouseState(out float x, out float y);

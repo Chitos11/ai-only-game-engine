@@ -271,12 +271,20 @@ internal static partial class WindowProbe
         using var offscreen = new FrameDevice();
         Load(offscreen);
         var demo = new Demo(File.ReadAllText("templates/starter/data/level.json"));
-        FramePixels Compare()
+        FramePixels Compare(CanvasExpansion? expand = null)
         {
             SyncWindow(surface.Handle);
             for (int i = 0; i < 200; i++)
             {
                 PumpEvents();
+                if (expand != null)
+                {
+                    if (!surface.TryFit(frame, expand, out _)) { Delay(8); continue; }
+                    var size = frame.CanvasSize;
+                    frame.Begin(size.Width, size.Height);
+                    frame.Rectangle(new(0, 0, size.Width, size.Height), Color.LightBlue);
+                    frame.End();
+                }
                 if (surface.Present(frame, true, out var displayed))
                 {
                     Require(GetWindowSizeInPixels(surface.Handle, out int w, out int h), "drawable dimensions");
@@ -314,6 +322,32 @@ internal static partial class WindowProbe
         PumpEvents();
         Require(RestoreWindow(surface.Handle), "restore");
         Compare();
+        var expansion = new CanvasExpansion(new(800, 450));
+        frame = new Frame2D();
+        foreach (bool full in new[] { true, false })
+        {
+            surface.ToggleFullscreen();
+            var image = Compare(expansion);
+            Require(((GetWindowFlags(surface.Handle) & WindowFlags.Fullscreen) != 0) == full, "expanded fullscreen");
+            Require(frame.CanvasSize == expansion.Fit(new(image.Width, image.Height)).Canvas, "expanded layout");
+            Require(image.Rgba[0] > 20 && image.Rgba[^4] > 20, "expanded corners");
+        }
+        var capped = Compare(new CanvasExpansion(new(800, 450), new Size(800, 450)));
+        Require(capped.Rgba[0] == 6 && capped.Rgba[^4] == 6, "capped margins");
+        AllocationCheck.Zero(() =>
+        {
+            var steady = new Frame2D();
+            void Fit()
+            {
+                if (!surface.TryFit(steady, expansion, out _)) throw new Exception("No drawable size");
+                steady.Begin(steady.CanvasSize.Width, steady.CanvasSize.Height);
+                steady.End();
+            }
+            for (int i = 0; i < 100; ++i) Fit();
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1000; ++i) Fit();
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }, Console.WriteLine);
         Console.WriteLine("Window RGBA, resize, recovery, fullscreen and restore matched render");
     }
 

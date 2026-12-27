@@ -242,3 +242,68 @@ Changing the title color affects this window alone. Escape closes it.
   and converted input. Record the resolved input once per simulated step in the SDL session.
   Keep the menu state in registered game data if it affects simulation. Focus, hover and clicks
   stay outside the world. The existing Click and Pointer callbacks still receive raw logical input.
+
+## Expand the shop to the window
+
+Start with the files in **A shop with named buttons** above. Keep the 800×450 `Canvas`,
+the SDL command, the UI profile and the layout. Make just these two edits to `Program.cs`.
+
+1. Add this line to the `GameCli<Shop, Order>` initializer, above `DefaultScene`.
+
+```csharp
+            Expansion = new CanvasExpansion(Canvas),
+```
+
+2. Replace the entire `Background` method with this method.
+
+```csharp
+    static void Background(Shop game, Frame2D frame)
+    {
+        var size = frame.CanvasSize;
+        frame.Begin(size.Width, size.Height);
+    }
+```
+
+From ShopDemo, run `dotnet run -- play` and resize the window. The root already fills
+the canvas. The card and dialog stay centered. Use the same `frame.CanvasSize` before
+`Begin` in a `DrawBetweenTicks` callback if you have one. Passing a different size
+reports both dimensions. Expansion requires a 2D SDL view. Fixed-size 3D scene textures
+and legacy Windows views cannot expand.
+
+The base canvas stays visible. The smaller ratio of drawable pixels to base units sets
+the scale. Only the longer relative axis grows. The engine rounds to the nearest canvas
+unit and spreads the rounding difference across the output to avoid seams. To stop at a
+maximum and center the canvas between margins, use
+`Expansion = new CanvasExpansion(Canvas, new Size(1200, 1500)),` instead. Both limits
+must cover the base. Without a maximum the dimensions can grow up to the integer range.
+The PNG writer still accepts up to 16384 pixels on each axis.
+
+With expansion enabled, `--size` on `ui`, `frame`, `verify` and `render` supplies **drawable
+window pixels**. Omit it to use the base size. The results include `window` in pixels and
+`canvas` in drawing units. Bounds, `--at` and frame assertions use canvas units. A
+1080×1920 portrait window gives an 800×1422 canvas. Save this as `portrait.json`
+in ShopDemo to check the upgrade button at tick 8.
+
+```json
+[
+  { "tick": 8, "frame": [
+    { "name": "buy", "visible": true,
+      "inside": { "x": 0, "y": 0, "width": 800, "height": 1422 },
+      "topAt": { "x": 274, "y": 667 } }
+  ] }
+]
+```
+
+```sh
+dotnet run -- ui --size 1080x1920 --ticks 8 --name buy
+dotnet run -- frame --size 1080x1920 --ticks 8 --name buy
+dotnet run -- verify --size 1080x1920 --checks portrait.json
+dotnet run -- render --size 1080x1920 --ticks 8 --out portrait.png
+```
+
+The PNG uses the requested window dimensions. In play, pointer and click positions map
+through the last displayed canvas. Resizing releases a held button. Focus and completed
+presses survive if the target is still available. Keep the visible area out of game rules,
+world state, inputs and recordings. Record the resolved action such as `buy`, never the
+window dimensions or the pointer position. Replaying a purchase must give the same state
+hash on every display.
