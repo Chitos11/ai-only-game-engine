@@ -1,6 +1,6 @@
 # Music, effects and offline audio
 
-Use `sound` to inspect the **selected track** and the effect requests. Use `sound --out mix.wav` to hear or measure their mix. Both work without a window, audio device or display server. For live music use `play --renderer sdl` on Linux or Windows. The Windows default window still plays its usual effects and warns once if the manifest declares music.
+Use `sound` to inspect the **selected track** and the effect requests. Use `sound --out mix.wav` to hear or measure their mix. Both work without a window, audio device or display server. Use `play` for live music on Linux or Windows. The optional Windows views play effects and warn once if the manifest declares music.
 
 ## Try two rooms
 
@@ -133,7 +133,7 @@ From the project directory run
 dotnet run -- validate --scene data/list.json
 dotnet run -- verify --cases data/rooms.json
 dotnet run -- sound --scene data/list.json --replay data/win.json --out mix.wav
-dotnet run -- play --scene data/list.json --renderer sdl
+dotnet run -- play --scene data/list.json
 ```
 
 The replay starts in `one`, enters `two` and requests `door` once at tick 3, then ends at tick 6. The export contains 5,600 stereo frames. In the window hold D to move, press M to mute or resume, and R to restart. Supply a fresh filename for every export.

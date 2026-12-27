@@ -63,7 +63,7 @@ dotnet publish -c Release -o ../FirstSprite-build
 
 Expect `"images":1` from `validate`, a 4×1 file from `images`, and a sprite with `image` set to `hero` and `source` equal to the `idle` rectangle from `frame`. The top left of `hero.png` shows a 16×8 green-to-blue strip at (8, 8). Publishing copies both files into the output's `data` directory.
 
-On a desktop, run `dotnet run -- play`. Windows opens the original WinForms window. Use `dotnet run -- play --renderer sdl` to select SDL on Windows, or `dotnet run -- capture --out desktop.png` for a WinForms capture. Linux uses SDL for play.
+On a desktop, run `dotnet run -- play`. Both systems open SDL. Windows also supports `dotnet run -- play --renderer winforms` and `dotnet run -- capture --renderer winforms --out desktop.png` for the original view.
 
 ## Walk cycle from a grid
 
@@ -135,7 +135,7 @@ dotnet run -- frame --replay data/win.json --ticks 18 --detail true
 dotnet run -- render --replay data/win.json --ticks 18 --out step.png
 ```
 
-On Windows you can use `py -3 walk.py`. At tick 18, look for `"clip":"hero/walk"`, `"clipIndex":2` and a source rectangle starting at (32, 0). The first pass starts its four poses at ticks 0, 9, 18 and 26. Open the game with `dotnet run -- play --renderer sdl` and hold D to walk.
+On Windows you can use `py -3 walk.py`. At tick 18, look for `"clip":"hero/walk"`, `"clipIndex":2` and a source rectangle starting at (32, 0). The first pass starts its four poses at ticks 0, 9, 18 and 26. Open the game with `dotnet run -- play` and hold D to walk.
 
 ### Grid and clip rules
 
@@ -181,7 +181,7 @@ using (frame.Group(pixelated: true))
     frame.SpriteRegion("hero/idle", new(32, 8, 16, 8), flipX: true);
 ```
 
-By default SDL and `render` interpolate premultiplied samples and clamp each lookup to the source rectangle. WinForms and `capture` use GDI+ bilinear scaling on an isolated region with mirrored edges. The two paths can round differently and produce different softness on translucent edges or at fractional scales. Neither should pick up red from the neighboring cell in this example.
+By default SDL and `render` interpolate premultiplied samples and clamp each lookup to the source rectangle. The optional WinForms window and `capture --renderer winforms` use GDI+ bilinear scaling on an isolated region with mirrored edges. The two paths can round differently and produce different softness on translucent edges or at fractional scales. Neither should pick up red from the neighboring cell in this example.
 
 ## Diagnose failures
 

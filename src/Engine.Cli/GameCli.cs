@@ -53,7 +53,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
 
     /// <summary>Application entry point. No arguments starts an available view or displays help.</summary>
     public int RunApp(string[] args, TextWriter? output = null, TextWriter? error = null) =>
-        Run(args.Length == 0 && (Play != null || OpenView != null) ? ["play"] : args, output, error);
+        Run(args.Length == 0 && (Window != null || Play != null || OpenView != null) ? ["play"] : args, output, error);
 
     public int Run(string[] args, TextWriter? output = null, TextWriter? error = null)
     {
@@ -163,6 +163,34 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             new { ok = true, recording = path, ticks = recording.Ticks, renderer = view.Info };
     }
 
+    private bool CanRender => DrawFrame != null && Render is { Fonts: not null };
+
+    private string[] RendererNames(bool capture)
+    {
+        bool portable = capture ? CanRender : Window != null;
+        if (!portable) return Renderers;
+        bool winForms = OpenView == null && (capture ? Capture != null : Play != null);
+        string name = Window?.Name ?? "sdl";
+        return winForms ? [name, "winforms"] : [name, .. Renderers];
+    }
+
+    private bool UsePortable(string command, Dictionary<string, string> options)
+    {
+        if (command == "capture" ? !CanRender : Window == null) return false;
+        if (options.TryGetValue("--renderer", out var mode)) return mode == (Window?.Name ?? "sdl");
+        return !options.ContainsKey("--shader");
+    }
+
+    private IPlayWindow<TGame, TInput> OpenWindow(TGame game, bool sync, ReplayDiagnostics diagnostics)
+    {
+        try { return Window!.Open(game, sync, message => diagnostics.Warn("play", message)); }
+        catch (Exception ex) when ((Play != null || OpenView != null) && IsInputError(ex))
+        {
+            string legacy = OpenView != null ? "auto" : "winforms";
+            throw new InvalidDataException($"{ex.Message} To use the Windows view, try play --renderer {legacy}.", ex);
+        }
+    }
+
     private object Execute(string[] args, ReplayDiagnostics diagnostics, TextWriter? error = null)
     {
         var commands = new Dictionary<string, string[]>
@@ -192,15 +220,17 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         }
         if (DrawFrame != null)
             commands["frame"] = ["--scene", "--replay", "--ticks", "--entity", "--name", "--at", "--from", "--limit", "--detail", "--groups"];
-        if (DrawFrame != null && Render is { Fonts: not null })
+        if (CanRender)
             commands["render"] = ["--scene", "--replay", "--ticks", "--out", "--size"];
         if (Controls != null) commands["input"] = ["--keys", "--stick", "--input"];
         if (Images != null) commands["images"] = ["--name", "--from", "--limit", "--clip"];
         if (Sounds != null) commands["sound"] = ["--scene", "--replay", "--ticks", "--name", "--from", "--limit", "--out"];
         if (Play != null) commands["play"] = ["--scene", "--record"];
         if (Window != null) commands["play"] = ["--scene", "--record", "--renderer", "--vsync"];
-        string[] renderers = Window == null ? Renderers : [.. Renderers, Window.Name];
-        if (Capture != null) commands["capture"] = ["--scene", "--replay", "--ticks", "--out"];
+        string[] renderers = RendererNames(capture: false);
+        if (Capture != null)
+            commands["capture"] = CanRender ? ["--scene", "--replay", "--ticks", "--out", "--renderer"] :
+                ["--scene", "--replay", "--ticks", "--out"];
         if (OpenView != null)
         {
             commands["play"] = Window == null ? ["--scene", "--record", "--renderer", "--shader"] :
@@ -220,7 +250,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         var audioHelp = new
         {
             enabled = Sounds != null,
-            music = "SoundProfile.Music selects a WAV or Ogg Vorbis track from sounds.json. Use play --renderer sdl.",
+            music = "SoundProfile.Music selects a WAV or Ogg Vorbis track from sounds.json. Use play with the default SDL window.",
             export = "sound --out NEW.wav mixes music and effects to stereo PCM at 48000 Hz.",
             verify = "Check music by name or null at a tick. Each case can specify startScene."
         };
@@ -251,7 +281,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         for (int i = 1; i < args.Length; i += 2)
         {
             string key = args[i];
-            if (key == "--shader" && Window != null && (command == "render" || command == "play" && OpenView == null))
+            if (key == "--shader" && Window != null && (command == "render" || (command is "play" or "capture") && OpenView == null))
                 throw new ArgumentException("SDL uses precompiled shaders. Use a Windows D3D11 view with --renderer warp --shader FILE.");
             if (!allowed.Contains(key)) throw new ArgumentException($"Invalid option '{key}' for {command}.");
             if (i + 1 == args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal) ||
@@ -260,6 +290,14 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             if (!options.TryAdd(key, args[i + 1])) throw new ArgumentException($"Duplicate option '{key}'.");
         }
 
+        if (command is "play" or "capture" && options.TryGetValue("--renderer", out var selected))
+        {
+            var available = command == "play" ? renderers : RendererNames(capture: true);
+            if (!available.Contains(selected))
+                throw new ArgumentException($"Expected --renderer {string.Join('|', available)}.");
+            if (UsePortable(command, options) && options.ContainsKey("--shader"))
+                throw new ArgumentException("SDL uses precompiled shaders. Use --renderer warp --shader FILE on Windows.");
+        }
         bool watch = false;
         if (options.TryGetValue("--watch", out var value))
         {
@@ -268,8 +306,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 throw new ArgumentException($"Expected --watch true or false. {example}");
             if (!options.ContainsKey("--scene"))
                 throw new ArgumentException($"--watch requires an explicit --scene FILE. {example}");
-            string? mode = options.GetValueOrDefault("--renderer");
-            if (Window?.Name != "sdl" || (mode != null ? mode != "sdl" : Play != null || OpenView != null))
+            if (Window?.Name != "sdl" || !UsePortable(command, options))
                 throw new ArgumentException($"--watch requires the SDL window. {example}");
             if (watch && LoadSceneText == null)
                 throw new ArgumentException("This game must supply LoadSceneText to use --watch.");
@@ -520,15 +557,9 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
 
         if (command == "play")
         {
-            var mode = options.GetValueOrDefault("--renderer");
-            bool interactive = Window != null && (mode == Window.Name || mode == null && Play == null && OpenView == null);
+            bool interactive = UsePortable(command, options);
             if (!interactive && audio?.Music.Count > 0)
                 diagnostics.Warn("play", "Background music requires --renderer sdl.");
-            string[] renderers = Window == null ? Renderers : [.. Renderers, Window.Name];
-            if (mode != null && !renderers.Contains(mode))
-                throw new ArgumentException($"Expected --renderer {string.Join('|', renderers)}.");
-            if (interactive && options.ContainsKey("--shader"))
-                throw new ArgumentException("SDL uses precompiled shaders. Use --renderer warp --shader FILE on Windows.");
             if (options.ContainsKey("--vsync") && !interactive)
                 throw new ArgumentException($"Use --vsync with --renderer {Window!.Name}.");
             if (!bool.TryParse(options.GetValueOrDefault("--vsync", "true"), out bool sync))
@@ -539,7 +570,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             if (Images != null && DrawFrame != null)
                 FrameQuery.Record<TGame, TInput>(game, DrawFrame, out _, Images.Load());
             using var pending = target == null ? null : new PendingFile(target, "--record");
-            using var window = interactive ? Window!.Open(game, sync, message => diagnostics.Warn("play", message)) : null;
+            using var window = interactive ? OpenWindow(game, sync, diagnostics) : null;
             if (watch != null)
             {
                 if (window is not ISceneWindow<TGame, TInput> editable)
@@ -645,7 +676,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         Advance(ticks);
         if (command == "sound") return log!.Result(game.Tick, assetsForLog!.Music.Count > 0, export?.Finish(game.Tick));
         if (command == "frame") return FrameQuery.Read<TGame, TInput>(game, DrawFrame!, options, Images?.Load());
-        if (command == "render")
+        if (command == "render" || command == "capture" && UsePortable(command, options))
         {
             string image = Path.GetFullPath(path!);
             var frame = FrameQuery.Record<TGame, TInput>(game, DrawFrame!, out bool hashChecked, Images?.Load());

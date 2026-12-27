@@ -125,7 +125,8 @@ public class SceneWatchTests(ITestOutputHelper log) : IDisposable
 
     [Theory]
     [InlineData("play --renderer sdl --watch true", "play --renderer sdl --scene")]
-    [InlineData("play --scene FILE --watch true", "--renderer sdl")]
+    [InlineData("play --scene FILE --watch true", "LoadSceneText")]
+    [InlineData("play --renderer winforms --scene FILE --watch true", "--renderer sdl")]
     [InlineData("play --renderer sdl --scene FILE --watch on", "true or false")]
     [InlineData("play --renderer sdl --scene FILE --watch true", "LoadSceneText")]
     public void WatchErrorsPrecedeOpeningTheWindow(string args, string expected)

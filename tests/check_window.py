@@ -18,34 +18,53 @@ def run(*args, code=0, env=None):
 
 
 def city_test(app, project):
-    def steps(label, args, slot, scratch=None):
+    slot = Path("AIOnlyGameEngine/Sunpost/journey-v2.json")
+    player = project / "player"
+    original = player / slot
+    original.parent.mkdir(parents=True)
+    original.write_bytes(b"player's save")
+
+    def steps(label, root, *args, load_only=False):
         trace = project / (label + ".log")
-        env = dict(os.environ, PROBE_CITY="1", PROBE_LOG=str(trace), PROBE_SLOT=str(slot))
-        if scratch:
-            env["SUNPOST_DESKTOP_CHECK"] = scratch
-        if os.name != "nt":
-            env["XDG_DATA_HOME"] = str(slot)
-            if not slot:
+        env = dict(os.environ, PROBE_CITY="1", PROBE_LOG=str(trace), XDG_DATA_HOME=str(player))
+        if root is None:
+            env.pop("ENGINE_SAVE_DIR", None)
+            if not load_only:
                 env.pop("HOME", None)
+                env.pop("XDG_DATA_HOME", None)
+        else:
+            env["ENGINE_SAVE_DIR"] = str(root)
+        if load_only:
+            env["PROBE_LOAD_EXISTING"] = "1"
         run(app, "play", *args, env=env)
         rows = trace.read_text(encoding="utf-8").splitlines()
         assert len(rows) == 80 and rows[18].startswith("18 ") and "True" in rows[20] and "False" in rows[21], rows
         return rows
-    sdl = steps("sdl", ["--renderer", "sdl"], project / "sdl-slot")
+
+    scratch = project / "sdl-slot"
+    scratch.mkdir()
+    sdl = steps("sdl", scratch)
     assert "저장 완료" in sdl[65] and "불러오기 완료" in sdl[70] and "True" in sdl[70]
     assert sdl[65].split()[:2] == sdl[70].split()[:2] and "False" in sdl[72]
     assert "꺼짐" in sdl[22] and "켜짐" in sdl[75]
-    original = project / "player/AIOnlyGameEngine/Sunpost/journey-v2.json"
-    original.parent.mkdir(parents=True)
-    original.write_bytes(b"player's save")
     with tempfile.TemporaryDirectory(prefix="desktop-check-") as folder:
-        isolated = steps("isolated", ["--renderer", "sdl"], project / "player", Path(folder).name)
-        assert original.read_bytes() == b"player's save"
-        assert isolated == sdl and (Path(folder) / "AIOnlyGameEngine/Sunpost/journey-v2.json").is_file()
-    unavailable = steps("missing", ["--renderer", "sdl"], "")
-    assert "확인" in unavailable[65] and "확인" in unavailable[70]
+        assert steps("isolated", folder, "--renderer", "sdl") == sdl and (Path(folder) / slot).is_file()
+    for label, root in (("missing", project / "missing"), ("relative", ".")):
+        unavailable = steps(label, root)
+        assert "확인" in unavailable[65] and "확인" in unavailable[70]
+        assert not (project / "missing").exists()
+    assert original.read_bytes() == b"player's save"
     if os.name == "nt":
-        assert steps("desktop", [], project / "desktop-slot") == sdl, "WinForms and SDL diverged"
+        isolated = project / "desktop-slot"
+        isolated.mkdir()
+        assert steps("desktop", isolated, "--renderer", "winforms") == sdl, "WinForms and SDL diverged"
+    else:
+        unavailable = steps("homeless", None)
+        assert "확인" in unavailable[65] and "확인" in unavailable[70]
+        saved = (scratch / slot).read_bytes()
+        original.write_bytes(saved)
+        resumed = steps("existing", None, load_only=True)
+        assert resumed[70] == sdl[70] and original.read_bytes() == saved
     print("SUNPOST clicks, pause, mute, save, resume and unavailable storage passed")
 
 
@@ -60,7 +79,9 @@ def check_watch(app, original, project):
             env["PROBE_CLOSE"] = "1"
         if case == "asset":
             env["PROBE_ASSET"] = "1"
-        args = ["dotnet", app, "play", "--renderer", "sdl", "--scene", scene, "--watch", "true"]
+        args = ["dotnet", app, "play", "--scene", scene, "--watch", "true"]
+        if case == "asset":
+            args.extend(["--renderer", "sdl"])
         if case != "internal":
             args.extend(["--record", record])
         p = subprocess.run(args, encoding="utf-8", env=env, capture_output=True, timeout=60)
@@ -110,8 +131,24 @@ def game(tool, template, project):
     assert "sdl" in help_data["renderers"]
     assert "renderer" in json.loads(run(original, "play", "--renderer", "bad", code=2))["error"]
     assert "vsync" in json.loads(run(original, "play", "--renderer", "sdl", "--vsync", "bad", code=2))["error"]
-    if os.name != "nt":
-        assert json.loads(run(original)) == help_data
+    legacy_mode = "auto" if template == "skyway" else "winforms"
+    if os.name == "nt":
+        assert legacy_mode in help_data["renderers"]
+        error = json.loads(run(original, "play", "--renderer", legacy_mode, "--vsync", "false", code=2))
+        assert "--renderer sdl" in error["error"], error
+        env = dict(os.environ, SDL_VIDEO_DRIVER="dummy")
+        error = json.loads(run(original, "play", code=2, env=env))
+        assert "--renderer " + legacy_mode in error["error"], error
+        args = ["--replay", project / "data/win.json", "--ticks", "15"]
+        default = project / "capture.png"
+        portable = project / "render.png"
+        capture = json.loads(run(original, "capture", *args, "--out", default))
+        render = json.loads(run(original, "render", *args, "--out", portable))
+        assert default.read_bytes() == portable.read_bytes() and default.stat().st_size
+        assert capture["ok"] and capture["driver"] and capture["device"] and "renderer" not in capture
+        assert capture.pop("image") == str(default) and render.pop("image") == str(portable)
+        assert capture == render, (capture, render)
+    else:
         for driver in ("", "offscreen", "dummy"):
             env = dict(os.environ, DISPLAY="", WAYLAND_DISPLAY="", SDL_VIDEO_DRIVER=driver)
             path = project / "invisible.json"
@@ -129,11 +166,7 @@ def game(tool, template, project):
         value = value.removesuffix(")") + ", registerImages: WindowDriver.Register)"
     source = source.replace(hook, "        Window = WindowDriver.Connect(" + value + "),")
     if template in ("sunpost", "action2d"):
-        # Isolate the test slot and observe game, pause and notice after every real session step.
-        if os.name == "nt":
-            start = source.index("string root = Environment.GetFolderPath")
-            end = source.index(";", start)
-            source = source[:start] + 'string root = Environment.GetEnvironmentVariable("PROBE_SLOT") ?? ""' + source[end:]
+        # Observe the actual save and resume path without rewriting it.
         source = source.replace("return new(() => game, Step, Restart,", """
         void Observe(ControlState actions, Input input)
         {
@@ -224,10 +257,14 @@ def game(tool, template, project):
         run("build", project, "-c", "Release", "-p:AssemblyName=GpuProbe", "-p:EngineHeadless=false")
     app = output / "GpuProbe.dll"
     play = [app, "play"]
-    if os.name == "nt":
-        play.extend(["--renderer", "sdl"])
+    startup = json.loads(run(app))
+    assert startup["driver"] and startup["device"], startup
     path = project / "round.json"
     actual = json.loads(run(*play, "--record", path))
+    explicit = project / "explicit.json"
+    selected = json.loads(run(*play, "--renderer", "sdl", "--record", explicit))
+    assert explicit.read_bytes() == path.read_bytes()
+    assert startup["hash"] == selected["hash"] == actual["hash"]
     replay = json.loads(run(original, "run", "--replay", path))
     expected = json.loads(run(original, "run", "--replay", project / "data/win.json"))
     assert actual["finished"] and replay == expected
@@ -240,7 +277,7 @@ def game(tool, template, project):
         city_test(app, project)
     if os.name == "nt":
         legacy = project / "desktop.json"
-        saved = json.loads(run(app, "play", "--record", legacy))
+        saved = json.loads(run(*play, "--renderer", legacy_mode, "--record", legacy))
         fields = {"ok", "ticks", "recording"}
         if template == "skyway":
             fields.add("renderer")
@@ -248,7 +285,7 @@ def game(tool, template, project):
         assert set(saved) == fields and saved["ticks"] == actual["ticks"]
         assert json.loads(run(original, "run", "--replay", legacy)) == expected
         assert json.loads(legacy.read_bytes()) == json.loads(path.read_bytes())
-        print(template, "WinForms default and SDL recordings matched")
+        print(template, "default, explicit SDL and desktop recordings matched")
     if template == "starter":
         check_watch(app, original, project)
         for fault in ("lost", "draw", "update", "image"):

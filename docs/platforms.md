@@ -6,7 +6,7 @@ Use the .NET 10 SDK. Each sample or generated game targets one framework per bui
 
 | Operation | Windows desktop | Headless |
 | --- | --- | --- |
-| Startup without arguments | Start play | Print help |
+| Startup without arguments (templates) | Start SDL play | Start SDL play on a desktop |
 | `describe`, `validate`, `run`, `verify`, `inspect`, `snapshot`, `perf`, `trace`, `diff`, `report` | Yes | Yes |
 | `frame`, `input` (all four templates) | Yes | Yes |
 | `render` (all templates) | D3D12 on x64 | Vulkan on Linux x64, D3D12 on Windows x64 |
@@ -16,8 +16,8 @@ Use the .NET 10 SDK. Each sample or generated game targets one framework per bui
 
 ### Interactive window
 
-On a Linux x64 desktop run `dotnet run --project samples/Relay -- play --record round.json`.
-Use `play --renderer sdl` on Windows x64 to opt into the same host. Without a display use
+On a Linux or Windows x64 desktop run `dotnet run --project samples/Relay -- play --record round.json`.
+SDL is the default. Use `--help` to list commands. Without a display use
 `render --out frame.png`. The SDL window needs Vulkan on Linux or D3D12 on Windows.
 VSync is on by default. Request `--vsync false` for immediate presentation. Check `driver`,
 `device`, `vsync` and any `warnings` on exit. Alt+Enter toggles borderless fullscreen.
@@ -27,6 +27,21 @@ finishes. Losing focus pauses simulation and clears held keys and pending clicks
 the SDL window waits only until 90% of the reported refresh period has elapsed (60 Hz if unknown).
 This includes time spent presenting and leaves room for late wakeups when the driver sets the pace.
 Immediate mode has no software cap.
+
+On Windows, `capture` uses the same PNG writer and text diagnostics as `render`. Choose the
+original window or capture with `--renderer winforms` in starter, RELAY and SUNPOST, or
+`--renderer auto|gpu|warp|cpu` in SKYWAY. Passing only `--shader` selects SKYWAY's `auto`.
+An SDL startup error suggests the appropriate Windows option. The game exits with code 2.
+Use the default window for live edits, music and `--vsync`.
+
+### Isolated saves
+
+Before testing SUNPOST, set `ENGINE_SAVE_DIR` to the absolute path of an existing, private
+test directory. The game reads and writes `AIOnlyGameEngine/Sunpost/journey-v2.json`
+under that directory. Relative paths and missing directories cause a save or load error
+and leave the player's files alone. Unset the variable to use the same path under
+`LocalApplicationData` and load existing saves. Custom games can call `GameStorage.LocalData()`
+to resolve the same base directory.
 
 Restart clears the recording. RELAY interpolates actors and SUNPOST interpolates the courier
 and camera together. Fraction 0 shows the previous position and 0.5 shows the midpoint.
@@ -54,7 +69,7 @@ administrator privileges, extra tools or network service. Append `-- measure` or
 `-- controls` to run just one part. The initial 1920×1080 window checks size, focus and
 visibility. If prompted, clear other windows and check the display settings, then press
 Enter to retry or type `s` to continue. Leave the window visible for up to three minutes.
-The Korean checklist then opens RELAY, SUNPOST and SKYWAY through `play --renderer sdl --vsync true`.
+The Korean checklist then opens RELAY, SUNPOST and SKYWAY through `play --vsync true`.
 Press Enter to open each game, try the listed actions, then press Esc and answer each prompt.
 Use `y` for working, `n` for a problem (optional one-line note), `s` to skip and `q` to stop.
 SUNPOST uses a fresh temporary save directory for this session and removes it on exit.
@@ -205,7 +220,7 @@ Use `--detail true` for local geometry, stroke, dashes, gradient stops, font and
 Commands appear in draw order. With `--at X,Y` the command list runs from the top down. Point queries and `topAt` ignore contact that leaves zero drawable area after transforms, clipping and viewport intersection. Local rectangles and polygons include left and top edges and exclude right and bottom edges. A shared tile edge selects only one tile. Text uses the reference box and sprites use their entire destination rectangle, including transparent pixels. Combine `--entity`, `--name` and `--at` to filter. Paging applies after filtering. Keep the filters and replace the `--from` and `--limit` options with the values in `next` until `remaining` reaches zero. The default limit is 100.
 
 - In SUNPOST use `frame --entity courier` for the bundled player or `frame --name player` for the role. Always use the exact entity ID from the scene. Try `frame --at 840,40` for the pause button.
-- In SKYWAY, `frame --at 512,300` selects the single `scene3d` image. No 3D rendering takes place during a query and individual 3D objects cannot be picked. The SDL host supplies the image during play and render. The Windows view also supplies it for default play and capture.
+- In SKYWAY, `frame --at 512,300` selects the single `scene3d` image. No 3D rendering takes place during a query and individual 3D objects cannot be picked. The SDL host supplies the image during play and render. Windows capture uses SDL by default and the original view when selected explicitly.
 - Headless queries use the unpaused view with no pointer, no user notification and sound enabled. Game-driven instructions and results still appear.
 
 Set `GameCli.DrawFrame` to a callback that calls `frame.Begin(width, height)`, records commands and disposes its scopes. The CLI calls `End`, checks entity IDs and compares simulation hashes. A change exits with code 3. If the game cannot save a snapshot the response includes `hashChecked: false`. For Windows playback reuse a `Frame2D`, call the same callback and `End`, then call `FrameRenderer.Draw`. Resolved images and fonts remain caller-owned. See `CityFrame.cs` for grouped styles and `SkyFrame.cs` for the flat scene image.
@@ -248,7 +263,7 @@ Each checkpoint in a `verify --checks` file or a `verify --cases` entry (file or
 
 Supply at least one condition per selector. Only `visible: false` succeeds for an absent target. Other checks report `missing: true` in that case. The first mismatch reports the tick, a path such as `frame[1].text`, expected and actual values and exits with code 1. Missing drawing support is an input error (2). The CLI records the frame once per checked tick. A detected state change during drawing is a game error (3). A case-specific failure leaves the other cases runnable.
 
-Screen checks use the draw list and text reference boxes. They cannot verify glyph overflow, colors or pixel equality. Use Windows capture comparisons for pixel-level regressions.
+Screen checks use the draw list and text reference boxes. They cannot verify glyph overflow, colors or pixel equality. Compare PNGs from the same renderer for pixel-level regressions.
 
 CI compares 15 detailed JSON responses, four group summaries and successful and failing screen checks across both systems. Windows compares seven RELAY and starter captures against `10de1aeaa4578de7cdbba49bb34f2ff1e1076e04`, and SUNPOST and SKYWAY captures including transient UI against `69ae2b33469d6cb8a09e1e024b89afe4c1e8ac02`. Only the RELAY key hint and the SUNPOST title and envelope areas may differ. The Windows render artifact contains crops with the old view, new view and changed pixels from top to bottom. Run `dotnet run --project tests/PlatformProbe -c Release -- frame-cost` to measure 10,000 sprite commands after warm-up. The probe reports median time per frame and total allocations across the measured iterations.
 

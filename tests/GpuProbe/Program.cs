@@ -38,9 +38,9 @@ if (args is ["first-volume"])
     return;
 }
 
-if (args is ["batches", "record" or "compare", var batchDirectory])
+if (args is ["batches", "check" or "record" or "compare", var batchDirectory])
 {
-    BatchProbe.Run(batchDirectory, args[1] == "record");
+    BatchProbe.Run(batchDirectory, args[1]);
     return;
 }
 if (args is ["debug-mode", var debugExpected])

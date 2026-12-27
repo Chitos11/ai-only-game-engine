@@ -3,12 +3,12 @@
 In a generated project, run this from the directory containing `data/level.json`. Leave the SDL window open and save edits to that exact file.
 
 ```sh
-dotnet run -- play --renderer sdl --scene data/level.json --watch true
+dotnet run -- play --scene data/level.json --watch true
 ```
 
 For a quick check in a new starter, leave the player at rest. In `resources` → `starter.rules`, change `goal` from 120 to 0 and save. The window stays open. Wait for the error, change the goal to 240 and save again. Hold D to move. Changing the goal while playing moves the progress marker, even if the same number of steps was taken.
 
-The explicit scene path keeps the game watching the source you edit. The default scene is a build output copy. On Linux, SDL is the default for play. On Windows, use `--renderer sdl` because the default desktop window does not support watching. An incompatible renderer, missing scene argument or unsupported game returns exit code 2.
+The explicit scene path keeps the game watching the source you edit. The default scene is a build output copy. Linux and Windows both use the SDL window by default. An incompatible renderer, missing scene argument or unsupported game returns exit code 2.
 
 ## Read a running game from another process
 
@@ -28,7 +28,7 @@ Skip stderr lines that do not start with `{`. Native libraries such as ALSA can 
 Choose a new recording filename. Close the window after playing, then run the second command with the last successfully applied scene.
 
 ```sh
-dotnet run -- play --renderer sdl --scene data/level.json --watch true --record round.json
+dotnet run -- play --scene data/level.json --watch true --record round.json
 dotnet run -- run --scene data/level.json --replay round.json
 ```
 

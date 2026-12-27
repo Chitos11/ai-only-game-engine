@@ -188,6 +188,13 @@ def record(out, work):
     if WINDOWS:
         base = build(Path(sys.argv[3]), work, "original", ["relay", "starter"])
         base.update(build(Path(sys.argv[4]), work, "before", ["sunpost", "skyway"]))
+        # Use the same HLSL and inputs on the same software adapter in both builds.
+        sky = current["skyway"].parent / "data"
+        for label, programs in (("before", base), ("after", current)):
+            run(programs["skyway"], "capture", "--renderer", "warp", "--shader", sky / "Prism.hlsl",
+                "--replay", sky / "win.json", "--ticks", "100", "--out", work / f"prism-{label}.png")
+        if (work / "prism-before.png").read_bytes() != (work / "prism-after.png").read_bytes():
+            raise ValueError("Custom WARP shader output changed")
     pairs = []
     for case, ticks in CASES.items():
         name, replay = case.split("-")
@@ -214,8 +221,8 @@ def record(out, work):
                 for mode in (["cpu", "warp"] if name == "skyway" else [None]):
                     title = f"{key}-{mode}" if mode else key
                     pairs.append(title)
-                    options = ["--renderer", mode] if mode else []
                     for label, programs in (("before", base), ("after", current)):
+                        options = ["--renderer", mode or "winforms"] if mode or label == "after" else []
                         exe = programs["relay_sample" if name == "relay" else name]
                         capture = json.loads(run(exe, "capture", *args, *options,
                                                  "--out", work / f"{title}-{label}.png"))
@@ -237,7 +244,7 @@ def record(out, work):
             raise ValueError("Missing target color")
         code.write_text(old.replace("Color.Gold", "Color.Red"), encoding="utf-8")
         run("build", project, "-c", "Release")
-        run(current["starter"], "capture", "--ticks", "0", "--out", work / "changed-after.png")
+        run(current["starter"], "capture", "--renderer", "winforms", "--ticks", "0", "--out", work / "changed-after.png")
         subprocess.run(["dotnet", "run", "--project", "tests/FramePixels", "-c", "Release", "--", work,
                         *pairs, *OVERLAYS, "changed"],
                        check=True, timeout=120)

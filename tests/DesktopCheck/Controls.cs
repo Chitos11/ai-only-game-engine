@@ -136,7 +136,7 @@ internal static class Controls
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            ArgumentList = { dll, "play", "--renderer", "sdl", "--vsync", "true" }
+            ArgumentList = { dll, "play", "--vsync", "true" }
         };
         DirectoryInfo? scratch = null;
         // Ctrl+C also reaches the foreground play process. Let it finish before removing its slot.
@@ -148,7 +148,7 @@ internal static class Controls
             if (game == "Sunpost")
             {
                 scratch = Directory.CreateTempSubdirectory("desktop-check-");
-                start.Environment["SUNPOST_DESKTOP_CHECK"] = scratch.Name;
+                start.Environment["ENGINE_SAVE_DIR"] = scratch.FullName;
             }
             using var child = Process.Start(start)!;
             var output = child.StandardOutput.ReadToEndAsync();

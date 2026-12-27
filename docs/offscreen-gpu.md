@@ -1,6 +1,6 @@
 # Offscreen Frame2D rendering
 
-`Engine.Gpu` targets .NET 10. It uses SDL GPU on Vulkan (Linux) or D3D12 (Windows). All four templates support PNG output and SDL windows on x64. SKYWAY draws the 1024×576 scene into a color texture with a D32 depth target on the same device. The 2D pass samples that texture as `scene3d` before adding the HUD. Only games that register a scene allocate these resources. Windows default play and capture keep their original renderers and system fonts.
+`Engine.Gpu` targets .NET 10. It uses SDL GPU on Vulkan (Linux) or D3D12 (Windows). All four templates support PNG output and SDL windows on x64. SKYWAY draws the 1024×576 scene into a color texture with a D32 depth target on the same device. The 2D pass samples that texture as `scene3d` before adding the HUD. Only games that register a scene allocate these resources. Windows `play` and `capture` use SDL and packaged fonts by default.
 
 ## Save a PNG
 
@@ -94,7 +94,7 @@ For each reference pixel, any RGB difference above 20 within a 5×5 neighborhood
 SKYWAY has a separate comparison at ticks 0, 100, 190 and 380. Compare the 1024×576 scene
 before the HUD, first D3D11 WARP against SDL D3D12 and then SDL D3D12 against Vulkan.
 The gate posts stop at the bottom of the crossbar to avoid coplanar depth ties.
-Windows default play and capture retain the original overlap for compatibility. A second
+The optional D3D11 and CPU views retain the original overlap for compatibility. A second
 WARP versus D3D12 comparison checks that original geometry too.
 Outside edges, allow up to two 8-bit levels per channel for floating-point rounding in
 lighting and fog. An edge requires an RGB change above two in the reference pixel's

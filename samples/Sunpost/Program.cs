@@ -62,22 +62,7 @@ internal static partial class Program
             {
                 try
                 {
-                    if (OperatingSystem.IsLinux() &&
-                        !Path.IsPathFullyQualified(Environment.GetEnvironmentVariable("XDG_DATA_HOME") ?? "") &&
-                        !Directory.Exists(Environment.GetEnvironmentVariable("HOME")))
-                        throw new IOException("No home directory.");
-                    string root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,
-                        Environment.SpecialFolderOption.Create);
-                    // The interactive check owns a temporary directory. Never fall back to the player's slot.
-                    if (Environment.GetEnvironmentVariable("SUNPOST_DESKTOP_CHECK") is string scratch)
-                    {
-                        if (!scratch.StartsWith("desktop-check-", StringComparison.Ordinal) ||
-                            scratch != Path.GetFileName(scratch)) throw new IOException("Invalid check directory.");
-                        root = Path.Combine(Path.GetTempPath(), scratch);
-                        if (!Directory.Exists(root) || (File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0)
-                            throw new IOException("Missing check directory.");
-                    }
-                    if (!Path.IsPathFullyQualified(root)) throw new IOException("No local data directory.");
+                    string root = GameStorage.LocalData();
                     string folder = Path.Combine(root, "AIOnlyGameEngine", "Sunpost");
                     var slot = new SaveSlot<Journey>(Path.Combine(folder, "journey-v2.json"), Journey.Version);
                     if (actions.Pressed("save"))

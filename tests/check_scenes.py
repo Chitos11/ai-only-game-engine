@@ -129,7 +129,8 @@ def check(tool, project, window=False):
         ticks = (4-index)*3
         tape = project / (start + "-round.json")
         if window:
-            saved = call("play", "--renderer", "sdl", "--record", tape, *option)
+            saved = call("play", "--record", tape, *option)
+            assert saved["driver"] and not saved.get("warnings"), saved
             assert json.loads(tape.read_bytes())["startScene"] == start
             option = []  # Pick up the recorded override.
         else:

@@ -179,7 +179,7 @@ internal static class Program
 
         ## Editing shaders on Windows
 
-        SDL uses built-in shaders. Edit data/Surface.hlsl for D3D11.
+        SDL uses built-in shaders. Edit data/Surface.hlsl for D3D11. --shader alone selects auto.
         Use the same replay tick for both captures. Check renderer.backend in the JSON response.
 
             dotnet run -- capture --renderer gpu --ticks 100 --replay data/win.json --out day.png
@@ -220,7 +220,7 @@ internal static class Program
 
             {"name":"start","replay":"data/win.json","observe":[0,1]}
 
-        Use unique names and relative paths. Pair replay or inputs with checks or observe.
+        Use unique names, relative paths and checks or observe with replay or inputs.
         Initialize World in Load. Avoid static state and shared files. Check --case start for leaks.
 
         ## Linux and Windows
@@ -284,17 +284,13 @@ internal static class Program
 
             dotnet publish -c Release -o ../game-build
 
-        SDL is the Linux default. Alt+Enter toggles fullscreen. Use --vsync false to disable sync.
-        Live edits replay inputs and log JSON to stderr.
-        `dotnet run -- play --renderer sdl --scene data/level.json --watch true`
-
+        SDL is the default. Alt+Enter toggles fullscreen. Use --vsync false to disable sync.
+        `dotnet run -- play --record round.json`
+        `dotnet run -- play --scene data/level.json --watch true` logs edits to stderr.
+        {{(template == "sunpost" ? "Test saves with ENGINE_SAVE_DIR set to an existing absolute directory.\n" : "")}}
         ## Windows
 
-        Record the last round on both systems.
-
-            dotnet run -- play --record round.json
-
-        Capture a desktop frame.
+        Capture uses render. For the old view use --renderer {{(template == "skyway" ? "auto" : "winforms")}}.
 
             dotnet run -- capture --replay data/win.json --ticks 15 --out preview.png
 
@@ -302,7 +298,6 @@ internal static class Program
         Keep Directory.Build.props, lib and ENGINE-LICENSE.txt. Use *.Windows.cs for desktop code.
 
         V2 checks scene hash, tick rate and seed. Use --scene-mismatch allow only for deliberate edits.
-        This template has no random resource. To support --seed, supply GameCli.LoadWithSeed and
-        initialize engine.random from the supplied seed. V2 restores it automatically.
+        For --seed add GameCli.LoadWithSeed and seed engine.random. V2 restores it automatically.
         """;
 }

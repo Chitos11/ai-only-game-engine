@@ -81,7 +81,7 @@ internal static class BatchProbe
         }
     }
 
-    public static void Run(string directory, bool baseline)
+    public static void Run(string directory, string mode)
     {
         using var device = new FrameDevice();
         Register(device);
@@ -102,10 +102,10 @@ internal static class BatchProbe
                 !pixels.Rgba.AsSpan().SequenceEqual(captured.Rgba))
                 throw new InvalidDataException($"Window mismatch or missing text in {name}");
             var path = Path.Combine(directory, $"{name}-{pixels.Width}x{pixels.Height}.rgba");
-            if (baseline) File.WriteAllBytes(path, pixels.Rgba);
+            if (mode == "record") File.WriteAllBytes(path, pixels.Rgba);
             else
             {
-                if (!pixels.Rgba.AsSpan().SequenceEqual(File.ReadAllBytes(path)))
+                if (mode == "compare" && !pixels.Rgba.AsSpan().SequenceEqual(File.ReadAllBytes(path)))
                     throw new InvalidDataException($"Pixels changed in {name}");
                 if (pixels.DrawCalls != expected || captured.DrawCalls != expected)
                     throw new InvalidDataException($"{name} expected {expected} draws, got {pixels.DrawCalls}/{captured.DrawCalls}");
@@ -121,7 +121,7 @@ internal static class BatchProbe
         Compare("alternating", Grid(10000, 2), 1);
         Compare("cycle64", Grid(10000, 64), 2500);
         Compare("rollover", Grid(3073 * 4, 64), 3073);
-        if (!baseline) CheckPipelineBinds(device);
+        if (mode != "record") CheckPipelineBinds(device);
     }
 
     // The baseline DLL has no counter. Keep access in a candidate-only method.

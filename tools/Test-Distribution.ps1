@@ -35,6 +35,7 @@ foreach ($name in $manifest.games) {
     if ($name -notin 'Relay', 'Sunpost', 'Skyway') { throw "Unexpected game name" }
     $game = Join-Path $folder "Games/$name/$name.exe"
     $data = Join-Path $folder "Games/$name/data"
+    & (Join-Path $PSScriptRoot 'Test-DefaultWindow.ps1') -Game $game
     $report = & $game --help | ConvertFrom-Json
     if (!$report.support.form.EndsWith('agent-report.yml')) { throw "No issue form for $name" }
     $probe = & $game run --replay (Join-Path $data 'win.json') | ConvertFrom-Json

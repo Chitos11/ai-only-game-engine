@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Color = System.Drawing.Color;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Engine.Gpu;
 using Engine.Rendering;
 using Relay;
@@ -201,6 +202,48 @@ internal static partial class WindowProbe
         bank.Play("b");
         bank.Pump();
         Require(bank.Connected, "queued to dummy output");
+        CheckDummyPlayback();
+    }
+
+    // Exercise SDL's native F32 mix and queue separately from the engine's pull callback.
+    static void CheckDummyPlayback()
+    {
+        const int count = 2048;
+        var spec = new AudioSpec { Freq = 48000, Channels = 2, Format = AudioFormat.AudioF32LE };
+        var stream = OpenAudioDeviceStream(AudioDeviceDefaultPlayback, in spec, null!, 0);
+        Require(stream != 0, "open queued dummy stream");
+        try
+        {
+            float[] mix = new float[count], track = new float[count], a = new float[count], b = new float[count];
+            for (int i = 0; i < count; ++i)
+            {
+                track[i] = i % 16 < 8 ? .125f : -.125f;
+                a[i] = i < 1200 ? .5f : 0;
+                b[i] = i is >= 600 and < 1600 ? -.25f : 0;
+            }
+            var dst = GCHandle.Alloc(mix, GCHandleType.Pinned);
+            try
+            {
+                foreach (var source in new[] { track, a, b })
+                {
+                    var src = GCHandle.Alloc(source, GCHandleType.Pinned);
+                    try
+                    {
+                        Require(MixAudio(dst.AddrOfPinnedObject(), src.AddrOfPinnedObject(), spec.Format,
+                            count * sizeof(float), .5f), "mix audio");
+                    }
+                    finally { src.Free(); }
+                }
+            }
+            finally { dst.Free(); }
+            for (int i = 0; i < count; ++i)
+                Require(mix[i] == (track[i] + a[i] + b[i]) / 2, $"dummy mix at sample {i}");
+            var bytes = MemoryMarshal.AsBytes(mix.AsSpan());
+            Require(PutAudioStreamData(stream, bytes, bytes.Length) && FlushAudioStream(stream) &&
+                ResumeAudioStreamDevice(stream), "queue and play samples");
+            Require(SpinWait.SpinUntil(() => GetAudioStreamQueued(stream) == 0, 3000), "drain dummy queue");
+        }
+        finally { DestroyAudioStream(stream); }
     }
 
     static void Pixels()

@@ -24,8 +24,8 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def cli(*args, codes=(0,)):
-    run = subprocess.run(["dotnet", *args], capture_output=True, encoding="utf-8", errors="replace", timeout=90)
+def cli(*args, codes=(0,), env=None):
+    run = subprocess.run(["dotnet", *args], capture_output=True, encoding="utf-8", errors="replace", timeout=90, env=env)
     require(run.returncode in codes, f"{args} exited {run.returncode}\n{run.stdout}\n{run.stderr}")
     data = json.loads(run.stderr if run.returncode == 2 else run.stdout)
     require(data["ok"] == (run.returncode == 0) and not data.get("warnings"), data)
@@ -64,7 +64,12 @@ def check_portable(app, tool=False, sounds=True, render=True, window=False, imag
     require(set(help_text["commands"]) == expected and help_text["renderers"] == (["sdl"] if window else []), help_text)
     require((app.parent / "data/pickup.wav").is_file() == sounds, "Unexpected WAV inventory")
     require(not list(app.parent.rglob("*.hlsl")), "Headless games must exclude shaders")
-    require(cli(app) == help_text, "Headless startup must show help")
+    if window:
+        hidden = dict(os.environ, SDL_VIDEO_DRIVER="dummy")
+        error = cli(app, codes=(2,), env=hidden)
+        require("render" in error["error"] and error == cli(app, "play", codes=(2,), env=hidden), error)
+    else:
+        require(cli(app) == help_text, "Headless startup must show help")
     for name in ("play", "capture"):
         if window and name == "play":
             error = cli(app, name, "--renderer", "unavailable", codes=(2,))
@@ -135,7 +140,7 @@ def check_guide(project, template, extra):
     require("dotnet publish -c Release -o ../game-build" in guide, "Missing publish command")
     for phrase in ("World", "Load", "static", "files", "--case ", "leak"):
         require(phrase in guide, f"{template} needs case isolation guidance: {phrase}")
-    require("play --renderer sdl" in guide and "Alt+Enter" in guide, "Missing SDL play instructions")
+    require("SDL is the default" in guide and "play --scene" in guide and "Alt+Enter" in guide, "Missing SDL play instructions")
     require("Only starter and RELAY" not in guide, "Stale frame guidance")
     require("dotnet run -- frame --replay data/win.json --ticks 15 --groups true" in guide, "Missing group example")
     require("--entity" in guide and "--name" in guide, "Missing group selectors")

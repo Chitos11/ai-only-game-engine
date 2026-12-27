@@ -2,7 +2,7 @@ using Engine.Core;
 
 namespace Engine.Cli;
 
-/// <summary>Optional interactive renderer. A desktop Play delegate still owns default startup.</summary>
+/// <summary>Default interactive renderer when provided. Desktop views remain explicitly selectable.</summary>
 public sealed record WindowCommand<TGame, TInput>(string Name,
     Func<TGame, bool, Action<string>, IPlayWindow<TGame, TInput>> Open) where TInput : struct;
 

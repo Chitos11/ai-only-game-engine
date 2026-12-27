@@ -12,6 +12,7 @@ function Test-RenderedGame($Game, $Name) {
         if (!(Test-Path -LiteralPath (Join-Path $root $file))) { throw "Missing $Name $file" }
     }
     if (Get-ChildItem $root -Recurse -Filter '*.so*') { throw "Linux library published in $Name" }
+    & (Join-Path $PSScriptRoot 'Test-DefaultWindow.ps1') -Game $Game
     $desc = & $Game describe | ConvertFrom-Json
     $json = Get-Content -LiteralPath (Join-Path $root 'data/fonts.json') -Raw
     if (!(Test-Json -Json $json -Schema ($desc.fonts | ConvertTo-Json -Depth 100))) { throw 'Invalid font schema' }
@@ -151,7 +152,7 @@ internal static class ProbeModules
             throw "Invalid snapshot for $template"
         }
         $image = Join-Path $folder "$template.png"
-        $captureOptions = @()
+        $captureOptions = @('--renderer', 'winforms')
         if ($template -eq 'skyway') { $captureOptions = @('--renderer', 'warp') }
         $baseline = & $game capture @captureOptions --replay $replay --ticks 15 --out $image | ConvertFrom-Json
         if ($template -eq 'skyway') {

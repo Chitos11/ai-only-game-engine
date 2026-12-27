@@ -133,14 +133,16 @@ def play_exits():
                            "<TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>", encoding="utf-8")
         (root / "Program.cs").write_text(r'''
 using System;
-if (args is not ["play", "--renderer", "sdl", "--vsync", "true"]) return 42;
+if (args is not ["play", "--vsync", "true"]) return 42;
 Console.Error.WriteLine(new string('x', 100000) + " sample-secret");
 if (AppContext.BaseDirectory.Contains("Relay"))
 {
     Console.WriteLine("""{"error":"sample-secret","stackTrace":"C:\\sample-secret"}""");
     return 17;
 }
-if (AppContext.BaseDirectory.Contains("Sunpost") && Environment.GetEnvironmentVariable("SUNPOST_DESKTOP_CHECK") == null)
+if (AppContext.BaseDirectory.Contains("Sunpost") &&
+    (Environment.GetEnvironmentVariable("ENGINE_SAVE_DIR") is not string dir ||
+     !System.IO.Path.IsPathFullyQualified(dir) || !System.IO.Directory.Exists(dir)))
     return 43;
 Console.WriteLine("""{"ok":true,"driver":"vulkan","vsync":true,"warnings":["Graphics device restored. Reloaded images and fonts.","Could not switch fullscreen mode. C:\\sample-secret"],"device":"SN12345678"}""");
 return 0;

@@ -139,7 +139,7 @@ Mark string fields with `[SceneReference]` or use `[property: SceneReference]` o
 ## Recording and windows
 
 ```sh
-dotnet run -- play --renderer sdl --scene data/list.json --record round.json
+dotnet run -- play --scene data/list.json --record round.json
 dotnet run -- run --scene data/list.json --replay round.json
 dotnet run -- trace --scene data/list.json --replay round.json --out round.jsonl
 dotnet run -- diff --before round.jsonl --scene data/list.json --replay round.json

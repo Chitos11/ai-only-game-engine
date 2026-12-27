@@ -46,9 +46,8 @@ def main():
         if args.dxc:
             dxc = args.dxc.resolve()
         else:
-            sys.path.insert(0, str(ROOT / "experiments/platform"))
-            import run
-            dxc = run.prepare(root) / ("dxc.exe" if sys.platform == "win32" else "dxc")
+            from dxc import prepare
+            dxc = prepare(root) / ("dxc.exe" if sys.platform == "win32" else "dxc")
         out = root / "out"
         out.mkdir()
         for name in compile_all(dxc, out):

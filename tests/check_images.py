@@ -111,7 +111,7 @@ def check_starter(project, output):
                               for src, bg in zip((200, 100, 50), (11, 19, 34))))
     if WINDOWS:
         capture = output / "desktop.png"
-        cli(app, "capture", "--ticks", "1", "--out", capture)
+        cli(app, "capture", "--renderer", "winforms", "--ticks", "1", "--out", capture)
         # Read GDI+'s own PNG with the desktop runtime. Only check opaque nearest-neighbor pixels.
         script = """
         $ErrorActionPreference = 'Stop'
@@ -143,7 +143,7 @@ def check_starter(project, output):
             require(pixels[at:at+64] == pixels[at+128:at+192], (tick, y))
         if WINDOWS:
             capture = output / f"clip-{tick}.png"
-            cli(app, "capture", "--ticks", str(tick), "--out", capture)
+            cli(app, "capture", "--renderer", "winforms", "--ticks", str(tick), "--out", capture)
             compare = """
             $ErrorActionPreference = 'Stop'
             Add-Type -AssemblyName System.Drawing

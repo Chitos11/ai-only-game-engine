@@ -2,7 +2,7 @@
 
 Extract the entire ZIP. Playing requires .NET 10 Desktop Runtime x64. Creating a project requires the .NET 10 SDK or later.
 
-The packaged executables target Windows. A generated source project also runs headless on Linux. Copy the whole project including `Directory.Build.props` and `lib/windows`. Use `dotnet run -- --help` there. Use `play`, `play --record round.json` and `render --out view.png` on both x64 systems. Windows also supports `capture`. Choose `play --renderer sdl` for the SDL window on Windows.
+The packaged executables target Windows. A generated source project also runs headless on Linux. Copy the whole project including `Directory.Build.props` and `lib/windows`. Use `dotnet run -- --help` there. Use `play`, `play --record round.json` and `render --out view.png` on both x64 systems. The default window uses SDL. Windows `capture` produces the same PNG as `render`. Choose `--renderer winforms` for the original RELAY or SUNPOST view, or `--renderer auto` for the original SKYWAY view. To isolate SUNPOST saves, set `ENGINE_SAVE_DIR` to an existing directory's absolute path.
 
 - Open `Games/Relay/Relay.exe`. Move with WASD or the arrow keys, collect the yellow cores and avoid drones.
 - Open `Games/Sunpost/Sunpost.exe`. Use A and D to run and Space to jump. Collect every envelope and reach the red mailbox. F5 saves the game, F9 loads it, and P resumes.
@@ -54,4 +54,4 @@ From the extracted root, preview the alternate shader by running `.\Games\Skyway
 
 2D 프로젝트에 물리, GPU 스프라이트, 오디오 믹서가 필요하면 생성 명령에 `--modules action2d`를 추가한다. 생성된 ACTION2D.md에서 각 모듈의 사용법을 확인할 수 있다.
 
-기본 셰이더는 `Games/Skyway/data/Surface.hlsl`이다. 위 명령으로 다른 예제인 `Prism.hlsl`을 적용할 수 있다. 셰이더를 수정하면 다음 실행부터 적용된다.
+SDL이 기본 창이다. SUNPOST 저장을 시험할 때는 기존 임시 폴더의 절대 경로를 `ENGINE_SAVE_DIR`로 지정한다. SKYWAY의 Direct3D 11 기본 셰이더는 `Games/Skyway/data/Surface.hlsl`이다. 위 명령으로 다른 예제인 `Prism.hlsl`을 적용할 수 있다. 셰이더를 수정하면 다음 Direct3D 11 실행부터 적용된다.

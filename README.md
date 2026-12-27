@@ -28,7 +28,7 @@ Use [render](docs/offscreen-gpu.md#save-a-png) with any template to inspect a vi
 
 All four templates support [headless screen queries](docs/platforms.md#query-a-frame). Start with `frame --groups true`, then use `--entity ID` or `--name NAME` with `--detail true` for geometry and styles. Add [screen checks](docs/platforms.md#verify-a-frame) to `verify` to catch UI regressions. SKYWAY presents its 3D scene as one image.
 
-Both systems support `describe`, `validate`, `run`, `verify`, `inspect`, `snapshot`, `perf`, `trace`, `diff` and `report`. Use `play` on a Linux desktop or `play --renderer sdl` on Windows. Windows keeps the original window by default and supports `capture`. Without arguments the desktop build starts play and the headless build prints help. See [build selection and cross-platform replay checks](docs/platforms.md).
+Both systems support `describe`, `validate`, `run`, `verify`, `inspect`, `snapshot`, `perf`, `trace`, `diff` and `report`. Run `play` or launch a template without arguments to open SDL on either desktop. Use `--help` for commands and `render` for PNGs. Windows also supports `capture` through the same renderer. See [build selection and cross-platform replay checks](docs/platforms.md).
 
 In games with a window use `dotnet run -- play --record round.json` to save a new v2 recording. Replay it on either system with `dotnet run -- run --replay round.json`. Keep the original scene. The bundled v1 input arrays also work. See [recording and replay](docs/hybrid.md#recording-and-replay) for the file format, compatibility checks and seed support.
 
@@ -57,7 +57,7 @@ Windows와 Linux에서 같은 명령으로 **RELAY**, **SUNPOST**, **SKYWAY**를
 
 ## 바로 실행
 
-저장소 루트에서 .NET 10 SDK로 실행한다. 대상 프레임워크는 OS에 따라 하나만 선택된다. Linux에서는 인수 없이 실행하면 도움말이 나온다. Windows에서도 `dotnet run --project samples/Relay -p:EngineHeadless=true -- --help`로 같은 빌드를 시험할 수 있다.
+저장소 루트에서 .NET 10 SDK로 실행한다. 대상 프레임워크는 OS에 따라 하나만 선택된다. 인수 없이 게임을 실행하면 SDL 창이 열린다. 도움말은 `--help`로 확인한다. Windows에서도 `dotnet run --project samples/Relay -p:EngineHeadless=true -- --help`로 같은 빌드를 시험할 수 있다.
 
 ```sh
 dotnet run --project samples/Relay -- --help
@@ -72,7 +72,7 @@ dotnet test tests/Engine.Tests -c Release
 
 네 템플릿 모두 Windows와 Linux x64에서 창 없이 PNG를 저장한다. 예를 들어 `dotnet run --project samples/Relay -- render --replay samples/Relay/data/win.json --ticks 120 --out relay.png`로 화면을 확인한다. 출력 파일은 새 이름을 쓰고 글자 누락은 JSON의 `warnings`에서 확인한다. SKYWAY도 같은 명령으로 3D 장면과 HUD를 함께 저장한다.
 
-네 템플릿 모두 Linux에서도 `play`와 `play --record`를 지원한다. Windows에서는 기본 창을 유지하며 `play --renderer sdl`로 새 창을 선택한다. `capture`는 Windows 전용이다. 녹화한 입력은 Linux에서도 재생할 수 있다. [두 OS에서 비교한 틱과 검증 범위](docs/platforms.md)를 참고한다.
+네 템플릿 모두 Linux와 Windows에서 `play`와 `play --record`에 SDL을 쓴다. 두 OS에서 `render`로 PNG를 저장할 수 있다. Windows 전용 `capture`도 같은 틱에서 동일한 PNG를 만든다. 예전 창과 그림은 `--renderer winforms`로 고른다. SKYWAY에서는 `--renderer auto`를 쓴다. 녹화한 입력은 Linux에서도 재생할 수 있다. [두 OS에서 비교한 틱과 검증 범위](docs/platforms.md)를 참고한다.
 
 ### Windows에서 플레이
 
@@ -117,7 +117,7 @@ dotnet run --project samples/Skyway -- capture --replay samples/Skyway/data/win.
 dotnet run --project samples/Skyway -- capture --renderer warp --shader samples/Skyway/data/Prism.hlsl --replay samples/Skyway/data/win.json --ticks 100 --out artifacts/prism.png
 ```
 
-Linux의 `play`와 양쪽의 `render`는 미리 컴파일한 SDL 셰이더를 쓴다. Windows의 기본 `play`와 `capture`는 Direct3D 11 하드웨어를 선택한다. `--renderer gpu`는 하드웨어를 강제하고 `warp`는 GPU가 없는 Windows에서도 같은 HLSL을 실행한다. `cpu`는 기존 소프트웨어 렌더러를 사용한다. 새 프로젝트의 `data/Surface.hlsl`을 수정하거나 `--shader`로 별도 파일을 지정한다. `capture` 결과의 `renderer`에서 실제 사용한 장치와 셰이더를 확인한다.
+양쪽의 `play`와 `render`, Windows의 기본 `capture`는 미리 컴파일한 SDL 셰이더를 쓴다. Windows에서 SKYWAY에 `--shader`만 주면 `auto`로 Direct3D 11 하드웨어를 선택한다. `--renderer gpu`는 하드웨어를 강제하고 `warp`는 GPU가 없는 Windows에서도 같은 HLSL을 실행한다. `cpu`는 기존 소프트웨어 렌더러를 사용한다. 새 프로젝트의 `data/Surface.hlsl`을 수정하거나 `--shader`로 별도 파일을 지정한다. 기본 출력의 `driver`와 `device`에서 장치를 확인한다. 예전 경로를 선택하면 `renderer`에 선택 결과가 나온다.
 
 ## AI로 한 판 분석하기
 
@@ -172,6 +172,8 @@ SUNPOST에서 `dotnet run -- frame --replay data/win.json --ticks 15 --groups tr
 `visible`은 화면과 자르기 영역에 그릴 부분이 있는지 검사한다. 다른 명령에 가려져도 보이는 것으로 센다. 버튼을 다른 도형이 가렸는지 확인하려면 `topAt`으로 그 점의 맨 위 명령을 검사한다. `inside`는 자르기 전 경계 상자를 비교한다. 글자의 실제 폭, 색, 픽셀 일치 여부는 검사하지 않는다.
 
 ### 소리 요청 검사하기
+
+SUNPOST 저장을 시험할 때는 `ENGINE_SAVE_DIR`에 미리 만든 임시 폴더의 절대 경로를 지정한다. 없는 폴더나 상대 경로를 주면 저장과 불러오기가 실패한다. 변수를 해제하면 기존 저장을 사용한다.
 
 RELAY, SUNPOST, SKYWAY는 Linux와 Windows에서 같은 소리 규칙을 쓴다. SUNPOST에서 다음 명령으로 편지를 주운 틱을 순서대로 조회하고 기본 검사 파일로 요청 횟수를 확인한다.
 

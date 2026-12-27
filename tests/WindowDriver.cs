@@ -52,7 +52,8 @@ internal static partial class WindowDriver
         if (i is 18 or 21 or 72) click();
         var tap = i switch
         {
-            22 or 75 => Keycode.M, 65 => Keycode.F5, 70 => Keycode.F9,
+            22 or 75 => Keycode.M, 70 => Keycode.F9,
+            65 when Environment.GetEnvironmentVariable("PROBE_LOAD_EXISTING") == null => Keycode.F5,
             76 or 78 => Keycode.P, 80 => Keycode.Escape, _ => Keycode.Unknown
         };
         if (tap == Keycode.Unknown) return;
