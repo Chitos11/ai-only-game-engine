@@ -36,6 +36,7 @@ public sealed partial class FrameDevice : IDisposable
     internal string? DriverVersion => GetStringProperty(GetGPUDeviceProperties(device), Props.GPUDeviceDriverVersionString, "");
     internal int LastDrawCalls { get; private set; }
     internal int Version => GetVersion();
+    internal bool DebugMode { get; private set; }
 
     public FrameDevice()
     {
@@ -83,6 +84,9 @@ public sealed partial class FrameDevice : IDisposable
         Check(properties != 0);
         try
         {
+            const string debug = "SDL.gpu.device.create.debugmode";
+            Check(SetBooleanProperty(properties, debug, Environment.GetEnvironmentVariable("ENGINE_GPU_DEBUG") == "1"));
+            DebugMode = GetBooleanProperty(properties, debug, true);
             Check(SetStringProperty(properties, "SDL.gpu.device.create.name", driver));
             Check(SetBooleanProperty(properties, driver == "vulkan"
                 ? "SDL.gpu.device.create.shaders.spirv" : "SDL.gpu.device.create.shaders.dxil", true));
@@ -113,7 +117,7 @@ public sealed partial class FrameDevice : IDisposable
         {
             Stage = fragment ? GPUShaderStage.Fragment : GPUShaderStage.Vertex,
             Format = spirv ? GPUShaderFormat.SPIRV : GPUShaderFormat.DXIL,
-            NumSamplers = fragment && prefix == "" ? 1u : 0,
+            NumSamplers = fragment && prefix == "" ? (uint)Batch.Capacity : 0,
             NumStorageBuffers = fragment && prefix == "" ? 1u : 0,
             NumUniformBuffers = uniforms
         };
@@ -307,10 +311,18 @@ public sealed partial class FrameDevice : IDisposable
             var binding = new GPUBufferBinding { Buffer = vertices };
             BindGPUVertexBuffers(pass, 0, new ReadOnlySpan<GPUBufferBinding>(in binding), 1);
             BindGPUFragmentStorageBuffers(pass, 0, new ReadOnlySpan<nint>(in commands), 1);
-            foreach (var run in batch.Batches)
+            // SDL's D3D12 sampler heap has 2048 entries. Scene shaders use none,
+            // every 2D draw binds four (including padding), and only the final
+            // swapchain blit can use a single sampler after these draws.
+            Span<GPUTextureSamplerBinding> samplers = stackalloc GPUTextureSamplerBinding[Batch.Capacity];
+            foreach (ref readonly var run in batch.Batches)
             {
-                var sampler = new GPUTextureSamplerBinding { Texture = run.Texture, Sampler = point };
-                BindGPUFragmentSamplers(pass, 0, new ReadOnlySpan<GPUTextureSamplerBinding>(in sampler), 1);
+                for (int i = 0; i < Batch.Capacity; ++i)
+                {
+                    nint texture = run.Textures[i];
+                    samplers[i] = new() { Texture = texture != 0 ? texture : white.Handle, Sampler = point };
+                }
+                BindGPUFragmentSamplers(pass, 0, samplers, Batch.Capacity);
                 DrawGPUPrimitives(pass, run.Count, 1, run.Start, 0);
             }
         }

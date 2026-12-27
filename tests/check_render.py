@@ -197,6 +197,14 @@ def standalone(projects, work, images=None, reference=None):
         built = binary(project, "TestGame")
         inventory(built.parent)
         inventory(app.parent)
+        # The generated game and its published build must ship the exact device
+        # implementation tested by the local probe, including its debug default.
+        gpu = (project / "lib/Engine.Gpu.dll").read_bytes()
+        for folder in (built.parent, app.parent):
+            require((folder / "Engine.Gpu.dll").read_bytes() == gpu, "Changed game GPU runtime")
+        if images:
+            probe = binary(Path("tests/GpuProbe"), "GpuProbe")
+            require((probe.parent / "Engine.Gpu.dll").read_bytes() == gpu, "Changed generated GPU runtime")
         call(built, "render", "--out", work / (key + "-build.png"))
         results = work / ("images-" + key)
         check_game(app, name, results, reference)

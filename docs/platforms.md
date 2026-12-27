@@ -77,8 +77,9 @@ generate occlusion events. An invalid segment gets one retry while time remains.
   the actual `vsync`. A mismatch keeps the measurements with `unsupported: true` and a null
   verdict. It is counted separately and does not trigger a retry.
   Each scene warms up for 300 ms, then samples for two seconds. The synthetic scenes draw
-  10,000 sprites with one or alternating textures, or overlap 50 half-screen translucent sprites
-  or gradients. Game scenes advance one tick of the matching `win.json` per frame, looping as needed.
+  10,000 sprites with one image (`single`), two alternating images (`alternating`) or
+  64 images in sequence (`cycle64`). The overdraw scenes overlap 50 half-screen translucent
+  sprites or gradients. Game scenes advance one tick of the matching `win.json` per frame, looping as needed.
 * `intervalMs` measures consecutive submissions including pacing and driver waits.
   `cpuMs` measures main-thread CPU time for input replay, drawing and submission before pacing.
   OS thread timers can be coarse, especially on Windows. `drawCalls` counts 2D batches and 3D
@@ -89,7 +90,10 @@ generate occlusion events. An invalid segment gets one retry while time remains.
   requests. This includes the existing paint and double buffering. Native draw count and
   compositor VSync are unknown. Keep these costs separate from SDL timings.
 * Only `reference: true` can produce a performance verdict (Windows, i7-10700, RTX 3070,
-  1920×1080 at 240 Hz). Software rendering sets `software: true`. For immediate mode,
+  240 Hz, a 1920×1080 drawable and a monitor at least that large). Compare `drawable` with
+  the monitor mode in `resolution`. The `gpuDebug` flag records the debug setting used to
+  create the SDL GPU device. Leave `ENGINE_GPU_DEBUG` unset for measurements.
+  Software rendering sets `software: true`. For immediate mode,
   `pass` requires p99 at most 16.7 ms for the sprite tests or 8.3 ms for games.
   For synchronized games at most 1% of intervals may exceed 1.5 refresh periods
   (`missed`, `missRatio`). The two overdraw scenes are informational.

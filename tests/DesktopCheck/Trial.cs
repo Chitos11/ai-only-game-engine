@@ -8,10 +8,13 @@ internal static class Hardware
         Regex.IsMatch(gpu ?? "", "software|llvmpipe|lavapipe|softpipe|swiftshader|warp|microsoft basic|device simulator",
             RegexOptions.IgnoreCase);
 
-    public static bool Matches(string? cpu, string? gpu, string? resolution, double? hz) =>
+    public static bool Matches(string? cpu, string? gpu, string? resolution, string? drawable, double? hz) =>
         Regex.IsMatch(cpu ?? "", @"\bi7-10700\b", RegexOptions.IgnoreCase) &&
         Regex.IsMatch(gpu ?? "", @"\bRTX 3070\s*$", RegexOptions.IgnoreCase) &&
-        resolution == "1920x1080" && hz is >= 239 and <= 241;
+        drawable == "1920x1080" && hz is >= 239 and <= 241 &&
+        resolution?.Split('x') is [var width, var height] &&
+        int.TryParse(width, out int w) && w >= 1920 &&
+        int.TryParse(height, out int h) && h >= 1080;
 }
 
 internal sealed record Stats(double Median, double P95, double P99, double Max)

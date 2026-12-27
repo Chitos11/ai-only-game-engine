@@ -29,6 +29,8 @@ internal sealed class Results(bool quick, bool answersOnly)
     public string? DriverVersion { get; set; }
     public string? DriverReason => DriverVersion == null ? "No driver version from SDL" : null;
     public string? Resolution { get; set; }
+    public string? Drawable { get; set; }
+    public bool GpuDebug { get; set; }
     public string? ResolutionReason => Resolution == null ? "No desktop mode" : null;
     public double? RefreshHz { get; set; }
     public string? RefreshReason => RefreshHz == null ? "No display refresh reported" : null;
@@ -36,7 +38,7 @@ internal sealed class Results(bool quick, bool answersOnly)
     bool softwareAdapter;
     public bool Software => softwareAdapter || Hardware.IsSoftware(Gpu);
     public bool Reference => !Quick && !Software && OperatingSystem.IsWindows() &&
-        Hardware.Matches(Cpu, Gpu, Resolution, RefreshHz);
+        Hardware.Matches(Cpu, Gpu, Resolution, Drawable, RefreshHz);
     public string SdlScope => "Presentation intervals including replay, drawing, submission, driver waits and pacing. CPU is main thread on-CPU time. Working set in bytes.";
     public string? LegacyReason => OperatingSystem.IsWindows() ? null : "Windows only";
     public string LegacyScope => "GameWindow.Refresh including paint and double buffering. No observable scanout or forced VSync. Same requested pacing. Do not compare directly.";

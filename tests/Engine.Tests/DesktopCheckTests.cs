@@ -101,6 +101,8 @@ public class DesktopCheckTests
     [Theory]
     [InlineData("single", 16.7, true)]
     [InlineData("alternating", 16.71, false)]
+    [InlineData("cycle64", 16.7, true)]
+    [InlineData("cycle64", 16.71, false)]
     [InlineData("Relay", 8.3, true)]
     [InlineData("Sunpost", 8.31, false)]
     [InlineData("Skyway", 8.3, true)]
@@ -148,8 +150,13 @@ public class DesktopCheckTests
     [InlineData("i7-10700", "NVIDIA GeForce RTX 3070", 144, false)]
     public void MatchesOnlyTheReferenceModel(string cpu, string gpu, double hz, bool expected)
     {
-        Assert.Equal(expected, Hardware.Matches(cpu, gpu, "1920x1080", hz));
-        Assert.False(Hardware.Matches(cpu, gpu, "2560x1440", hz));
+        Assert.Equal(expected, Hardware.Matches(cpu, gpu, "1920x1080", "1920x1080", hz));
+        Assert.Equal(expected, Hardware.Matches(cpu, gpu, "2560x1440", "1920x1080", hz));
+        Assert.False(Hardware.Matches(cpu, gpu, "1919x1080", "1920x1080", hz));
+        Assert.False(Hardware.Matches(cpu, gpu, "2560x1079", "1920x1080", hz));
+        Assert.False(Hardware.Matches(cpu, gpu, "2560x1440", "2560x1440", hz));
+        Assert.False(Hardware.Matches(cpu, gpu, null, "1920x1080", hz));
+        Assert.False(Hardware.Matches(cpu, gpu, "1920x1080", null, hz));
         Assert.True(Hardware.IsSoftware("Microsoft Basic Render Driver"));
         Assert.True(Hardware.IsSoftware("llvmpipe (LLVM)"));
     }

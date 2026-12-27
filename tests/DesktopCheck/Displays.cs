@@ -53,6 +53,8 @@ internal sealed class Display : IDisplay
         if (scene == null)
         {
             result.Resolution = resolution;
+            result.Drawable = GetWindowSizeInPixels(window.Handle, out int w, out int h) ? $"{w}x{h}" : null;
+            result.GpuDebug = device.DebugMode;
             result.RefreshHz = refresh;
             result.IdentifyAdapter(window.Device, device.DriverVersion);
             result.Driver = window.Driver;

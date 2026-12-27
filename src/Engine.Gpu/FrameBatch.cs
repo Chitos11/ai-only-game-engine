@@ -1,12 +1,37 @@
 using System.Drawing;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Engine.Rendering;
 
 namespace Engine.Gpu;
 
 internal readonly record struct Texture(nint Handle, int Width, int Height);
-internal readonly record struct Batch(nint Texture, bool Nearest, uint Start, uint Count);
+
+internal struct Batch(uint start)
+{
+    public const int Capacity = 4;
+    [InlineArray(Capacity)]
+    public struct Slots { nint first; }
+
+    public readonly uint Start = start;
+    public uint Count;
+    public Slots Textures;
+
+    // A solid/gradient path does not sample a texture. It can stay in a full batch.
+    public int Append(nint texture)
+    {
+        int slot = 0;
+        if (texture != 0)
+        {
+            while (slot < Capacity && Textures[slot] != texture && Textures[slot] != 0) slot++;
+            if (slot == Capacity) return -1;
+            Textures[slot] = texture;
+        }
+        Count += 6;
+        return slot;
+    }
+}
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct Vertex(Vector2 Position, uint Command);
 
@@ -79,19 +104,23 @@ internal sealed class FrameBatch
         var max = Vector2.Min(center + half, size - offset);
         if (max.X <= min.X || max.Y <= min.Y) return;
         var index = (uint)data.Count;
-        Pack(c, inverse, fit, texture, nearest, textClip);
+        nint handle = c.Kind == Shape.Sprite ? texture.Handle : 0;
+        int slot = batches.Count == 0 ? -1 : CollectionsMarshal.AsSpan(batches)[^1].Append(handle);
+        if (slot < 0)
+        {
+            var next = new Batch((uint)vertices.Count);
+            slot = next.Append(handle);
+            batches.Add(next);
+        }
+        Pack(c, inverse, fit, texture, nearest, slot, textClip);
         var a = min * toNdc + new Vector2(-1, 1);
         var b = max * toNdc + new Vector2(-1, 1);
-        uint start = (uint)vertices.Count;
         vertices.Add(new(a, index));
         vertices.Add(new(new(b.X, a.Y), index));
         vertices.Add(new(b, index));
         vertices.Add(new(a, index));
         vertices.Add(new(b, index));
         vertices.Add(new(new(a.X, b.Y), index));
-        if (batches.Count > 0 && batches[^1] is var last && last.Texture == texture.Handle && last.Nearest == nearest)
-            batches[^1] = last with { Count = last.Count + 6 };
-        else batches.Add(new(texture.Handle, nearest, start, 6));
     }
 
     static RectangleF Bounds(DrawCommand c)
@@ -134,7 +163,7 @@ internal sealed class FrameBatch
 
     // Header of eight float4s, then inverse clip rows, path, dash ends and gradient stops.
     // Frame.hlsl consumes this layout. Indices are in float4s, never bytes.
-    void Pack(DrawCommand c, Matrix3x2 inv, Matrix3x2 fit, Texture texture, bool nearest, RectangleF? textClip)
+    void Pack(DrawCommand c, Matrix3x2 inv, Matrix3x2 fit, Texture texture, bool nearest, int slot, RectangleF? textClip)
     {
         int index = data.Count;
         var b = c.Box;
@@ -145,7 +174,7 @@ internal sealed class FrameBatch
         data.Add(default); // counts
         data.Add(default); // stroke or UV
         data.Add(c.Kind == Shape.LinearGradient ? GradientAxis(b, c.Gradient!) : default);
-        data.Add(c.Gradient is { } g ? Rgba(g.EndColor) : default);
+        data.Add(c.Gradient is { } g ? Rgba(g.EndColor) : new Vector4(slot, 0, 0, 0));
         int clips = 0;
         if (textClip is { } area)
         {

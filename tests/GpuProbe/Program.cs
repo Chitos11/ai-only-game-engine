@@ -38,6 +38,21 @@ if (args is ["first-volume"])
     return;
 }
 
+if (args is ["batches", "record" or "compare", var batchDirectory])
+{
+    BatchProbe.Run(batchDirectory, args[1] == "record");
+    return;
+}
+if (args is ["debug-mode", var debugExpected])
+{
+    BatchProbe.CheckMode(bool.Parse(debugExpected));
+    return;
+}
+if (args is ["batch-cost"])
+{
+    BatchProbe.Timings();
+    return;
+}
 if (args is ["window"])
 {
     WindowProbe.Run();

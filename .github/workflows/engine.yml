@@ -36,6 +36,11 @@ jobs:
           export VK_DRIVER_FILES="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
           test -f "$VK_DRIVER_FILES"
           echo "VK_DRIVER_FILES=$VK_DRIVER_FILES" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 4d5f2082ac6767d9d72ec9ec024a52fb63e5daf5
+          path: artifacts/batching-base
       - name: Test interactive windows and generated recordings
         shell: bash
         run: |
@@ -48,11 +53,13 @@ jobs:
               trap "kill $manager 2>/dev/null || true" EXIT
               sleep 1
               kill -0 "$manager"
+              python3 -B tests/check_batches.py artifacts/batching-base
               dotnet run --project tests/GpuProbe -c Release --no-build -- window
               python3 -B -X utf8 tests/check_desktop.py
             '
             xvfb-run -a python3 -B -X utf8 tests/check_window.py
           else
+            python -B tests/check_batches.py artifacts/batching-base
             dotnet run --project tests/GpuProbe -c Release --no-build -- window
             python -B -X utf8 tests/check_desktop.py
             python -B -X utf8 tests/check_window.py

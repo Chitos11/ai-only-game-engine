@@ -44,7 +44,9 @@ device.RegisterImage("tiles", width, height, rgba);
 var picture = device.Render(frame, 1280, 720);
 ```
 
-The result owns its RGBA8 array. Its origin is the top left. Omit the output dimensions to use the logical canvas. `Render` fits and centers the canvas, clips to it and clears to the window background (6, 10, 20). Check `SkippedText` before using the image. `DrawCalls` counts consecutive batches with the same image and filtering mode. Each batch keeps the original command order.
+The result owns its RGBA8 array. Its origin is the top left. Omit the output dimensions to use the logical canvas. `Render` fits and centers the canvas, clips to it and clears to the window background (6, 10, 20). Check `SkippedText` before using the image. `DrawCalls` counts 2D batches. A batch holds up to four distinct textures, including glyph atlas pages. A fifth texture starts a new batch. Reusing a texture with a different filtering mode and drawing untextured shapes take no additional slots. Commands retain their original order, including translucent overlaps.
+
+SDL GPU debug validation defaults to off in the engine, generated projects and published games. Set `ENGINE_GPU_DEBUG=1` before starting the process to request validation. The driver and installed layers determine the available checks. Leave the variable unset for performance measurements.
 
 Shapes use a 4×4 coverage grid by default. `smooth: false` uses one sample. The radial brush follows the GDI+ path center and approximates its bell curve by numerical integration. Sampling and antialiasing differences are expected near edges.
 

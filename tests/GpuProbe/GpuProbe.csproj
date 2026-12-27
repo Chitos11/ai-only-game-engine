@@ -6,6 +6,7 @@
     <UseWindowsForms Condition="'$(TargetFramework)' == 'net10.0-windows'">true</UseWindowsForms>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../DesktopCheck/Scene.cs" Link="DesktopScene.cs" />
     <Compile Include="../Engine.Tests/AllocationCheck.cs" Link="AllocationCheck.cs" />
     <ProjectReference Include="../../src/Engine.Rendering/Engine.Rendering.csproj" />
     <ProjectReference Include="../../src/Engine.Gpu/Engine.Gpu.csproj" />

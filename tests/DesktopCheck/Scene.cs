@@ -11,7 +11,8 @@ namespace DesktopCheck;
 internal sealed class Scene(string name)
 {
     public static readonly string[] Games = ["Relay", "Sunpost", "Skyway"];
-    public static readonly string[] All = [.. Games, "single", "alternating", "alpha", "gradient"];
+    public static readonly string[] All = [.. Games, "single", "alternating", "cycle64", "alpha", "gradient"];
+    static readonly string[] Cycle = Enumerable.Range(0, 64).Select(i => $"tile{i}").ToArray();
 
     public readonly Frame2D Frame = new();
     public SkyGame Sky { get; private set; } = null!;
@@ -46,6 +47,11 @@ internal sealed class Scene(string name)
             device.RegisterScene("scene3d", SkyFrame.Width, SkyFrame.Height, r => new SkyScene(r).Draw(Sky));
         }
         else if (city != null) device.RegisterImage("courier", 100, 20, CourierArt.Rgba());
+        else if (name == "cycle64")
+        {
+            for (int i = 0; i < Cycle.Length; ++i)
+                device.RegisterImage(Cycle[i], 1, 1, [(byte)(i * 4), 90, (byte)(255 - i * 4), 128]);
+        }
         else if (relay == null)
         {
             device.RegisterImage("a", 1, 1, [10, 90, 250, 128]);
@@ -74,10 +80,11 @@ internal sealed class Scene(string name)
                 break;
             default:
                 Frame.Begin(1920, 1080);
-                if (name is "single" or "alternating")
+                if (name is "single" or "alternating" or "cycle64")
                 {
                     for (int i = 0; i < 10000; i++)
-                        Frame.Sprite(name == "single" || i % 2 == 0 ? "a" : "b", new(0, 0, 1, 1),
+                        Frame.Sprite(name == "cycle64" ? Cycle[i % Cycle.Length] :
+                            name == "single" || i % 2 == 0 ? "a" : "b", new(0, 0, 1, 1),
                             new(i % 125 * 15 + tick % 8, i / 125 * 13, 11, 11));
                 }
                 else

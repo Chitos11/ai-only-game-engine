@@ -1,8 +1,15 @@
 // FrameBatch emits an offset into a float4 stream for each conservative quad.
 // SDL GPU fragment bindings go in set/space 2, with samplers first.
-Texture2D atlas : register(t0, space2);
-SamplerState filtering : register(s0, space2);
-StructuredBuffer<float4> stream : register(t1, space2);
+// Fixed bindings avoid descriptor array indexing on devices without that feature.
+Texture2D image0 : register(t0, space2);
+Texture2D image1 : register(t1, space2);
+Texture2D image2 : register(t2, space2);
+Texture2D image3 : register(t3, space2);
+SamplerState point0 : register(s0, space2);
+SamplerState point1 : register(s1, space2);
+SamplerState point2 : register(s2, space2);
+SamplerState point3 : register(s3, space2);
+StructuredBuffer<float4> stream : register(t4, space2);
 
 struct Pixel
 {
@@ -151,7 +158,7 @@ float radial(float2 p)
     return .5 + .5 * t * area / full;
 }
 
-float4 premultiplied(int2 pixel)
+float4 premultiplied(Texture2D atlas, int2 pixel)
 {
     float4 c = atlas.Load(int3(pixel, 0));
     return float4(c.rgb * c.a, c.a);
@@ -159,15 +166,18 @@ float4 premultiplied(int2 pixel)
 
 // Filter in premultiplied space so invisible RGB cannot tint adjacent texels.
 // Return straight alpha to the same source-over pipeline used for all shapes.
-float4 bilinear(float2 texel, int4 bounds)
+float4 sprite(Texture2D atlas, SamplerState filtering, float2 at, int4 bounds)
 {
+    // Only nearest sampling has an empty texel range and normalized UVs.
+    if (bounds.z == 0) return atlas.SampleLevel(filtering, at, 0);
+    float2 texel = at - .5;
     // Clamp every load, including the neighbor with zero weight at a cell edge.
     int2 p = (int2)floor(texel);
     int2 a = clamp(p, bounds.xy, bounds.zw - 1);
     int2 b = clamp(p + 1, bounds.xy, bounds.zw - 1);
     float2 t = frac(texel);
-    float4 top = lerp(premultiplied(a), premultiplied(int2(b.x, a.y)), t.x);
-    float4 bottom = lerp(premultiplied(int2(a.x, b.y)), premultiplied(b), t.x);
+    float4 top = lerp(premultiplied(atlas, a), premultiplied(atlas, int2(b.x, a.y)), t.x);
+    float4 bottom = lerp(premultiplied(atlas, int2(a.x, b.y)), premultiplied(atlas, b), t.x);
     float4 c = lerp(top, bottom, t.y);
     return float4(c.rgb / max(c.a, 1.e-8), c.a);
 }
@@ -197,10 +207,14 @@ float4 PSMain(Pixel input) : SV_TARGET
         float2 uv = (p - box.xy) / box.zw;
         if (any(uv < 0) || any(uv >= 1)) discard;
         float2 at = pen.xy + uv * pen.zw;
-        float4 bounds = stream[k + 6];
-        // Only nearest sampling has an empty texel range and normalized UVs.
-        if (bounds.z == 0) return atlas.SampleLevel(filtering, at, 0) * color;
-        return bilinear(at - .5, (int4)bounds) * color;
+        int4 bounds = (int4)stream[k + 6];
+        switch ((uint)stream[k + 7].x)
+        {
+            case 0: return sprite(image0, point0, at, bounds) * color;
+            case 1: return sprite(image1, point1, at, bounds) * color;
+            case 2: return sprite(image2, point2, at, bounds) * color;
+            default: return sprite(image3, point3, at, bounds) * color;
+        }
     }
     float amount = 0;
     if (x.w == 0) amount = covers(p, kind, box, pen, path, counts);

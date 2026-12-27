@@ -42,6 +42,8 @@ def run(*args, answers=None, cwd=Path("."), messages=()):
 def measure():
     data = run("measure", "--quick", messages=("요청", "실제", "재측정", "미지원"))
     assert data["completed"] and data["quick"] and not data["reference"]
+    assert data["gpuDebug"] == (os.getenv("ENGINE_GPU_DEBUG") == "1")
+    assert data["drawable"] == "320x180"
     if re.search("llvmpipe|lavapipe|Microsoft Basic Render", data["gpu"], re.I):
         assert data["software"]
     cover = data["coverageProbe"]
@@ -68,8 +70,8 @@ def measure():
         assert m["initialBytes"] > 0 and m["finalBytes"] > 0 and m["frames"] > 0
     sdl = [trial for trial in data["trials"] if trial["renderer"] == "sdl"]
     games = {"Relay", "Sunpost", "Skyway"}
-    scenes = games | {"single", "alternating", "alpha", "gradient"}
-    assert len(sdl) == 28
+    scenes = games | {"single", "alternating", "cycle64", "alpha", "gradient"}
+    assert len(sdl) == 32
     assert {(t["scene"], t["requestedVsync"], t["round"]) for t in sdl} == {
         (name, sync, repeat) for name in scenes for sync in (True, False) for repeat in (1, 2)}
     legacy = [trial for trial in data["trials"] if trial["renderer"] == "winForms"]
@@ -92,8 +94,8 @@ def measure():
             assert 0 <= stats["median"] <= stats["p95"] <= stats["p99"] <= stats["max"]
         if t["vsync"] and data["refreshHz"]:
             assert 0 <= t["missed"] <= t["frames"] and t["missRatio"] == t["missed"] / t["frames"]
-        if t["scene"] in ("single", "alternating"):
-            assert t["drawCalls"]["median"] == (1 if t["scene"] == "single" else 10000)
+        if t["scene"] in ("single", "alternating", "cycle64"):
+            assert t["drawCalls"]["median"] == (2500 if t["scene"] == "cycle64" else 1)
     print(f'DesktopCheck measured {len(sdl)} SDL and {len(legacy)} legacy trials, covered window rejected')
 
 
