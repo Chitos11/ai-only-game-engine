@@ -71,6 +71,18 @@ internal sealed class SdlControls(ControlState state)
         state.Reset();
     }
 
+    static void ReadButtons(nint pad, HashSet<string> destination)
+    {
+        foreach (var (code, name) in Buttons)
+            if (GetGamepadButton(pad, code)) destination.Add(name);
+    }
+
+    // Keyboard taps already wait for Update. Retain buttons released before the next tick too.
+    public void BufferButtons(nint pad)
+    {
+        if (pad != 0) ReadButtons(pad, taps);
+    }
+
     public void Update(nint pad)
     {
         combined.Clear();
@@ -78,8 +90,7 @@ internal sealed class SdlControls(ControlState state)
         sticks.Clear();
         if (pad != 0)
         {
-            foreach (var (code, name) in Buttons)
-                if (GetGamepadButton(pad, code)) combined.Add(name);
+            ReadButtons(pad, combined);
             var left = StickInput.Normalize(GetGamepadAxis(pad, GamepadAxis.LeftX),
                 GetGamepadAxis(pad, GamepadAxis.LeftY), StickInput.LeftDeadZone);
             var right = StickInput.Normalize(GetGamepadAxis(pad, GamepadAxis.RightX),

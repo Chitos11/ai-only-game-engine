@@ -197,17 +197,25 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>
             if (!Events()) return;
             SyncAudio();
             bool redraw = false;
-            if (scenes != null && scenes.Pump(Environment.TickCount64, session.Replace!, session.Current))
+            if (scenes != null && scenes.Pump(Environment.TickCount64, session.Replace!, session.Current, out bool imagesOnly))
             {
                 SyncAudio();
-                // Replay uses Simulation.Step directly. No live input, sound rules or catch-up time.
-                if (focused && !minimized)
+                if (imagesOnly)
                 {
-                    input.Update(pads.Current);
-                    if (input.State.Pressed("close")) return;
-                    input.State.ClearEdges();
+                    // This redraw consumes no tick. Leave clicks and taps for the next live step.
+                    if (focused && !minimized) input.BufferButtons(pads.Current);
                 }
-                click = null;
+                else
+                {
+                    // Replay uses Simulation.Step directly. No live input, sound rules or catch-up time.
+                    if (focused && !minimized)
+                    {
+                        input.Update(pads.Current);
+                        if (input.State.Pressed("close")) return;
+                        input.State.ClearEdges();
+                    }
+                    click = null;
+                }
                 clock.Reset();
                 if (scenes.Replaying)
                 {

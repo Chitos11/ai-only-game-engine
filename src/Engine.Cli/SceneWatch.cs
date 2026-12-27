@@ -159,9 +159,16 @@ public sealed class SceneWatch<TGame, TInput> where TGame : Simulation<TInput> w
     }
 
     /// <summary>Call from the update thread. Supply current for hosts that can restart or resume independently.</summary>
-    public bool Pump(long milliseconds, Action<TGame, Recording<TInput>> replace, Func<TGame>? current = null)
+    public bool Pump(long milliseconds, Action<TGame, Recording<TInput>> replace, Func<TGame>? current = null) =>
+        Pump(milliseconds, replace, current, out _);
+
+    internal bool Pump(long milliseconds, Action<TGame, Recording<TInput>> replace, Func<TGame>? current,
+        out bool imagesOnly)
     {
         WatchRevision? edit = replay?.Files ?? files.Poll(milliseconds);
+        // Classify before checking for errors. A broken PNG still leaves the same game running.
+        bool sameScene = replay == null && edit?.Hash == Metadata.SceneHash;
+        imagesOnly = files.Manifest != null && sameScene;
         if (edit == null) return false;
         string result;
         bool redraw = true;
@@ -173,7 +180,7 @@ public sealed class SceneWatch<TGame, TInput> where TGame : Simulation<TInput> w
                 if (!Detailed(edit) && edit.Error is IOException or UnauthorizedAccessException) return false;
                 throw edit.Error;
             }
-            if (replay == null && edit.Hash == Metadata.SceneHash)
+            if (sameScene)
             {
                 // Never replace the running game or its tape for an art-only edit.
                 bool same = edit.Same(applied);

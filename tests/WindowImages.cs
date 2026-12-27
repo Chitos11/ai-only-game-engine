@@ -12,9 +12,107 @@ internal static partial class WindowDriver
 {
     static int Results;
 
+    static readonly string? Tap = Environment.GetEnvironmentVariable("PROBE_TAP");
+    static int clicks, steps;
+
+    public static PlaySession<Demo, Input> Observe(PlaySession<Demo, Input> session) => Tap == null ? session : session with
+    {
+        Click = _ => clicks++,
+        Step = (actions, input) =>
+        {
+            bool first = steps++ == 0;
+            if (clicks != (first ? 1 : 0) || actions.Pressed("right") != first || input.Right != first)
+                throw new Exception($"{Tap} step {steps}: clicks={clicks}, pressed={actions.Pressed("right")}, right={input.Right}");
+            clicks = 0;
+            session.Step(actions, input);
+        }
+    };
+
+    static T Field<T>(object target, string name) =>
+        (T)target.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(target)!;
+
+    static void TapDuringEdit(SdlWindow<Demo, Input> host, string data, Action<Keycode, bool> key)
+    {
+        int frame = 0;
+        uint pad = 0;
+        nint stick = 0;
+        host.NextFrame = () =>
+        {
+            Event focus = new() { Type = (uint)EventType.WindowFocusGained };
+            PushEvent(ref focus);
+            switch (frame++)
+            {
+                case 0:
+                    if (Tap != "control")
+                    {
+                        string hero = Path.Combine(data, "hero.png");
+                        if (Tap == "reject") File.WriteAllBytes(hero, [137, 80, 78]);
+                        else File.Copy(Path.Combine(data, "green.png"), hero, true);
+                        // Finish two worker reads before queuing the events. The real frame loop
+                        // consumes the second result immediately after polling SDL.
+                        var watch = Field<SceneWatch<Demo, Input>>(host, "scenes");
+                        var files = Field<WatchFiles>(watch, "files");
+                        files.Confirm();
+                        Field<Task>(files, "read").GetAwaiter().GetResult();
+                        if (files.Poll(Environment.TickCount64) != null) throw new Exception("Unstable edit");
+                        files.Confirm();
+                        Field<Task>(files, "read").GetAwaiter().GetResult();
+                    }
+                    if (Tap == "pad")
+                    {
+                        var desc = new VirtualJoystickDesc
+                        {
+                            Version = (uint)System.Runtime.InteropServices.Marshal.SizeOf<VirtualJoystickDesc>(),
+                            Type = JoystickType.Gamepad, NAxes = 6, NButtons = 15, AxisMask = 0x3f, ButtonMask = 0x7fff
+                        };
+                        pad = AttachVirtualJoystick(in desc);
+                        stick = OpenJoystick(pad);
+                        if (stick == 0 || !SetJoystickVirtualButton(stick, (int)GamepadButton.DPadRight, true)) throw new Exception(GetError());
+                        UpdateJoysticks();
+                    }
+                    else
+                    {
+                        key(Keycode.D, true);
+                        key(Keycode.D, false);
+                    }
+                    GetWindowSize(host.Surface.Handle, out int w, out int h);
+                    Event click = new() { Button = new() { Type = EventType.MouseButtonDown, Button = ButtonLeft,
+                        Down = true, X = w / 2f, Y = h / 2f } };
+                    PushEvent(ref click);
+                    click.Button.Type = EventType.MouseButtonUp;
+                    click.Button.Down = false;
+                    PushEvent(ref click);
+                    return TimeSpan.Zero;
+                case 1:
+                    if (Results != (Tap == "control" ? 0 : 1) || FailedEdit != (Tap == "reject") || steps != 0)
+                        throw new Exception($"Missed {Tap} frame");
+                    if (stick != 0)
+                    {
+                        if (!SetJoystickVirtualButton(stick, (int)GamepadButton.DPadRight, false)) throw new Exception(GetError());
+                        UpdateJoysticks();
+                    }
+                    break;
+                case 3:
+                    if (stick != 0)
+                    {
+                        CloseJoystick(stick);
+                        if (!DetachVirtualJoystick(pad)) throw new Exception(GetError());
+                    }
+                    if (steps != 2 || host.Game.Tick != 2) throw new Exception($"Unexpected {Tap} ticks");
+                    key(Keycode.Escape, true);
+                    break;
+            }
+            return TimeSpan.FromTicks(166667);
+        };
+    }
+
     static void WatchImages(SdlWindow<Demo, Input> host, string data, Action<Keycode, bool> key)
     {
-        T Field<T>(string name) => (T)host.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!;
+        if (Tap != null)
+        {
+            TapDuringEdit(host, data, key);
+            return;
+        }
         string PathOf(string file) => Path.Combine(data, file);
         string hero = PathOf("hero.png"), list = PathOf("images.json");
         var timer = Stopwatch.StartNew();
@@ -28,7 +126,7 @@ internal static partial class WindowDriver
 
         void Measure()
         {
-            var watch = Field<SceneWatch<Demo, Input>>("scenes");
+            var watch = Field<SceneWatch<Demo, Input>>(host, "scenes");
             var device = host.Surface.Renderer;
             var game = host.Game;
             string hash = game.StateHash();
@@ -70,7 +168,7 @@ internal static partial class WindowDriver
         }
         void Pixel(bool blue)
         {
-            var frame = Field<Frame2D>("frame");
+            var frame = Field<Frame2D>(host, "frame");
             if (!host.Surface.Present(frame, true, out var pixels) || pixels == null)
                 throw new Exception("Missing image frame");
             foreach (int x in new[] { 148, 180 })

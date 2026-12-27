@@ -217,6 +217,28 @@ def check_live_images(app, project):
         print("WinForms source play and capture passed")
     print("SDL image pixels, failed edits, recovery, device loss and replay passed")
     print((data / "measure.txt").read_text(encoding="utf-8"))
+    check_image_input(app, data)
+
+
+def check_image_input(app, data):
+    baseline = None
+    for mode in ("control", "apply", "reject", "pad"):
+        shutil.copyfile(data / "small.png", data / "hero.png")
+        tape = data / f"{mode}.json"
+        p = subprocess.run(["dotnet", app, "play", "--data", data, "--watch", "true", "--record", tape],
+                           env=dict(os.environ, PROBE_WATCH=str(data / "level.json"), PROBE_ART=str(data), PROBE_TAP=mode),
+                           capture_output=True, encoding="utf-8", timeout=30)
+        assert p.returncode == 0, (mode, p.stdout[-900:], p.stderr[-1500:])
+        result = json.loads(p.stdout)
+        events = [json.loads(line) for line in p.stderr.splitlines()]
+        assert [e["ok"] for e in events] == ([] if mode == "control" else [mode != "reject"])
+        assert all(not e["replayed"] for e in events)
+        assert result["tick"] == result["ticks"] == 2
+        observed = result["hash"], tape.read_bytes()
+        if mode == "control":
+            baseline = observed
+        assert observed == baseline, mode
+    print("SDL clicks, key and pad taps after image edits passed with identical state and recording")
 
 
 def game(tool, template, project):
@@ -309,6 +331,7 @@ def game(tool, template, project):
         shutil.copyfile("tests/WindowWatch.cs", project / "WindowWatch.cs")
         shutil.copyfile("tests/WindowImages.cs", project / "WindowImages.cs")
         code = program.read_text(encoding="utf-8")
+        code = code.replace("Controls, CreateSession,", "Controls, (g, t, p) => WindowDriver.Observe(CreateSession(g, t, p)),")
         code = code.replace("        void Step(", """
         if (Environment.GetEnvironmentVariable("PROBE_CLOSE") != null)
             for (int i = 0; i < 36000; i++) { var input = new Input(i == 0); tape!.Append(input); game.Step(input); }
