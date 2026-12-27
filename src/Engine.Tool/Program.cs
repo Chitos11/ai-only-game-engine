@@ -284,10 +284,10 @@ internal static class Program
 
             dotnet publish -c Release -o ../game-build
 
-        SDL is the default. Alt+Enter toggles fullscreen. Disable sync with --vsync false.
+        SDL is the default. Alt+Enter toggles fullscreen. --vsync false disables sync.
         `dotnet run -- play --record round.json`
-        Watch source scenes and images with `dotnet run -- play --data data --watch true`.
-        Use `play --scene data/level.json --watch true` for scenes alone. Edits log to stderr.
+        `dotnet run -- play --data data --watch true` logs source edits to stderr.
+        `play --scene FILE --watch true` for scenes only.
         {{(template == "sunpost" ? "Test saves with ENGINE_SAVE_DIR set to an existing absolute directory.\n" : "")}}
         ## Windows
 
@@ -299,7 +299,7 @@ internal static class Program
         Keep Directory.Build.props, lib and ENGINE-LICENSE.txt. Use *.Windows.cs for desktop code.
 
         V2 checks scene hash, tick rate and seed. Use --scene-mismatch allow only for deliberate edits.
-        For --seed support, add GameCli.LoadWithSeed and seed engine.random.
-        V2 restores the seed automatically.
+        This template has no random resource. To support --seed, supply GameCli.LoadWithSeed and
+        initialize engine.random from the supplied seed. V2 restores it automatically.
         """;
 }
