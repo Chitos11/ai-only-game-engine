@@ -288,6 +288,7 @@ internal static class Program
         `dotnet run -- play --record round.json`
         `dotnet run -- play --data data --watch true`
         `play --scene FILE --watch true` for scenes only.
+        `ui` (opt)
         {{(template == "skyway" ? "" : "Optional `collision --entity ID`.\n")}}{{(template == "sunpost" ? "Use an existing absolute ENGINE_SAVE_DIR for test saves.\n" : "")}}
         ## Windows
 

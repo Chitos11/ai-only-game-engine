@@ -42,6 +42,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     public Action<ComponentRegistry>? RegisterComponents { get; init; }
     /// <summary>Optional headless collision inspection of the game at the selected tick.</summary>
     public Func<TGame, IReadOnlyDictionary<string, string>, object>? Collision { get; init; }
+    public UiProfile<TGame, TInput>? Ui { get; init; }
     public Action<TGame, Recording<TInput>?>? Play { get; init; }
     public WindowCommand<TGame, TInput>? Window { get; init; }
     public InputProfile<TInput>? Controls { get; init; }
@@ -66,11 +67,11 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         {
             var result = Execute(args, diagnostics, error);
             string json = diagnostics.Serialize(result);
-            if (args.FirstOrDefault() is "frame" or "input" or "sound" or "perf" or "scene" or "images" or "assets" or "collision" ||
+            if (args.FirstOrDefault() is "frame" or "input" or "sound" or "perf" or "scene" or "images" or "assets" or "collision" or "ui" ||
                 args.FirstOrDefault() == "validate" && result is JsonObject body && body.ContainsKey("images")) output.Write(json + "\n");
             else output.WriteLine(json);
             if (result is VerificationSummary summary) return summary.ExitCode;
-            return result is Mismatch or TraceComparison { Ok: false } or AssetPage { Ok: false } ? 1 : 0;
+            return result is Mismatch or UiRejected or TraceComparison { Ok: false } or AssetPage { Ok: false } ? 1 : 0;
         }
         catch (GameFailure failure) when (failure.Error is SpriteImageException sprite)
         {
@@ -126,6 +127,11 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             }));
             return 2;
         }
+        catch (UiLayoutException ex)
+        {
+            error.Write(diagnostics.Serialize(new { ok = false, error = ex.Message, ex.Errors }) + "\n");
+            return 2;
+        }
         catch (Exception ex) when (IsInputError(ex))
         {
             error.WriteLine(diagnostics.Serialize(new { ok = false, error = ex.Message, issueGuide = IssueReport.Support }));
@@ -134,7 +140,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     }
 
     private static bool IsInputError(Exception ex) => ex is ArgumentException or IOException or InvalidDataException
-        or JsonException or UnauthorizedAccessException or KeyNotFoundException or SceneLoadException or SoundManifestException or ImageManifestException;
+        or UiLayoutException or JsonException or UnauthorizedAccessException or KeyNotFoundException or SceneLoadException or SoundManifestException or ImageManifestException;
 
     private static bool IsGameError(Exception ex) => ex is not (OutOfMemoryException or GameFailure) &&
         (!IsInputError(ex) || Simulation<TInput>.FailedTick(ex) != null);
@@ -165,7 +171,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             new { ok = true, recording = path, ticks = recording.Ticks, renderer = view.Info };
     }
 
-    private bool CanRender => DrawFrame != null && Render is { Fonts: not null };
+    private bool CanDraw => DrawFrame != null || Ui != null;
+    private bool CanRender => CanDraw && Render is { Fonts: not null };
 
     private string[] RendererNames(bool capture)
     {
@@ -220,7 +227,9 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 commands["diff"] = ["--before", "--after", "--scene", "--replay"];
             }
         }
-        if (DrawFrame != null)
+        if (Ui != null)
+            commands["ui"] = ["--scene", "--replay", "--ticks", "--size", "--name", "--at", "--from", "--limit", "--press", "--record"];
+        if (CanDraw)
             commands["frame"] = ["--scene", "--replay", "--ticks", "--entity", "--name", "--at", "--from", "--limit", "--detail", "--groups"];
         if (CanRender)
             commands["render"] = ["--scene", "--replay", "--ticks", "--out", "--size"];
@@ -328,11 +337,11 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 scene = SceneType == null ? registry?.DescribeScene() : GameJson.Schema(SceneType),
                 replay = Replay<TInput>.Schema(), checks = Checks.Schema(Sounds?.Names),
                 cases = VerificationCase<TInput>.Schema(LoadWithSeed != null, Sounds?.Names) };
-            if (DrawFrame == null && Controls == null && Sounds == null && Images == null && LoadSceneText == null)
+            if (!CanDraw && Controls == null && Sounds == null && Images == null && LoadSceneText == null)
                 return description;
             var result = JsonObject.Create(GameJson.ToElement(description))!;
             if (LoadSceneText != null) result["sceneList"] = SceneList.Schema();
-            if (DrawFrame != null) result["frame"] = FrameQuery.Description;
+            if (CanDraw) result["frame"] = FrameQuery.Description;
             if (commands.ContainsKey("render")) result["fonts"] = GameJson.Schema(Render!.Fonts!);
             if (Controls != null) result["inputBindings"] = InputQuery.Schema();
             if (Images != null) result["images"] = ImageProfile.Schema();
@@ -352,7 +361,11 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             Images?.Load();
         if (command == "scene" && SceneType != null)
             throw new ArgumentException("This game uses a custom format instead of the common scene format.");
-        if (command is "validate" or "play") Controls?.Load();
+        if (command is "validate" or "play")
+        {
+            var state = Controls?.Load();
+            if (state != null) Ui?.Actions.Validate(state);
+        }
 
         if (options.TryGetValue("--cases", out var suite))
         {
@@ -519,7 +532,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             if (recorded != null) diagnostics.CheckGame(recorded, initial!);
             var result = RunGame(game, command, options, replay?.Inputs ?? test?.Inputs ?? [], initial, diagnostics, before,
                 test, observations, perf, watch, audio);
-            return list != null && command is "run" or "inspect" or "snapshot" or "trace" or "frame" or "scene" or "validate" or "collision"
+            return list != null && result is not UiRejected &&
+                command is "ui" or "run" or "inspect" or "snapshot" or "trace" or "frame" or "scene" or "validate" or "collision"
                 ? SceneQuery.WithScene(game, command, result) : result;
         }
         catch (Exception ex) when (IsGameError(ex))
@@ -548,8 +562,20 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             !long.TryParse(count, NumberStyles.None, CultureInfo.InvariantCulture, out ticks))
             throw new ArgumentException("--ticks must be a non-negative integer.");
 
+        var ui = Ui == null ? null : new UiSession<TGame, TInput>(Ui);
+        Action<TGame, Frame2D>? draw = DrawFrame;
+        if (ui != null)
+        {
+            draw = (current, frame) =>
+            {
+                if (DrawFrame != null) DrawFrame(current, frame);
+                else frame.Begin(ui.Canvas.Width, ui.Canvas.Height);
+                ui.Draw(current, frame);
+            };
+        }
         if (command == "validate")
         {
+            ui?.Inspect(game);
             if (Sounds?.Music != null) new SoundLog(Sounds.Names).Select(game.Tick, Sounds.Start(game).Music, audio!);
             // An explicit v1 replay keeps its original response byte for byte.
             int entities = game.World.Entities.Count;
@@ -586,6 +612,12 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             CheckFirstFrame(game);
             using var pending = target == null ? null : new PendingFile(target, "--record");
             using var window = interactive ? OpenWindow(game, sync, diagnostics) : null;
+            if (ui != null)
+            {
+                if (window is not IUiWindow<TGame, TInput> host)
+                    throw new ArgumentException("UI play requires an SDL window.");
+                host.Ui = ui;
+            }
             if (watch != null)
             {
                 if (window is not ISceneWindow<TGame, TInput> editable)
@@ -642,7 +674,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             return index < replay.Length ? replay[index].Input : default;
         }
         if (perf != null)
-            return perf.Measure<TGame, TInput>(game, NextInput, ticks, DrawFrame, diagnostics);
+            return perf.Measure<TGame, TInput>(game, NextInput, ticks, draw, diagnostics);
         if (command is "trace" or "diff")
         {
             var selection = before?.Header.Selection ?? TraceSelection.Parse(options, ticks);
@@ -667,11 +699,14 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             log!.Select(game.Tick, track.Music, assetsForLog!);
             export?.At(game.Tick, track.Music, []);
         }
+        Recording<TInput>? tape = command == "ui" && options.ContainsKey("--record") ? new() : null;
         void Advance(long target)
         {
             while (game.Tick < target && !game.Finished)
             {
-                game.Step(NextInput());
+                var input = NextInput();
+                game.Step(input);
+                tape?.Append(input);
                 // A rule can corrupt state between requested ticks. Check every CLI update.
                 if (track != null)
                 {
@@ -685,17 +720,22 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         JsonElement State() => GameJson.ToElement(Inspect(game, options.GetValueOrDefault("--entity")));
         if (command == "verify")
         {
-            return Checks.Verify(game, Advance, State, checks, test?.Observe ?? [], observations,
-                DrawFrame == null ? null : () => FrameQuery.Record<TGame, TInput>(game, DrawFrame, out _, Images?.Load()), log);
+            var result = Checks.Verify(game, Advance, State, checks, test?.Observe ?? [], observations,
+                draw == null ? null : () => FrameQuery.Record<TGame, TInput>(game, draw, out _, Images?.Load()), log);
+            if (ui == null || result is Mismatch) return result;
+            var body = JsonObject.Create(GameJson.ToElement(result))!;
+            body["hash"] = game.StateHash();
+            return body;
         }
         Advance(ticks);
+        if (command == "ui") return UiQuery.Read(ui!, game, options, State, NextInput, tape, initial);
         if (command == "collision") return Collision!(game, options);
         if (command == "sound") return log!.Result(game.Tick, assetsForLog!.Music.Count > 0, export?.Finish(game.Tick));
-        if (command == "frame") return FrameQuery.Read<TGame, TInput>(game, DrawFrame!, options, Images?.Load());
+        if (command == "frame") return FrameQuery.Read<TGame, TInput>(game, draw!, options, Images?.Load());
         if (command == "render" || command == "capture" && UsePortable(command, options))
         {
             string image = Path.GetFullPath(path!);
-            var frame = FrameQuery.Record<TGame, TInput>(game, DrawFrame!, out bool hashChecked, Images?.Load());
+            var frame = FrameQuery.Record<TGame, TInput>(game, draw!, out bool hashChecked, Images?.Load());
             var (width, height) = RenderCommand.Size(options.GetValueOrDefault("--size"), frame);
             var current = State();
             var info = Render!.Save(game, frame, width, height, image);
@@ -739,6 +779,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         }
         // Force lazy state enumeration while the current tick is available for diagnostics.
         var state = State();
+        if (ui != null) return new { ok = true, game.TickRate, game.Tick, game.Finished, state, hash = game.StateHash() };
         return new { ok = true, game.TickRate, game.Tick, game.Finished, state };
     }
 }

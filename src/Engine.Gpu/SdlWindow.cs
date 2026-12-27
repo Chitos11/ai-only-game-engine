@@ -19,6 +19,7 @@ public sealed record PlaySession<TGame, TInput>(Func<TGame> Current, Action<Cont
     public Func<string?>? Music { get; init; }
     public Func<bool>? Paused { get; init; }
     public Action<Frame2D, double>? DrawBetweenTicks { get; init; }
+    public Action<string>? WindowButton { get; init; }
     public Action<PointF>? Click { get; init; }
     public Action<PointF?>? Pointer { get; init; }
 }
@@ -40,7 +41,7 @@ public static class SdlWindow
             sounds?.Invoke(), registerImages, sync, warn, registerScene, images?.Load()));
 }
 
-internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>
+internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>, IUiWindow<TGame, TInput>
     where TGame : Simulation<TInput> where TInput : struct
 {
     readonly Size canvas;
@@ -70,6 +71,7 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>
     internal SdlAudio? Audio => audio;
     internal WindowSurface Surface { get; }
     internal Func<TimeSpan> NextFrame { get; set; }
+    public UiSession<TGame, TInput>? Ui { private get; set; }
     public TGame Game => session?.Current() ?? initial;
     public string Driver => Surface.Driver;
     public string Device => Surface.Device;
@@ -133,6 +135,7 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>
                     if ((EventType)ev.Type == EventType.WindowMinimized) minimized = true;
                     else focused = false;
                     click = null;
+                    Ui?.Layout.Cancel();
                     input.Reset();
                     clock.Reset();
                     break;
@@ -150,6 +153,10 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>
                     break;
                 case EventType.MouseButtonDown when focused && !minimized && ev.Button.Button == ButtonLeft:
                     click = Surface.Pointer(new(ev.Button.X, ev.Button.Y), canvas);
+                    Ui?.Layout.PointerDown(click);
+                    break;
+                case EventType.MouseButtonUp when focused && !minimized && ev.Button.Button == ButtonLeft:
+                    Ui?.Layout.PointerUp(Surface.Pointer(new(ev.Button.X, ev.Button.Y), canvas));
                     break;
                 case EventType.GamepadAdded: pads.Connect(ev.GDevice.Which); break;
                 case EventType.GamepadRemoved: pads.Disconnect(ev.GDevice.Which); break;
@@ -187,6 +194,8 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>
     public void Play(Recording<TInput>? tape)
     {
         session ??= start(initial, tape, name => audio?.Play(name));
+        Ui?.Actions.Validate(input.State);
+        Ui?.Refresh(Game);
         if (audio != null) audio.Mixer.Levels = session.Levels;
         SyncAudio();
         watch.Restart();
@@ -207,6 +216,7 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>
                 }
                 else
                 {
+                    Ui?.Layout.Cancel();
                     // Replay uses Simulation.Step directly. No live input, sound rules or catch-up time.
                     if (focused && !minimized)
                     {
@@ -247,6 +257,7 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>
                     input.State.ClearEdges();
                     clock.Reset();
                     click = null;
+                    Ui?.Layout.Cancel();
                     session.Restart();
                     SyncAudio();
                     break;
@@ -254,7 +265,9 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>
                 session.Pointer?.Invoke(Surface.Pointer(canvas));
                 if (click is { } point) session.Click?.Invoke(point);
                 click = null;
-                session.Step(input.State, profile.Resolve(input.State));
+                var resolved = profile.Resolve(input.State);
+                if (Ui != null) resolved = Ui.Tick(Game, input.State, resolved, session.WindowButton);
+                session.Step(input.State, resolved);
                 SyncAudio();
             }
             audio?.Pump();
@@ -263,6 +276,7 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>
             if (session.DrawBetweenTicks is { } draw && (Game.Scene == null || Game.Tick != Game.SceneStartTick))
                 draw(frame, clock.Fraction);
             else session.DrawFrame(Game, frame);
+            Ui?.Draw(Game, frame, Surface.Pointer(canvas));
             frame.End();
             if (!Surface.Present(frame)) Delay(4);
             else if (syncRequested && Vsync)

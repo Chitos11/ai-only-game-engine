@@ -324,6 +324,7 @@ PROBES = {"random": 600, "physics": 600, "camera": 600}
 
 
 def trace_cases():
+    yield "shop", 10, True
     yield "collision", 6, True
     for name, runs in GAMES.items():
         for key, (tick, _) in runs.items():
@@ -338,7 +339,10 @@ def record(folder):
     build(probe)
     for name, tick, _ in trace_cases():
         target = folder / f"{name}.jsonl"
-        if name == "collision":
+        if name == "shop":
+            from check_ui import record_shop
+            result = record_shop(target)
+        elif name == "collision":
             from check_collision import record_collision
             result = record_collision(target)
         elif name in PROBES:
@@ -365,6 +369,9 @@ def record(folder):
 
 
 def compare(before, after):
+    layout = "shop-layout.jsonl"
+    require((before / layout).read_bytes() == (after / layout).read_bytes(), "Shop button bounds differ")
+    print("Shop button bounds matched at four sizes with the dialog open and closed")
     app = binary(Path("samples/Relay"), "Relay")
     for name, tick, required in trace_cases():
         file = f"{name}.jsonl"
