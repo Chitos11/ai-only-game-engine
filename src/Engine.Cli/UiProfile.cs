@@ -35,6 +35,7 @@ internal sealed class UiSession<TGame, TInput>(UiProfile<TGame, TInput> profile)
     private UiLayout? layout;
     public UiLayout Layout => layout ??= UiLayout.Parse(File.ReadAllText(GameData.Resolve(profile.File)));
     public CanvasView? View { get; set; }
+    public string? Reveal { get; init; }
     public Size Canvas => View?.Canvas ?? profile.Canvas;
     public UiActions Actions => profile.Actions;
 
@@ -44,6 +45,7 @@ internal sealed class UiSession<TGame, TInput>(UiProfile<TGame, TInput> profile)
         profile.Bind(game, Layout);
         if (View is { } view) Layout.ArrangeCanvas(view.Canvas);
         else Layout.Arrange(size ?? Canvas);
+        if (Reveal != null) Layout.Reveal(Reveal);
     }
 
     public string Inspect(TGame game, Size? size = null)

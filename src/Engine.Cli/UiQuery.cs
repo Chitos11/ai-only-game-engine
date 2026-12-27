@@ -1,6 +1,8 @@
 using System.Drawing;
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Engine.Core;
 
 namespace Engine.Cli;
@@ -8,6 +10,8 @@ namespace Engine.Cli;
 internal sealed record UiRejected(string Name, string Reason, long Tick, string Hash, bool WindowOnly)
 {
     public bool Ok => false;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Hint => Reason == "scrolledOut" ? $"Use --reveal {Name} before pressing." : null;
 }
 
 internal static class UiQuery
@@ -27,11 +31,19 @@ internal static class UiQuery
             size = new(width, height);
         }
         string hash = ui.Inspect(game, size);
+        // A named lookup can bind an extra row outside Inspect's visible page.
+        UiElement Lookup(string key)
+        {
+            var element = ui.Layout[key];
+            if (element.Row != null && !element.Visible && game.StateHash() != hash)
+                throw new InvalidDataException("UI binding changed the game state.");
+            return element;
+        }
         if (options.TryGetValue("--press", out string? name))
         {
             if (options.Keys.Any(k => k is "--name" or "--at" or "--from" or "--limit"))
                 throw new ArgumentException("Use --press separately from list filters.");
-            var button = ui.Layout[name];
+            var button = Lookup(name);
             string? reason = button.Reason ?? (button.WindowOnly ? "windowOnly" : game.Finished ? "finished" : null);
             if (reason != null) return new UiRejected(name, reason, game.Tick, hash, button.WindowOnly);
             string? target = options.GetValueOrDefault("--record");
@@ -53,7 +65,7 @@ internal static class UiQuery
             return new { ok = true, name, game.Tick, input, beforeHash = hash, hash = final, changed };
         }
         if (tape != null) throw new ArgumentException("--record requires --press.");
-        return List(ui.Layout, options, size, game.Tick, hash);
+        return List(ui.Layout, options, size, game.Tick, hash, options.TryGetValue("--name", out var filter) ? Lookup(filter) : null);
     }
 
     // Match the game's public inspection view, including added or removed top-level fields.
@@ -72,7 +84,8 @@ internal static class UiQuery
         return changes;
     }
 
-    private static object List(UiLayout layout, Dictionary<string, string> options, Size size, long tick, string hash)
+    private static object List(UiLayout layout, Dictionary<string, string> options, Size size, long tick, string hash,
+        UiElement? filter)
     {
         int Number(string key, int fallback)
         {
@@ -84,7 +97,7 @@ internal static class UiQuery
         int from = Number("--from", 0), limit = Number("--limit", 100);
         if (limit == 0) throw new ArgumentException("--limit must be positive.");
         IEnumerable<UiElement> items = layout.Elements;
-        if (options.TryGetValue("--name", out var filter)) items = [layout[filter]];
+        if (filter != null) items = [filter];
         PointF? point = null;
         if (options.TryGetValue("--at", out var at))
         {
@@ -94,7 +107,7 @@ internal static class UiQuery
                 throw new ArgumentException("--at requires finite coordinates x,y.");
             var p = new PointF(x, y);
             point = p;
-            items = items.Reverse().Where(item => item.Visible && ((RectangleF)item.Bounds).Contains(p));
+            items = items.Reverse().Where(item => item.Visible && ((RectangleF)(item.Row == null ? item.Bounds : item.VisibleBounds)).Contains(p));
         }
         var hit = layout.HitTest(point);
         var all = items.ToArray();
@@ -107,11 +120,20 @@ internal static class UiQuery
                 item.Visible, item.Enabled, item.WindowOnly, canPress = reason == null, reason };
         }).ToArray();
         int remaining = Math.Max(0, all.Length - from - elements.Length);
-        return new
+        var result = new
         {
             ok = true, tick, hash, size.Width, size.Height, total = layout.Elements.Count, matched = all.Length,
             from, limit, remaining, next = remaining > 0 ? $"--from {from + elements.Length} --limit {limit}" : null,
             elements
         };
+        if (layout.Lists.Length == 0) return result;
+        var body = JsonObject.Create(GameJson.ToElement(result))!;
+        body["lists"] = JsonArray.Create(GameJson.ToElement(layout.Lists.Select(list => new
+        {
+            list.Owner.Name, total = list.Keys.Count, list.Offset,
+            firstKey = list.First < list.Stop ? list.Keys[list.First] : null,
+            lastKey = list.First < list.Stop ? list.Keys[list.Stop - 1] : null
+        })));
+        return body;
     }
 }

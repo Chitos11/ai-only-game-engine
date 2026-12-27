@@ -24,12 +24,26 @@ public sealed class UiElement
     public bool Pressed { get; internal set; }
     public bool CanPress => Reason == null;
     public string? Reason { get; internal set; } = "unarranged";
+    public Rectangle VisibleBounds { get; internal set; }
+    internal UiRow? Row;
+    internal UiList? List, Thumb;
+    internal string? Field;
+    internal Lettering? Caption;
+    internal Layer? ClipLayer;
     internal bool Show = true, Enable = true;
+    internal void Bind(string text, bool visible, bool enabled, bool windowOnly)
+    {
+        if (windowOnly && Kind != "button") throw new ArgumentException($"'{Name}' is not a button.");
+        Text = text;
+        Show = visible;
+        Enable = enabled;
+        WindowOnly = windowOnly;
+    }
     internal bool Horizontal, Blocks;
     internal int X, Y, Padding, Gap;
     internal UiLength Width, Height;
     internal string Anchor = "topLeft", Align = "start";
-    internal readonly Dictionary<string, string> Next = new(StringComparer.Ordinal);
+    internal Dictionary<string, string> Next = new(StringComparer.Ordinal);
     internal readonly List<UiElement> Children = [];
 }
 
@@ -37,40 +51,40 @@ public sealed class UiElement
 public sealed partial class UiLayout
 {
     internal const int MaxPixels = 1_000_000;
-    private readonly UiElement[] elements;
+    private readonly UiElement root;
+    private readonly List<UiElement> elements = [];
+    private readonly Dictionary<string, UiElement> visibleFields = new(StringComparer.Ordinal);
+    internal readonly UiList[] Lists;
     private readonly Dictionary<string, UiElement> names;
     private Rectangle screen;
 
     private UiLayout(UiElement[] elements, Dictionary<string, UiElement> names)
     {
-        this.elements = elements;
+        root = elements[0];
+        Lists = elements.Select(e => e.List).OfType<UiList>().ToArray();
+        this.elements.AddRange(elements);
         this.names = names;
-        Elements = Array.AsReadOnly(elements);
+        Elements = this.elements.AsReadOnly();
     }
 
     public IReadOnlyList<UiElement> Elements { get; }
-    public UiElement this[string name] => names.TryGetValue(name, out var element) ? element :
-        throw new ArgumentException($"Unknown UI element '{name}'. Try " +
+    public UiElement this[string name] => names.GetValueOrDefault(name) ?? visibleFields.GetValueOrDefault(name) ??
+        FindScrolledItem(name) ?? throw new ArgumentException($"Unknown UI element '{name}'. Try " +
             string.Join(", ", ImageError.Suggestions(name, names.Keys).Take(4)) + ".");
 
     internal void ResetBindings()
     {
-        foreach (var element in elements)
+        foreach (var element in names.Values) element.Bind("", true, true, false);
+        foreach (var list in Lists)
         {
-            element.Text = "";
-            element.Show = element.Enable = true;
-            element.WindowOnly = false;
+            list.Source = UiKeys.Empty;
+            list.Bind = null;
         }
     }
 
     public void Set(string name, string text = "", bool visible = true, bool enabled = true, bool windowOnly = false)
     {
-        var item = this[name];
-        if (windowOnly && item.Kind != "button") throw new ArgumentException($"'{name}' is not a button.");
-        item.Text = text;
-        item.Show = visible;
-        item.Enable = enabled;
-        item.WindowOnly = windowOnly;
+        this[name].Bind(text, visible, enabled, windowOnly);
     }
 
     public void Arrange(Size size)
@@ -84,7 +98,9 @@ public sealed partial class UiLayout
     internal void ArrangeCanvas(Size size)
     {
         screen = new(Point.Empty, size);
-        Place(elements[0], screen, true, true);
+        elements.Clear();
+        visibleFields.Clear();
+        Place(root, screen, true, true);
         UpdateTargets();
     }
 
@@ -121,10 +137,28 @@ public sealed partial class UiLayout
         else if (x is < -500_000_000 or > 500_000_000 || y is < -500_000_000 or > 500_000_000)
             throw new ArgumentException($"UI position for '{item.Name}' is too large.");
         item.Bounds = item.Visible ? new(x, y, w, h) : Rectangle.Empty;
-        if (item.Children.Count == 0) return;
+        elements.Add(item);
+        item.Thumb = null;
+        item.VisibleBounds = Rectangle.Intersect(item.Row?.Clip ?? screen, item.Bounds);
+        if (item.Row != null) visibleFields.Add(item.Name, item);
+        if (item.Children.Count == 0 && item.List == null) return;
         int pad = item.Padding;
         var inner = new Rectangle(Pixel((long)x + pad), Pixel((long)y + pad),
             Math.Max(0, w - 2 * pad), Math.Max(0, h - 2 * pad));
+        if (item.List is { } list)
+        {
+            list.Begin(item.Visible ? Rectangle.Intersect(inner, screen) : Rectangle.Empty);
+            for (int index = list.First; index < list.Stop; index++)
+            {
+                var copy = list.Materialize(index, out var slot);
+                Place(copy.Root, slot, item.Visible, item.Enabled);
+                copy.End = elements.Count;
+            }
+            list.End = elements.Count;
+            elements[^1].Thumb = list;
+            list.Finish();
+            return;
+        }
         if (item.Kind != "stack")
         {
             foreach (var child in item.Children) Place(child, inner, item.Visible, item.Enabled);
@@ -165,25 +199,38 @@ public sealed partial class UiLayout
     {
         foreach (var item in elements)
         {
-            if (!item.Visible || item.Bounds.Width == 0 || item.Bounds.Height == 0) continue;
-            using var group = frame.Group(name: item.Name);
-            if (paint?.Invoke(frame, item) == true) continue;
-            if (item.Kind is "box" or "stack")
-                frame.Rectangle(item.Bounds, Color.FromArgb(25, 37, 57));
-            else
+            if (item.Visible && item.Bounds.Width > 0 && item.Bounds.Height > 0)
             {
-                if (item.Kind == "button")
-                {
-                    var fill = !item.Enabled ? Color.FromArgb(52, 64, 82) :
-                        item.Pressed ? Color.FromArgb(12, 84, 94) :
-                        item.Hovered ? Color.FromArgb(12, 129, 135) : Color.FromArgb(20, 94, 113);
-                    frame.Rectangle(item.Bounds, fill);
-                    if (item.Focused) frame.Rectangle(item.Bounds, Color.FromArgb(255, 204, 100), 2);
-                }
-                if (item.Text.Length != 0)
-                    frame.Text(item.Text, item.Bounds, "Segoe UI", Math.Min(20, item.Bounds.Height * .65f),
-                        item.Enabled ? Color.White : Color.LightSlateGray, item.Kind == "button");
+                using var group = frame.ElementGroup(item.Name, item.Row?.Clip, ref item.ClipLayer);
+                if (paint?.Invoke(frame, item) != true) DrawDefault(frame, item);
+            }
+            if (item.Thumb is { } list && list.Thumb() is { Width: > 0, Height: > 0 } bar)
+            {
+                using var group = frame.ElementGroup(list.Owner.Name, null, ref list.Owner.ClipLayer);
+                frame.Rectangle(bar, Color.FromArgb(180, 215, 228));
             }
         }
+    }
+
+    private static void DrawDefault(Frame2D frame, UiElement item)
+    {
+        if (item.Kind is "box" or "stack" or "list")
+        {
+            frame.Rectangle(item.Bounds, Color.FromArgb(25, 37, 57));
+            return;
+        }
+        if (item.Kind == "button")
+        {
+            var fill = !item.Enabled ? Color.FromArgb(52, 64, 82) :
+                item.Pressed ? Color.FromArgb(12, 84, 94) :
+                item.Hovered ? Color.FromArgb(12, 129, 135) : Color.FromArgb(20, 94, 113);
+            frame.Rectangle(item.Bounds, fill);
+            if (item.Focused) frame.Rectangle(item.Bounds, Color.FromArgb(255, 204, 100), 2);
+        }
+        if (item.Text.Length == 0) return;
+        float size = Math.Min(20, item.Bounds.Height * .65f);
+        if (item.Caption is not { } caption || caption.Size != size || caption.Value != item.Text)
+            item.Caption = new(item.Text, "Segoe UI", size, item.Kind == "button", Alignment.Center, false);
+        frame.Caption(item.Caption, item.Bounds, item.Enabled ? Color.White : Color.LightSlateGray);
     }
 }

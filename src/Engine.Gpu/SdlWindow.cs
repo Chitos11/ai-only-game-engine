@@ -172,6 +172,11 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>, IU
                         case WindowAction.Fullscreen: Surface.ToggleFullscreen(); break;
                     }
                     break;
+                case EventType.MouseWheel when focused && !minimized && Ui != null:
+                    var wheel = ev.Wheel;
+                    float sign = wheel.Direction == MouseWheelDirection.Flipped ? -1 : 1;
+                    Ui.Layout.Wheel(Pointer(new(wheel.MouseX, wheel.MouseY)), wheel.X * sign, wheel.Y * sign);
+                    break;
                 case EventType.MouseButtonDown when focused && !minimized && ev.Button.Button == ButtonLeft:
                     click = Pointer(new(ev.Button.X, ev.Button.Y));
                     Ui?.Layout.PointerDown(click);

@@ -26,7 +26,7 @@ Edit `data/input.json` in any template and run `dotnet run -- input --keys D,Spa
 
 Use [render](docs/offscreen-gpu.md#save-a-png) with any template to inspect a visual edit. Choose an unused PNG name and check the JSON warnings. On Linux use a Vulkan driver such as Mesa lavapipe. The generated folder includes Noto Sans KR, the SDL notices and both x64 runtimes. Keep them when moving the project.
 
-Set `GameCli.Ui` for [button layout, focus and replayable clicks](docs/ui.md). Query the layout with `ui` and press a button by name with `ui --press NAME`. For 2D movement and line of sight, set `GameCli.Collision` and use the [collision queries](docs/collision-2d.md).
+Set `GameCli.Ui` for [button layout, focus and replayable clicks](docs/ui.md). Query the layout with `ui` and press a button by name with `ui --press NAME`. See [how to expand the canvas to the window's aspect ratio](docs/ui.md#expand-the-shop-to-the-window) for a 2D example. For 2D movement and line of sight, set `GameCli.Collision` and use the [collision queries](docs/collision-2d.md).
 
 All four templates support [headless screen queries](docs/platforms.md#query-a-frame). Start with `frame --groups true`, then use `--entity ID` or `--name NAME` with `--detail true` for geometry and styles. Add [screen checks](docs/platforms.md#verify-a-frame) to `verify` to catch UI regressions. SKYWAY presents its 3D scene as one image.
 

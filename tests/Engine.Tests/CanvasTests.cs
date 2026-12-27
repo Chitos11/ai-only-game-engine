@@ -208,6 +208,43 @@ public sealed class CanvasTests(ITestOutputHelper log)
         }
     }
 
+    [Theory]
+    [InlineData("fixed", 3)]
+    [InlineData("fixedHeight", 3)]
+    [InlineData("adaptive", 0)]
+    [InlineData("legacy", 0)]
+    public void ValidateTriesBothExpansionAxesWithoutAWindow(string mode, int expected)
+    {
+        var sizes = new List<Size>();
+        var cli = new GameCli<Demo, Input>
+        {
+            DefaultScene = Path.Combine(AppContext.BaseDirectory, "starter/level.json"),
+            Expansion = mode == "legacy" ? null : Expand,
+            Load = file => new Demo(File.ReadAllText(file)), Inspect = (game, id) => game.Snapshot(id),
+            DrawFrame = (_, frame) =>
+            {
+                var size = frame.CanvasSize;
+                sizes.Add(size);
+                frame.Begin(mode == "fixed" ? Basis.Width : size.Width,
+                    mode == "adaptive" ? size.Height : Basis.Height);
+            }
+        };
+        var error = new StringWriter();
+        Assert.Equal(expected, cli.Run(["validate"], new StringWriter(), error));
+        if (mode == "legacy") Assert.Empty(sizes);
+        else if (mode == "adaptive")
+        {
+            Assert.Equal(2, sizes.Count);
+            Assert.Contains(sizes, s => s.Width > Basis.Width);
+            Assert.Contains(sizes, s => s.Height > Basis.Height);
+        }
+        else
+        {
+            Assert.Contains("800x450", error.ToString());
+            Assert.Contains($"expected {sizes[^1].Width}x{sizes[^1].Height}", error.ToString());
+        }
+    }
+
     [Fact]
     public void SteadyViewAndHitTestingAllocateNothing() => AllocationCheck.Zero(() =>
     {

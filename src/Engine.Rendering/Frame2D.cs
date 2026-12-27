@@ -49,6 +49,7 @@ public sealed class Frame2D
 {
     private readonly List<DrawCommand> _commands = [];
     private Scope? _scope;
+    private Scope? _element;
     private bool _recording;
 
     internal CanvasView? View { get; set; }
@@ -92,11 +93,18 @@ public sealed class Frame2D
     private sealed class Scope(Frame2D owner, Scope? previous, string scopeKind, Layer? layer,
         string? entity, string? name) : IDisposable
     {
-        public int Index { get; } = owner.Count;
+        public int Index { get; private set; } = owner.Count;
         public string Field => scopeKind;
-        public Layer? Layer { get; } = layer ?? previous?.Layer;
+        public Layer? Layer { get; private set; } = layer ?? previous?.Layer;
         public string? Entity { get; } = entity ?? previous?.Entity;
-        public string? Name { get; } = name ?? previous?.Name;
+        public string? Name { get; private set; } = name ?? previous?.Name;
+
+        public void Reopen(string label, Layer? clip)
+        {
+            Index = owner.Count;
+            Name = label;
+            Layer = clip;
+        }
 
         public void Dispose()
         {
@@ -122,6 +130,24 @@ public sealed class Frame2D
             };
         return Push("group", style, entity, name);
     }
+
+    // The layout owns this scope and disposes it before the next sibling. Never reuse
+    // public Group handles or mutate layers referenced by previously recorded commands.
+    internal IDisposable ElementGroup(string name, Rectangle? clip, ref Layer? cached)
+    {
+        CheckRecording();
+        var parent = _scope?.Layer;
+        if (clip is { } bounds && (cached?.Clip != (RectangleF)bounds || cached.Parent != parent))
+            cached = new(parent, Matrix3x2.Identity, bounds, null);
+        var layer = clip.HasValue ? cached : parent;
+        if (_scope != null) return Push("group", layer, name: name);
+        _element ??= new(this, null, "group", null, null, null);
+        _element.Reopen(name, layer);
+        return _scope = _element;
+    }
+
+    internal void Caption(Lettering text, RectangleF box, Color color) =>
+        Add(new(Shape.Text, box, color) { Text = text });
 
     public IDisposable Clip(RectangleF box)
     {

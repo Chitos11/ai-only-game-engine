@@ -240,6 +240,9 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         }
         if (CanRender)
             commands["render"] = ["--scene", "--replay", "--ticks", "--out", "--size"];
+        if (Ui != null)
+            foreach (var name in new[] { "ui", "frame", "render", "verify" })
+                if (commands.TryGetValue(name, out var flags)) commands[name] = [.. flags, "--reveal"];
         if (Collision != null)
             commands["collision"] = ["--scene", "--replay", "--ticks", "--entity", "--ray", "--layer", "--exclude", "--from", "--limit"];
         if (Controls != null) commands["input"] = ["--keys", "--stick", "--input"];
@@ -388,9 +391,10 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
 
         if (options.TryGetValue("--cases", out var suite))
         {
-            if (options.Keys.Any(key => key is not ("--cases" or "--case" or "--start-scene" or "--data" or "--size")))
+            if (options.Keys.Any(key => key is not ("--cases" or "--case" or "--start-scene" or "--data" or "--size" or "--reveal")))
                 throw new ArgumentException("Use --cases only with --case NAME or --start-scene NAME.");
-            return VerifyCases(suite, options.GetValueOrDefault("--case"), options.GetValueOrDefault("--start-scene"), diagnostics.View);
+            return VerifyCases(suite, options.GetValueOrDefault("--case"), options.GetValueOrDefault("--start-scene"),
+                diagnostics.View, options.GetValueOrDefault("--reveal"));
         }
         if (options.ContainsKey("--case")) throw new ArgumentException("--case requires --cases FILE.");
 
@@ -431,7 +435,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         return StartGame(command, options, diagnostics, requestedSeed, watchOutput: watch ? error : null);
     }
 
-    private VerificationSummary VerifyCases(string path, string? selected, string? start, CanvasView? view)
+    private VerificationSummary VerifyCases(string path, string? selected, string? start, CanvasView? view, string? reveal)
     {
         var cases = VerificationCase<TInput>.Read(path, selected, LoadWithSeed != null, Sounds?.Names);
         var results = new JsonObject[cases.Length];
@@ -440,6 +444,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         {
             var test = cases[i];
             if (start != null) test.Options.TryAdd("--start-scene", start);
+            if (reveal != null) test.Options.Add("--reveal", reveal);
             var diagnostics = new ReplayDiagnostics { View = view };
             var observations = test.Observe.Length > 0 ? new JsonArray() : null;
             JsonObject row;
@@ -465,6 +470,12 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                     var retry = row["retry"]!.AsArray();
                     retry.Add("--start-scene");
                     retry.Add(start);
+                }
+                if (reveal != null)
+                {
+                    var retry = row["retry"]!.AsArray();
+                    retry.Add("--reveal");
+                    retry.Add(reveal);
                 }
                 if (view is { Window: var window })
                 {
@@ -601,11 +612,26 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             throw new ArgumentException("--ticks must be a non-negative integer.");
 
         var fitted = diagnostics.View ?? Expansion?.Fit(Expansion.Basis);
-        var ui = Ui == null ? null : new UiSession<TGame, TInput>(Ui) { View = fitted };
+        var ui = Ui == null ? null : new UiSession<TGame, TInput>(Ui)
+            { View = fitted, Reveal = options.GetValueOrDefault("--reveal") };
         var draw = Drawing(fitted, ui);
         if (command == "validate")
         {
             ui?.Inspect(game);
+            if (Expansion is { } expansion && draw != null)
+            {
+                // Record both aspect ratios in memory. No SDL window or graphics device is needed.
+                static int Grow(int axis) => (int)Math.Min(int.MaxValue, 2L * axis);
+                var basis = expansion.Basis;
+                void Probe(System.Drawing.Size window)
+                {
+                    var view = expansion.Fit(window);
+                    if (ui != null) ui.View = view;
+                    FrameQuery.Record<TGame, TInput>(game, Drawing(view, ui)!, out _, Images?.Load());
+                }
+                Probe(new(Grow(basis.Width), basis.Height));
+                Probe(new(basis.Width, Grow(basis.Height)));
+            }
             if (Sounds?.Music != null) new SoundLog(Sounds.Names).Select(game.Tick, Sounds.Start(game).Music, audio!);
             // An explicit v1 replay keeps its original response byte for byte.
             int entities = game.World.Entities.Count;

@@ -267,7 +267,7 @@ the SDL command, the UI profile and the layout. Make just these two edits to `Pr
 From ShopDemo, run `dotnet run -- play` and resize the window. The root already fills
 the canvas. The card and dialog stay centered. Use the same `frame.CanvasSize` before
 `Begin` in a `DrawBetweenTicks` callback if you have one. Passing a different size
-reports both dimensions. Expansion requires a 2D SDL view. Fixed-size 3D scene textures
+reports both dimensions. `validate` records a wide frame and a tall frame in memory to check this. Expansion requires a 2D SDL view. Fixed-size 3D scene textures
 and legacy Windows views cannot expand.
 
 The base canvas stays visible. The smaller ratio of drawable pixels to base units sets
@@ -307,3 +307,184 @@ presses survive if the target is still available. Keep the visible area out of g
 world state, inputs and recordings. Record the resolved action such as `buy`, never the
 window dimensions or the pointer position. Replaying a purchase must give the same state
 hash on every display.
+
+## Build a shop with a scrolling list
+
+Create a fresh starter with `dotnet engine.dll new --template starter --name ListShop --out ListShop`.
+In ListShop, remove `Program.Windows.cs`, keep the project, libraries and fonts, and replace the five
+files below. The shop has 50 kits. Each costs one coin. A purchase records the kit ID, so replay
+does not require a wheel, focus or a particular window size.
+
+### `Program.cs`
+```csharp
+using System.Drawing;
+using Engine.Cli;
+using Engine.Controls;
+using Engine.Core;
+using Engine.Gpu;
+using Engine.Rendering;
+
+readonly record struct Order(string? Kit);
+sealed class Basket
+{
+    public int Coins { get; set; }
+    public string? Last { get; set; }
+}
+
+sealed class Shop : Simulation<Order>
+{
+    public Basket Items => World.GetResource<Basket>();
+    public static readonly string[] Kits = Enumerable.Range(1, 50).Select(i => $"kit-{i:D2}").ToArray();
+    public static void Register(ComponentRegistry r) => r.RegisterResource<Basket>("shop.basket");
+
+    public Shop(string file) : base(60)
+    {
+        Register(Components);
+        LoadScene(File.ReadAllText(file));
+        BindKit = Bind;
+    }
+
+    public Action<UiRow> BindKit { get; }
+    void Bind(UiRow row)
+    {
+        row.Set("title", row.Key);
+        row.Set("buy", "Buy", enabled: Items.Coins > 0);
+    }
+
+    protected override void Update(Order order)
+    {
+        if (order.Kit is not { } id || Items.Coins == 0 || !Kits.Contains(id)) return;
+        Items.Last = id;
+        Items.Coins--;
+    }
+}
+
+static class Program
+{
+    static readonly Size Canvas = new(800, 450);
+    static readonly UiKeys Keys = new(Shop.Kits);
+    static string Data(string name) => Path.Combine(AppContext.BaseDirectory, "data", name + ".json");
+
+    static void Draw(Shop game, Frame2D frame)
+    {
+        var size = frame.CanvasSize;
+        frame.Begin(size.Width, size.Height);
+    }
+
+    static PlaySession<Shop, Order> Start(Shop game, Recording<Order>? tape, Action<string> sound)
+    {
+        void Step(ControlState state, Order input)
+        {
+            tape?.Append(input);
+            game.Step(input);
+        }
+        void Reset()
+        {
+            game = new Shop(Data("level"));
+            tape?.Clear();
+        }
+        return new(() => game, Step, Reset, Draw);
+    }
+
+    static int Main(string[] args)
+    {
+        var controls = new InputProfile<Order>(Data("input"), ["restart", "close"], [], state => default);
+        return new GameCli<Shop, Order>
+        {
+            DefaultScene = Data("level"), Load = file => new Shop(file),
+            RegisterComponents = Shop.Register, Inspect = (game, id) => game.Items,
+            Ui = new(Data("ui"), Canvas,
+                (game, ui) => ui.BindList("kits", Keys, game.BindKit),
+                (name, input) => new Order(Uri.UnescapeDataString(name.Split('/')[1]))),
+            Controls = controls, Expansion = new CanvasExpansion(Canvas), DrawFrame = Draw,
+            Render = Offscreen.Command(),
+            Window = SdlWindow.Command<Shop, Order>("Kit shop", Canvas, controls, Start),
+        }.RunApp(args);
+    }
+}
+```
+
+### `data/level.json`
+```json
+{
+  "format": 1,
+  "resources": { "shop.basket": { "coins": 5, "last": null } },
+  "entities": []
+}
+```
+
+### `data/input.json`
+```json
+{
+  "format": 1,
+  "buttons": {
+    "up": ["Up", "Pad.Up"], "down": ["Down", "Pad.Down"],
+    "left": ["Left", "Pad.Left"], "right": ["Right", "Pad.Right"],
+    "confirm": ["Enter", "Pad.A"], "restart": ["R", "Pad.Y"], "close": ["Escape", "Pad.Back"]
+  },
+  "axes": {}
+}
+```
+
+### `data/ui.json`
+```json
+{
+  "format": 1,
+  "root": { "kind": "box", "name": "background", "children": [
+    { "kind": "list", "name": "kits", "anchor": "center", "width": 600, "height": "80%",
+      "axis": "vertical", "padding": 12, "gap": 6, "itemSize": 42,
+      "item": { "kind": "stack", "axis": "horizontal", "name": "row", "children": [
+        { "kind": "text", "name": "title" },
+        { "kind": "button", "name": "buy", "width": 140 }
+      ] }
+    }
+  ] }
+}
+```
+
+### `data/checks.json`
+```json
+[
+  { "tick": 0, "frame": [
+    { "name": "kits/kit-50/buy", "visible": true,
+      "inside": { "x": 548, "y": 351, "width": 140, "height": 42 },
+      "topAt": { "x": 600, "y": 370 } }
+  ] }
+]
+```
+
+From ListShop, run the following commands. In `play`, use the wheel over the list or move
+with arrows or the D-pad. Enter or Pad.A buys the focused kit. Escape closes the window.
+The bar shows the current position. The first named query returns `scrolledOut`. The last
+two commands should report the same hash and four coins. Choose unused output names.
+
+```sh
+dotnet run -- validate
+dotnet run -- play
+dotnet run -- ui --name kits/kit-50/buy
+dotnet run -- ui --size 1080x1920 --reveal kits/kit-50/buy
+dotnet run -- frame --reveal kits/kit-50/buy --name kits/kit-50/buy
+dotnet run -- render --reveal kits/kit-50/buy --out kits.png
+dotnet run -- verify --reveal kits/kit-50/buy --checks data/checks.json
+dotnet run -- ui --reveal kits/kit-50/buy --press kits/kit-50/buy --record sale.json
+dotnet run -- run --replay sale.json
+```
+
+- Use `axis` set to `vertical` or `horizontal`. Each `item` gets the same positive
+  `itemSize` along that axis, in canvas units. Place a box, stack, text or button
+  inside the slot. The slot and padded list clip drawing and hits. Nested lists
+  and variable item sizes are unsupported.
+- Build a new `UiKeys` only when the keys or their order change. Keys are unique,
+  nonblank, case-sensitive strings. `BindList` calls the row binder for visible
+  slots and on an explicit lookup. Use `row.Key` for identity and `row.Index` for
+  the current zero-based position. Set fields by template name. Cache unchanged
+  strings and callbacks. Keep binders free of side effects.
+- `UiLayout.ItemName(list, key, field)` joins three URI-escaped components with
+  `/`. A key of `iron/ore` becomes `kits/iron%2Fore/buy`. The press callback,
+  frame names and queries share this spelling. Static names cannot shadow an item.
+- `ui` lists only the current page of rows. Its `lists` array gives each list's
+  `name`, `total`, `offset`, `firstKey` and `lastKey`. Use `--reveal LIST/KEY/FIELD`
+  on each command to align a row to the start, clamped at the end. This also works
+  with `verify --cases`. A clipped button only receives hits on its visible part.
+  `UiLayout.Scroll` takes a signed distance in canvas units. Adding or removing
+  earlier rows preserves the leading key and its offset when the range allows it.

@@ -25,7 +25,7 @@ public sealed partial class UiLayout
         private readonly List<UiError> errors = [];
         private readonly Dictionary<string, UiElement> names = new(StringComparer.Ordinal);
         private readonly List<UiElement> elements = [];
-        private readonly List<(UiElement From, string Path, string Target)> links = [];
+        private readonly List<(UiElement From, string Path, string Target, Dictionary<string, UiElement>? Local)> links = [];
 
         public UiLayout Read(JsonElement file)
         {
@@ -37,9 +37,13 @@ public sealed partial class UiLayout
                 errors.Add(new("$.format", null, "Expected 1."));
             file.TryGetProperty("root", out var root);
             Element(root, "$.root");
-            foreach (var (from, path, target) in links)
-                if (!names.TryGetValue(target, out var to) || to.Kind != "button")
+            foreach (var (from, path, target, local) in links)
+                if ((local?.GetValueOrDefault(target) ?? names.GetValueOrDefault(target))?.Kind != "button")
                     errors.Add(new(path, from.Name, $"Unknown button '{target}'."));
+            foreach (var item in elements)
+                if (Parts(item.Name) is { } parts && names.GetValueOrDefault(parts.List)?.List is { } list &&
+                    list.Template.ContainsKey(parts.Field))
+                    errors.Add(new("$.root", item.Name, "Name reserved for a list item."));
             if (errors.Count > 0) throw new UiLayoutException(errors);
             return new(elements.ToArray(), names);
         }
@@ -54,7 +58,7 @@ public sealed partial class UiLayout
             }
         }
 
-        private UiElement? Element(JsonElement node, string path)
+        private UiElement? Element(JsonElement node, string path, Dictionary<string, UiElement>? template = null)
         {
             if (node.ValueKind != JsonValueKind.Object)
             {
@@ -98,10 +102,11 @@ public sealed partial class UiLayout
                 return default;
             }
 
-            string kind = Choice("kind", null, "box", "stack", "text", "button");
+            string kind = Choice("kind", null, "box", "stack", "text", "button", "list");
             HashSet<string> fields = ["kind", "name", "width", "height", "anchor", "x", "y"];
             if (kind is "box" or "stack") fields.UnionWith(["padding", "blocks", "children"]);
             if (kind == "stack") fields.UnionWith(["axis", "gap", "align"]);
+            if (kind == "list") fields.UnionWith(["axis", "padding", "gap", "itemSize", "item"]);
             if (kind == "button") fields.Add("next");
             Fields(node, path, name, fields);
             var blocks = Get("blocks");
@@ -112,14 +117,23 @@ public sealed partial class UiLayout
                 Width = Length("width"), Height = Length("height"),
                 X = Pixels("x", true), Y = Pixels("y", true), Padding = Pixels("padding"), Gap = Pixels("gap"),
                 Blocks = blocks.ValueKind == JsonValueKind.True,
-                Horizontal = kind == "stack" && Choice("axis", null, "horizontal", "vertical") == "horizontal",
+                Horizontal = kind is "stack" or "list" && Choice("axis", null, "horizontal", "vertical") == "horizontal",
                 Align = Choice("align", "start", "start", "center", "end"),
                 Anchor = Choice("anchor", "topLeft", "topLeft", "top", "topRight", "left", "center",
                     "right", "bottomLeft", "bottom", "bottomRight")
             };
             if (string.IsNullOrWhiteSpace(name)) Error("name", "Expected a nonempty name.");
-            else if (!names.TryAdd(name, item)) Error("name", "Duplicate name.");
-            elements.Add(item);
+            else if (!(template ?? names).TryAdd(name, item)) Error("name", "Duplicate name.");
+            if (template == null) elements.Add(item);
+            if (kind == "list")
+            {
+                if (template != null) Error("kind", "Nested lists are not supported.");
+                int extent = Pixels("itemSize");
+                if (extent <= 0) Error("itemSize", "Use one positive fixed item size in pixels for the whole list.");
+                var local = new Dictionary<string, UiElement>(StringComparer.Ordinal);
+                if (Element(Get("item"), path + ".item", local) is { } root)
+                    item.List = new UiList(item, extent, root, local);
+            }
             var next = Get("next");
             if (next.ValueKind == JsonValueKind.Object)
             {
@@ -131,7 +145,7 @@ public sealed partial class UiLayout
                     else
                     {
                         item.Next[p.Name] = p.Value.GetString()!;
-                        links.Add((item, $"{path}.next.{p.Name}", item.Next[p.Name]));
+                        links.Add((item, $"{path}.next.{p.Name}", item.Next[p.Name], template));
                     }
                 }
             }
@@ -141,7 +155,7 @@ public sealed partial class UiLayout
             {
                 int index = 0;
                 foreach (var child in children.EnumerateArray())
-                    if (Element(child, $"{path}.children[{index++}]") is { } parsed) item.Children.Add(parsed);
+                    if (Element(child, $"{path}.children[{index++}]", template) is { } parsed) item.Children.Add(parsed);
             }
             else if (children.ValueKind != JsonValueKind.Undefined) Error("children", "Expected an array.");
             return item;

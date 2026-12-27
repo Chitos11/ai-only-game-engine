@@ -10,10 +10,11 @@ import tempfile
 from check_platform import binary, build, cli, require
 
 
-def shop(tool, project, window=False, expand=False):
+def shop(tool, project, window=False, expand=False, scrolling=False):
     cli(tool, "new", "--template", "starter", "--name", "ShopDemo", "--out", project)
     (project / "Program.Windows.cs").unlink()
-    doc = Path("docs/ui.md").read_text(encoding="utf-8")
+    base, lists = Path("docs/ui.md").read_text(encoding="utf-8").split("## Build a shop with a scrolling list")
+    doc = lists if scrolling else base
     blocks = re.findall(r"^### `([\w./]+)`\n```(?:csharp|json)\n(.*?)\n```", doc, re.M | re.S)
     require({name for name, _ in blocks} == {"Program.cs", "data/level.json", "data/input.json",
                                             "data/ui.json", "data/checks.json"}, "Incomplete shop example")
@@ -32,7 +33,7 @@ def shop(tool, project, window=False, expand=False):
     if window:
         line = next(line for line in source.splitlines() if "Window = SdlWindow.Command" in line)
         hook = line.split(" = ")[1].removesuffix(",")
-        driver = "CanvasWindowDriver" if expand else "UiWindowDriver"
+        driver = "ListWindowDriver" if scrolling else "CanvasWindowDriver" if expand else "UiWindowDriver"
         if expand:
             source = source.replace("tape?.Append(input);", "input = CanvasWindowDriver.Resolve(game, input); tape?.Append(input);")
             source = source.replace("WindowButton = name",
@@ -52,6 +53,7 @@ def record_shop(target):
         result = exercise(app, target)
         expanded = shop(sdk / "engine.dll", Path(temp) / "Expanded", expand=True)
         exercise_expansion(expanded, Path(temp) / "Expanded")
+        exercise_list(sdk / "engine.dll", Path(temp) / "Scrolling")
         return result
 
 
@@ -160,6 +162,7 @@ def window_shop(tool, project):
     require(moved["hash"] == cli(app, "run", *replay)["hash"] == result["hash"], moved)
     print("SDL shop presses matched replay before and after moving buy", result["hash"])
     window_expansion(tool, project.with_name("expanded-window"))
+    window_list(tool, project.with_name("scrolling-window"))
 
 
 def dimensions(result, width, height, cw, ch):
@@ -275,3 +278,82 @@ def window_expansion(tool, project):
         covered(pixels, w, h)
         require(decode(png, w, h) == pixels, f"Window and render RGBA mismatch at {label} {size}")
     print("Expanded SDL shop matched render, resize, device recovery and replay", result["hash"])
+
+
+LAST = "kits/kit-50/buy"
+
+
+def exercise_list(tool, project):
+    app = shop(tool, project, scrolling=True)
+    cli(app, "validate")
+    layout = app.parent / "data/ui.json"
+    checks = app.parent / "data/checks.json"
+    first = cli(app, "ui")
+    initial = first["hash"]
+    require(first["lists"][0]["firstKey"] == "kit-01", first)
+    require(not any(e["name"] == LAST for e in first["elements"]), first)
+    hidden = cli(app, "ui", "--name", LAST)["elements"][0]
+    require(hidden["reason"] == "scrolledOut" and not hidden["canPress"], hidden)
+    refused = cli(app, "ui", "--press", LAST, codes=(1,))
+    require("--reveal" in refused["hint"], refused)
+    reveal = ["--reveal", LAST]
+    for size, width, height in [("1920x1080", 800, 450), ("1080x1920", 800, 1422)]:
+        seen = set()
+        for number in range(1, 51, 7):
+            key = f"kits/kit-{number:02}/buy"
+            page = cli(app, "ui", "--size", size, "--reveal", key)
+            meta, = page["lists"]
+            require(meta["total"] == 50 and page["hash"] == initial, meta)
+            if number == 50:
+                require(meta["lastKey"] == "kit-50", meta)
+            box = next(e["bounds"] for e in page["elements"] if e["name"] == "kits")
+            x, y = box["x"], box["y"]
+            require(0 <= x < x + box["width"] <= width and 0 <= y < y + box["height"] <= height, box)
+            buttons = [e for e in page["elements"] if e["kind"] == "button"]
+            require(any(e["name"] == key and e["canPress"] for e in buttons), buttons)
+            end = None
+            for item in buttons:
+                b = item["bounds"]
+                require(end is None or end <= b["y"], b)
+                end = b["y"] + b["height"]
+                seen.add(item["name"])
+        require(len(seen) == 50, seen)
+    result = cli(app, "verify", *reveal, "--checks", checks)
+    require(result["hash"] == initial, result)
+    cases = project / "scroll.json"
+    cases.write_text(json.dumps([{"name": "shop", "inputs": [{"ticks": 1, "input": {"kit": None}}],
+                                  "checks": json.loads(checks.read_bytes())}]), encoding="utf-8")
+    require(cli(app, "verify", *reveal, "--cases", cases)["results"][0]["hash"] == initial, result)
+    frame = cli(app, "frame", *reveal, "--name", LAST)
+    buy = cli(app, "ui", *reveal, "--name", LAST)["elements"][0]
+    require(frame["commands"][0]["bounds"] == buy["bounds"], frame)
+    tape = project / "sale.json"
+    sale = cli(app, "ui", *reveal, "--press", LAST, "--record", tape)
+    replay = cli(app, "run", "--replay", tape)
+    require(sale["beforeHash"] == initial and sale["hash"] == replay["hash"] and
+            replay["state"] == {"coins": 4, "last": "kit-50"}, replay)
+    doc = json.loads(layout.read_bytes())
+    doc["root"]["children"][0]["y"] = 100
+    layout.write_text(json.dumps(doc), encoding="utf-8")
+    failed = cli(app, "verify", *reveal, "--checks", checks, codes=(1,))
+    require("frame[0]" in str(failed), failed)
+    print("Scrolling shop passed 50 kits in both orientations, reveal, replay and broken layout control")
+
+
+def window_list(tool, project):
+    from check_render import decode, ENV
+    app = shop(tool, project, window=True, scrolling=True)
+    tape = project / "list.json"
+    result = cli(app, "play", "--record", tape)
+    recorded = json.loads(tape.read_bytes())["inputs"]
+    require([s["input"]["kit"] for s in recorded for _ in range(s["ticks"])] == ["kit-50"], recorded)
+    require(result["state"] == {"coins": 4, "last": "kit-50"} and
+            result["hash"] == cli(app, "run", "--replay", tape)["hash"], result)
+    for label, key in [("middle", "kits/kit-04/buy"), ("last", LAST)]:
+        capture, = app.parent.glob(f"{label}-*.rgba")
+        size = capture.stem.split("-")[1]
+        w, h = map(int, size.split("x"))
+        png = project / f"{label}.png"
+        cli(app, "render", "--size", size, "--reveal", key, "--out", png, env=ENV)
+        require(decode(png, w, h) == capture.read_bytes(), f"Scrolled capture differs at {label}")
+    print("SDL wheel, two scrolled captures and replay matched", result["hash"])
