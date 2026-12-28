@@ -185,10 +185,14 @@ a recording. Drafts, selections, caret position and unfinished IME text are loca
 - Use `input` outside lists. Use the same font, size, bold and alignment settings as
   `text` with single-line layout. `textKey` is the translated prompt when the value is empty.
   Overflow checks include prompts. Long values scroll horizontally and clip at the field edges.
-- `ui.Set` supplies the initial value. Click or confirm to edit. Click away to retain a draft,
-  or press Escape to discard it. Disabling or covering the field with a dialog ends editing
-  and retains the draft. Hiding it or restarting discards the draft.
+- `ui.Set` supplies the initial value. `validate`, `ui` and `frame` check visible fields
+  against `maxLength` and `accept` before you click, even when the field is disabled.
+- Click or confirm to edit. Clicking elsewhere keeps the draft. A click, focus loss,
+  gamepad navigation or confirmation, disabling the field or opening a blocking dialog
+  commits the composing text at its original position first. Escape, hiding the field
+  and restarting discard the draft and the unfinished composition together.
 - Use arrows, Home and End with Shift, drag to select, or use Ctrl+A/C/X/V.
+  Starting a composition ends the drag and keeps the selection for the incoming text.
   Backspace and Delete remove one visible character. Enter or gamepad confirm submits.
   A gamepad direction moves focus. Alt+Enter and Alt+F4 retain their window functions.
 - `maxLength` counts grapheme clusters, defaults to 64 and accepts 1 through 65536.
@@ -205,5 +209,5 @@ a recording. Drafts, selections, caret position and unfinished IME text are loca
 1. Run `dotnet run -- play --record korean.json` with a fresh filename and select the Korean keyboard.
 2. Click the name field. Type 한글 slowly and check that the composing part is underlined once.
 3. Resize the window and invoke Hanja candidates. Check the candidate popup beside the caret, then close it.
-4. Finish entering 한글 and press Enter. If the IME takes Enter to confirm a candidate, press it again to submit.
+4. Select all and type 한글 again. While 글 is still underlined, click the Save button next to the name.
 5. Close the window and run `dotnet run -- run --replay korean.json`. Verify the saved name is 한글 exactly once.

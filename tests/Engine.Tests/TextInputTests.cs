@@ -218,6 +218,106 @@ public sealed class TextInputTests(ITestOutputHelper log) : IDisposable
         Assert.True(layout["count"].Focused);
     }
 
+    [Theory]
+    [InlineData("disabled", "한글")]
+    [InlineData("modal", "한글")]
+    [InlineData("escape", null)]
+    [InlineData("hidden", null)]
+    [InlineData("restart", null)]
+    public void EndingCompositionKeepsOrDiscardsTheWholeDraft(string action, string? expected)
+    {
+        var layout = UiLayout.Parse(Form);
+        layout.Set("modal", visible: false);
+        layout.Arrange(new(200, 80));
+        layout.Confirm();
+        var field = layout["name"].Input!;
+        field.Insert("한");
+        field.Compose("글");
+        switch (action)
+        {
+            case "disabled": layout.Set("name", enabled: false); break;
+            case "modal": layout.Set("modal", visible: true); break;
+            case "escape": layout.EndEdit(discard: true); break;
+            case "hidden": layout.Set("root", visible: false); break;
+            case "restart": layout.ResetInputs(); break;
+        }
+        layout.Arrange(new(200, 80));
+        Assert.Null(layout.Editing);
+        Assert.False(field.Composing);
+        Assert.Equal(expected, field.Draft);
+    }
+
+    [Theory]
+    [InlineData("23", "0124")]
+    [InlineData("-1", "014")]
+    public void CompositionRespectsIntegerAndLengthAtTheOriginalCaret(string preedit, string expected)
+    {
+        var layout = UiLayout.Parse(Form);
+        layout.Set("modal", visible: false);
+        layout.Arrange(new(200, 80));
+        layout.Navigate("right");
+        layout.Confirm();
+        var field = layout["count"].Input!;
+        field.Insert("014");
+        field.Move(-1, false);
+        field.Compose(preedit);
+        layout.Navigate("left");
+        Assert.Equal(expected, field.Draft);
+        Assert.False(field.Composing);
+    }
+
+    [Theory]
+    [InlineData("validate", "12345", "tooLong", "maxLength=4")]
+    [InlineData("ui", "1a", "notInteger", "accept=integer")]
+    [InlineData("frame", "12345", "tooLong", "maxLength=4")]
+    public void InvalidValuesAreReportedBeforeClicking(string command, string value, string reason, string rule)
+    {
+        var cli = new GameCli<Demo, Input>
+        {
+            DefaultScene = Level, Load = _ => Game(), Inspect = (g, id) => g.Snapshot(id),
+            Ui = Profile((_, ui) =>
+            {
+                ui.Set("modal", visible: false);
+                ui.Set("count", value);
+            })
+        };
+        using var writer = new StringWriter();
+        // FrameQuery wraps exceptions during drawing as game failures.
+        Assert.Equal(command == "frame" ? 3 : 2, cli.Run([command], writer, writer));
+        var error = JsonSerializer.Deserialize<JsonElement>(writer.ToString()).GetProperty("error").GetString()!;
+        Assert.Contains("count", error);
+        Assert.Contains(reason, error);
+        Assert.Contains(rule, error);
+        Assert.DoesNotContain(value, error);
+    }
+
+    [Fact]
+    public void ValidateVisibleBindingsEvenWhenDisabledOrEditingButSkipHiddenSubtrees()
+    {
+        var game = Game();
+        string value = "abc";
+        bool show = false, parent = true, enabled = false;
+        using var session = new UiSession<Demo, Input>(Profile((_, ui) =>
+        {
+            ui.Set("root", visible: parent);
+            ui.Set("modal", visible: false);
+            ui.Set("count", value, visible: show, enabled: enabled);
+        }));
+        session.Refresh(game);
+        show = true;
+        parent = false;
+        session.Refresh(game);
+        parent = true;
+        Assert.Throws<InvalidDataException>(() => session.Refresh(game));
+        value = "007";
+        enabled = true;
+        session.Refresh(game);
+        session.Layout.BeginEdit(session.Layout["count"]);
+        value = "12345";
+        Assert.Throws<InvalidDataException>(() => session.Refresh(game));
+        Assert.Equal("007", session.Layout["count"].Input!.Draft);
+    }
+
     [Fact]
     public void ClickDragAndSubmissionsUseSnapshotsInTickOrder()
     {
@@ -292,13 +392,15 @@ public sealed class TextInputTests(ITestOutputHelper log) : IDisposable
         Assert.Equal(hash, session.Inspect(game));
     }
 
-    [Fact]
-    public void QuietFieldsAndUnchangedSelectionDoNotAllocate()
+    [Theory]
+    [InlineData("한글")]
+    [InlineData("한글")]
+    public void QuietFieldsAndUnchangedSelectionDoNotAllocate(string binding)
     {
         var game = Game();
         using var session = new UiSession<Demo, Input>(Profile((_, ui) =>
         {
-            ui.Set("name", "한글");
+            ui.Set("name", binding);
             ui.Set("modal", visible: false);
         }));
         var state = Pad();
@@ -324,6 +426,7 @@ public sealed class TextInputTests(ITestOutputHelper log) : IDisposable
                 for (int i = 0; i < 5000; i++) Draw();
                 return GC.GetAllocatedBytesForCurrentThread() - start;
             }, log.WriteLine);
+            Assert.Equal("한글", session.Layout["name"].Text);
         }
     }
 

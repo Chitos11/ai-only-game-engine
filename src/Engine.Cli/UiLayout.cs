@@ -40,6 +40,7 @@ public sealed partial class UiElement
         Visible = visible && Show;
         Enabled = enabled && Enable;
         if (!Visible) Input?.Discard();
+        else Input?.ValidateBinding(Name);
         if (Visible && TextKey != null) _ = Text;
     }
 

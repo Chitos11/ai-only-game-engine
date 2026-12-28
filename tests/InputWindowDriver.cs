@@ -53,15 +53,24 @@ internal static class InputWindowDriver
                 Send(ev);
             }
 
-            void Click(bool outside = false)
+            void Mouse(EventType type, float x)
             {
                 GetWindowSize(window, out int w, out int h);
-                foreach (bool down in new[] { true, false })
+                x *= w / 800f;
+                float y = 165f * h / 450;
+                if (type == EventType.MouseMotion)
+                    Send(new Event { Motion = new() { Type = type, X = x, Y = y } });
+                else
                     Send(new Event { Button = new()
                     {
-                        Type = down ? EventType.MouseButtonDown : EventType.MouseButtonUp,
-                        Down = down, Button = ButtonLeft, X = outside ? 20 : 310f * w / 800, Y = 165f * h / 450
+                        Type = type, Down = type == EventType.MouseButtonDown, Button = ButtonLeft, X = x, Y = y
                     }});
+            }
+
+            void Click(bool outside = false, float x = 310)
+            {
+                Mouse(EventType.MouseButtonDown, outside ? 20 : x);
+                Mouse(EventType.MouseButtonUp, outside ? 20 : x);
             }
 
             // Compare the actual cyan pixels in the submitted frame with SDL's logical window area.
@@ -93,6 +102,152 @@ internal static class InputWindowDriver
                     $"Area {area.X},{area.Y} {area.W}x{area.H} vs pixels {left},{top}..{right},{bottom}");
             }
 
+            IEnumerable<TimeSpan> CheckDrag(UiElement item)
+            {
+                var field = item.Input!;
+                string hash = host.Game.StateHash();
+                foreach (float x in new[] { 430f, 188f })
+                {
+                    Click();
+                    Text("ABCD");
+                    Mouse(EventType.MouseButtonDown, 188);
+                    Mouse(EventType.MouseMotion, 430);
+                    yield return TimeSpan.Zero;
+                    Check(item.Pressed && field.Selected == "ABCD", "Drag before composition");
+                    Text("한", true);
+                    Mouse(EventType.MouseMotion, x);
+                    yield return TimeSpan.Zero;
+                    Check(!item.Pressed && field.Selected == "ABCD" && field.Display == "한", "Drag during composition");
+                    Mouse(EventType.MouseButtonUp, x);
+                    yield return TimeSpan.Zero;
+                    Check(field.Selected == "ABCD" && field.Display == "한", "Release during composition");
+                    Text("한");
+                    yield return TimeSpan.Zero;
+                    Check(field.Draft == "한" && host.Game.StateHash() == hash, "Commit after drag");
+                    Tap(Keycode.Escape);
+                }
+            }
+
+            IEnumerable<TimeSpan> CheckComposition(UiLayout ui, TimeSpan tick)
+            {
+                var item = ui["name"];
+                var field = item.Input!;
+                var desc = new VirtualJoystickDesc
+                {
+                    Version = (uint)Marshal.SizeOf<VirtualJoystickDesc>(), Type = JoystickType.Gamepad,
+                    NAxes = 6, NButtons = 15, AxisMask = 0x3f, ButtonMask = 0x7fff
+                };
+                uint id = AttachVirtualJoystick(in desc);
+                var pad = OpenJoystick(id);
+                Check(id != 0 && pad != 0, "Attach virtual gamepad");
+                void Button(GamepadButton button, bool down)
+                {
+                    Check(SetJoystickVirtualButton(pad, (int)button, down), "Set gamepad button");
+                    UpdateJoysticks();
+                }
+
+                foreach (string action in new[] { "save", "outside", "start", "blur", "confirm", "down" })
+                foreach (bool late in new[] { false, true })
+                {
+                    Click();
+                    Text("한");
+                    Text("글", true);
+                    yield return tick;
+                    Check(field.Draft == "한" && field.Display == "한글", $"Preedit before {action}");
+                    switch (action)
+                    {
+                        case "save": Click(x: 530); break;
+                        case "outside": Click(outside: true); break;
+                        case "start": Click(x: 188); break;
+                        case "blur": Send(new Event { Type = (uint)EventType.WindowFocusLost }); break;
+                        case "confirm": Button(GamepadButton.South, true); break;
+                        case "down": Button(GamepadButton.DPadDown, true); break;
+                    }
+                    yield return tick;
+                    bool saved = action is "save" or "confirm";
+                    void Verify()
+                    {
+                        Check(!field.Composing && field.Draft == (saved ? null : "한글") &&
+                            host.Game.Order.Name == (saved ? "한글" : ""), $"Lost or repeated text on {action}, late={late}");
+                        if (action == "start") Check(field.Cursor == 0, "Caret after click");
+                        if (action == "down") Check(ui["quantity"].Focused, "Gamepad focus");
+                    }
+                    Verify();
+                    if (action == "confirm") Button(GamepadButton.South, false);
+                    if (action == "down") Button(GamepadButton.DPadDown, false);
+                    if (late)
+                    {
+                        Text("", true);
+                        Text("글");
+                    }
+                    yield return tick;
+                    Verify();
+                    if (action is "start" or "blur")
+                    {
+                        // A fresh keystroke can legitimately produce the same character.
+                        Tap(Keycode.R);
+                        Text("글");
+                        yield return tick;
+                        Check(field.Draft == (action == "start" ? "글한글" : "한글글"), "Fresh repeated text");
+                        Tap(Keycode.Escape);
+                    }
+                    Tap(Keycode.R);
+                    yield return tick;
+                    Check(field.Draft == null && host.Game.Order.Name == "", "Reset composition case");
+                }
+                CloseJoystick(pad);
+                Check(DetachVirtualJoystick(id), "Detach gamepad");
+            }
+
+            IEnumerable<TimeSpan> CheckKeys(UiLayout ui, TimeSpan tick)
+            {
+                var item = ui["name"];
+                var field = item.Input!;
+                foreach (string cancel in new[] { "cleared", "key", "click" })
+                {
+                    Click();
+                    Text("가");
+                    Text("나", true);
+                    Tap(Keycode.Return);
+                    if (cancel == "key") Tap(Keycode.X);
+                    if (cancel == "click") Click();
+                    if (cancel == "cleared")
+                    {
+                        Text("", true);
+                        yield return TimeSpan.Zero;
+                    }
+                    Text("x");
+                    yield return tick;
+                    Check(ui.Editing == item && host.Game.Order.Name == "" &&
+                        field.Draft == (cancel == "click" ? "가나x" : "가x"), $"Stale Enter after {cancel}");
+                    Tap(Keycode.Escape);
+                }
+
+                Click();
+                Text("abc");
+                Tap(Keycode.A, Keymod.Ctrl | Keymod.Alt);
+                Text("ą");
+                yield return tick;
+                Check(field.Draft == "abcą", "AltGr selected text");
+                Tap((Keycode)'ㅁ', Keymod.Ctrl);
+                Tap((Keycode)'ㅊ', Keymod.Ctrl);
+                yield return TimeSpan.Zero;
+                Check(GetClipboardText() == "abcą", "Korean select all / copy");
+                Tap((Keycode)'ㅌ', Keymod.Ctrl);
+                yield return TimeSpan.Zero;
+                Check(field.Draft == "" && GetClipboardText() == "abcą", "Korean cut");
+                Tap((Keycode)'ㅍ', Keymod.Ctrl);
+                yield return TimeSpan.Zero;
+                Check(field.Draft == "abcą", "Korean paste");
+                Tap((Keycode)'ㅁ', Keymod.Ctrl);
+                Text("Z");
+                yield return tick;
+                Check(field.Draft == "Z", "Korean select all");
+                Tap(Keycode.Escape);
+                Tap(Keycode.R);
+                yield return tick;
+            }
+
             IEnumerable<TimeSpan> Steps()
             {
                 var tick = TimeSpan.FromTicks(166667);
@@ -103,6 +258,13 @@ internal static class InputWindowDriver
                 var item = ui["name"];
                 var field = item.Input!;
                 Check(!TextInputActive(window) && item.Focused, "Editor active before confirm");
+                var capture = host.Captured;
+                host.Captured = null;
+                foreach (var elapsed in CheckDrag(item)) yield return elapsed;
+                foreach (var elapsed in CheckComposition(ui, tick)) yield return elapsed;
+                foreach (var elapsed in CheckKeys(ui, tick)) yield return elapsed;
+                host.Captured = capture;
+                game = host.Game;
                 // Exercise a complete submission and restart before recording the IME round.
                 string initial = game.StateHash();
                 Click();
@@ -187,7 +349,7 @@ internal static class InputWindowDriver
                 Text("ㄴ", true);
                 Send(new Event { Type = (uint)EventType.WindowFocusLost });
                 yield return idle;
-                Check(field.Draft == "한名前글" && !field.Composing && !TextInputActive(window), "Blur");
+                Check(field.Draft == "한名前ㄴ글" && !field.Composing && !TextInputActive(window), "Blur");
                 yield return idle;
                 Check(TextInputActive(window), "Restore editing");
                 Tap(Keycode.A, Keymod.Ctrl);
@@ -236,7 +398,7 @@ internal static class InputWindowDriver
             int frames = 0;
             host.NextFrame = () =>
             {
-                if (++frames > 150) throw new Exception("No visible editing frame");
+                if (++frames > 240) throw new Exception("No visible editing frame");
                 foreach (nint ptr in strings) Marshal.FreeCoTaskMem(ptr);
                 strings.Clear();
                 Send(new Event { Type = (uint)EventType.WindowFocusGained });

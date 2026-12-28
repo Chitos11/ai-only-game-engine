@@ -153,6 +153,7 @@ internal sealed partial class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TIn
                     if ((EventType)ev.Type == EventType.WindowMinimized) minimized = true;
                     else focused = false;
                     click = null;
+                    Ui?.Layout.FinishComposition();
                     Ui?.Layout.Cancel();
                     SyncEditor();
                     input.Reset();
@@ -172,6 +173,11 @@ internal sealed partial class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TIn
                 case EventType.KeyDown:
                 case EventType.KeyUp:
                     if (!focused || minimized) break;
+                    if (ev.Key.Type == EventType.KeyDown)
+                    {
+                        pendingEcho = null;
+                        if (ev.Key.Key is not (Keycode.Return or Keycode.KpEnter)) submitAfterCommit = false;
+                    }
                     if (input.Capture(ev.Key, editor != null))
                     {
                         if (editor != null && ev.Key.Type == EventType.KeyDown) EditKey(ev.Key);
@@ -188,7 +194,9 @@ internal sealed partial class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TIn
                     float sign = wheel.Direction == MouseWheelDirection.Flipped ? -1 : 1;
                     Ui.Layout.Wheel(Pointer(new(wheel.MouseX, wheel.MouseY)), wheel.X * sign, wheel.Y * sign);
                     break;
-                case EventType.MouseButtonDown when focused && !minimized && ev.Button.Button == ButtonLeft:
+                case EventType.MouseButtonDown when focused && !minimized:
+                    submitAfterCommit = false;
+                    if (ev.Button.Button != ButtonLeft) break;
                     click = Pointer(new(ev.Button.X, ev.Button.Y));
                     Ui?.Layout.PointerDown(click);
                     SyncEditor();
@@ -210,13 +218,9 @@ internal sealed partial class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TIn
                 case EventType.RenderTargetsReset: Surface.Invalidate(); break;
             }
         }
-        if (submitAfterCommit && editor?.Input is { Composing: false } && committed)
-        {
-            submitAfterCommit = false;
-            Ui!.Layout.Confirm();
-            SyncEditor();
-        }
-        committed = false;
+        // An empty preedit can precede its commit in this pump. Without a
+        // commit it is a cancellation, so a later character must not submit.
+        if (editor?.Input is not { Composing: true }) submitAfterCommit = false;
         return true;
     }
 

@@ -265,7 +265,8 @@ public sealed partial class UiLayout
     {
         Release();
         held = HitTest(point);
-        if (held != Editing) EndEdit();
+        // Finish at the old selection even when repositioning in the same field.
+        EndEdit();
         if (held == null) return;
         held.Pressed = true;
         Focus(held);
@@ -320,18 +321,34 @@ public sealed partial class UiLayout
         Focus(item);
     }
 
+    // SDL also needs to reset its IME when the same field keeps keyboard focus.
+    private string? finishedComposition;
+    internal string? TakeFinishedComposition()
+    {
+        var text = finishedComposition;
+        finishedComposition = null;
+        return text;
+    }
+
+    internal void FinishComposition()
+    {
+        if (Editing?.Input is not { Composing: true } field) return;
+        finishedComposition = field.Composition;
+        field.Insert(finishedComposition);
+    }
+
     internal void EndEdit(bool discard = false)
     {
         if (Editing?.Input is not { } field) return;
         if (discard) field.Discard();
-        else field.Compose("");
+        else FinishComposition();
         Editing = null;
     }
 
     internal void ResetInputs()
     {
         Cancel();
-        EndEdit();
+        EndEdit(discard: true);
         foreach (var item in Inputs) item.Input!.Discard();
     }
 
@@ -349,8 +366,9 @@ public sealed partial class UiLayout
             return;
         }
         if (!field.CanPress) return;
+        FinishComposition();
         var input = field.Input!;
-        if (input.Composing || input.Check(input.Value, out var value) != null) return;
+        if (input.Check(input.Value, out var value) != null) return;
         // Capture the submitted value now. The game may change the binding before the next tick.
         pending.Enqueue(new(target, field, value));
         EndEdit();

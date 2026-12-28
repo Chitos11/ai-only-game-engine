@@ -10,18 +10,22 @@ internal sealed partial class SdlWindow<TGame, TInput>
     where TGame : Simulation<TInput> where TInput : struct
 {
     UiElement? editor;
-    bool submitAfterCommit, committed;
+    bool submitAfterCommit;
+    string? pendingEcho;
     Rectangle? lastArea;
 
     void SyncEditor()
     {
         var target = focused && !minimized ? Ui?.Layout.Editing : null;
-        if (target == editor) return;
-        submitAfterCommit = committed = false;
+        var finished = Ui?.Layout.TakeFinishedComposition();
+        if (target == editor && finished == null) return;
+        if (finished != null) pendingEcho = finished;
+        submitAfterCommit = false;
         lastArea = null;
         if (editor != null)
         {
-            editor.Input!.Compose("");
+            // Clear cancels on Windows but is a no-op on X11 and Wayland.
+            // Stop/start resets the input context even for a same-field click.
             ClearComposition(Surface.Handle);
             StopTextInput(Surface.Handle);
         }
@@ -33,18 +37,32 @@ internal sealed partial class SdlWindow<TGame, TInput>
 
     void TextEvent(Event ev)
     {
-        if (editor?.Input is not { } field) return;
         if ((EventType)ev.Type == EventType.TextEditing)
         {
+            if (editor?.Input is not { } field) return;
             field.Compose(Marshal.PtrToStringUTF8(ev.Edit.Text) ?? "", ev.Edit.Start);
-            if (field.Composing) submitAfterCommit = false;
+            if (field.Composing)
+            {
+                // Preedit replaces the selected span on screen. A drag must no
+                // longer hit-test that shorter display against the old draft.
+                Ui!.Layout.CancelHold();
+                submitAfterCommit = false;
+                pendingEcho = null;
+            }
             return;
         }
-        // The event owns its UTF-8 pointer until SDL pumps the next event. Copy now.
-        if (Marshal.PtrToStringUTF8(ev.Text.Text) is { Length: > 0 } text)
+        // A backend may deliver the text we just committed, even after an empty
+        // editing event. Consume only the next matching commit before new input.
+        var echo = pendingEcho;
+        pendingEcho = null;
+        if (editor == null || Marshal.PtrToStringUTF8(ev.Text.Text) is not { Length: > 0 } text) return;
+        if (echo != null && (echo == text || TextField.Clean(echo) == TextField.Clean(text))) return;
+        editor.Input!.Insert(text);
+        if (submitAfterCommit)
         {
-            field.Insert(text);
-            committed = true;
+            submitAfterCommit = false;
+            Ui!.Layout.Confirm();
+            SyncEditor();
         }
     }
 
@@ -55,9 +73,8 @@ internal sealed partial class SdlWindow<TGame, TInput>
         if (key.Key is Keycode.Return or Keycode.KpEnter)
         {
             if (key.Repeat) return;
-            // Only a forwarded Return requests submission. Never append the preedit:
-            // some backends clear it before the commit, others send the commit first.
-            if (field.Composing) { submitAfterCommit = true; committed = false; }
+            // A forwarded Return must wait for the IME's actual choice of text.
+            if (field.Composing) submitAfterCommit = true;
             else { Ui!.Layout.Confirm(); SyncEditor(); }
             return;
         }
@@ -69,16 +86,17 @@ internal sealed partial class SdlWindow<TGame, TInput>
         if (field.Composing) return;
         if ((key.Mod & Keymod.Ctrl) != 0)
         {
-            if (key.Repeat) return;
-            switch (key.Key)
+            if (key.Repeat || (key.Mod & Keymod.Alt) != 0) return;
+            var shortcut = SdlControls.Keys.GetValueOrDefault(key.Key);
+            switch (shortcut)
             {
-                case Keycode.A: field.SelectAll(); break;
-                case Keycode.C:
-                case Keycode.X:
-                    if (field.Left != field.Right && SetClipboardText(field.Selected) && key.Key == Keycode.X)
+                case "A": field.SelectAll(); break;
+                case "C":
+                case "X":
+                    if (field.Left != field.Right && SetClipboardText(field.Selected) && shortcut == "X")
                         field.Delete(false);
                     break;
-                case Keycode.V: field.Insert(GetClipboardText() ?? ""); break;
+                case "V": field.Insert(GetClipboardText() ?? ""); break;
             }
             return;
         }

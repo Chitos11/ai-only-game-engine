@@ -26,6 +26,7 @@ internal sealed class TextField(int maxLength, bool integer, bool keepEditing)
     public int Right => Math.Max(Anchor, Cursor);
     public string Selected => Value[Offset(Left)..Offset(Right)];
 
+    private string checkedBinding = "", normalizedBinding = "";
     private string? preview;
     private int[] starts = [];
     private int Offset(int i) => i == Count ? Value.Length : starts[i];
@@ -51,15 +52,27 @@ internal sealed class TextField(int maxLength, bool integer, bool keepEditing)
         return StringInfo.ParseCombiningCharacters(text).Length > maxLength ? "tooLong" : null;
     }
 
+    // Bindings reset before every tick and draw. Cache both spellings across resets.
+    public void ValidateBinding(string name)
+    {
+        if (Bound == normalizedBinding) return;
+        if (Bound != checkedBinding)
+        {
+            if (Check(Bound, out var value) is { } reason)
+            {
+                string rule = reason == "tooLong" ? $"maxLength={maxLength}" : "accept=integer";
+                throw new InvalidDataException($"Invalid binding for input '{name}' ({reason}, {rule}).");
+            }
+            checkedBinding = Bound;
+            normalizedBinding = value;
+        }
+        Bound = normalizedBinding;
+    }
+
     public void Begin(string? initial = null)
     {
         if (initial != null) Set(initial, initial.Length);
-        else if (Draft == null)
-        {
-            if (Check(Bound, out var value) is { } reason)
-                throw new InvalidDataException($"Invalid input binding ({reason}).");
-            Set(value, value.Length);
-        }
+        else if (Draft == null) Set(Bound, Bound.Length);
         else Compose("");
     }
 
@@ -131,7 +144,7 @@ internal sealed class TextField(int maxLength, bool integer, bool keepEditing)
         }
     }
 
-    // Preedit replaces the selection only on screen. Only a text input event commits it.
+    // Preedit temporarily replaces the selection on screen without changing the draft.
     public void Compose(string text, int start = -1)
     {
         Composition = text;
