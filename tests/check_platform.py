@@ -331,6 +331,7 @@ PROBES = {"random": 600, "physics": 600, "camera": 600}
 
 
 def trace_cases():
+    yield "patrol", 56, True
     yield "shop", 10, True
     yield "collision", 6, True
     for name, runs in GAMES.items():
@@ -346,7 +347,10 @@ def record(folder):
     build(probe)
     for name, tick, _ in trace_cases():
         target = folder / f"{name}.jsonl"
-        if name == "shop":
+        if name == "patrol":
+            from check_timing import record_timing
+            result = record_timing(target)
+        elif name == "shop":
             from check_ui import record_shop
             result = record_shop(target)
         elif name == "collision":

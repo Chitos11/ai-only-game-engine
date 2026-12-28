@@ -34,6 +34,8 @@ Both systems support `describe`, `validate`, `run`, `verify`, `inspect`, `snapsh
 
 In games with a window use `dotnet run -- play --record round.json` to save a new v2 recording. Replay it on either system with `dotnet run -- run --replay round.json`. Keep the original scene. The bundled v1 input arrays also work. See [recording and replay](docs/hybrid.md#recording-and-replay) for the file format, compatibility checks and seed support.
 
+For a guard with an attack cooldown and a moving platform, see [timers, state transitions and tweens](docs/gameplay-time.md). The example uses `trace` and `inspect` to explain the timing of each attack.
+
 For multiple levels, use a [scene list](docs/scenes.md) with `--scene LIST` and choose an entry point with `--start-scene NAME`.
 
 Use [live editing](docs/scene-watch.md) to change scenes and images in an open SDL window. `play --data data --watch true` replays your inputs after scene changes and swaps images in place.
@@ -151,6 +153,7 @@ $hit = "samples/Relay/data/hit.json"
 - `--entity ID`는 출력 범위만 좁힌다. `--scene 파일`은 모든 명령에서 기본 레벨을 대체한다. 개발 중 [레벨](samples/Relay/data/level.json)을 편집했다면 `--scene samples/Relay/data/level.json`으로 즉시 검사할 수 있다.
 - 명령 성공 시 표준 출력에 JSON 한 줄과 종료 코드 0을 반환한다. 입력 오류는 표준 오류에 JSON과 코드 2를 반환한다. 승패는 `state.status`로 판정한다.
 - [버튼 배치와 조작](docs/ui.md) 예제처럼 `GameCli.Ui`를 연결하면 `ui`로 배치를 조회하고 `ui --press NAME`으로 버튼을 눌러 결과를 기록할 수 있다.
+- [타이머, 상태 전환, 트윈](docs/gameplay-time.md) 예제에서 적의 공격 대기와 발판 이동을 저장하고 `trace`와 `inspect`로 공격 시점과 대기 이유를 확인할 수 있다.
 - [2D 충돌과 시야 검사](docs/collision-2d.md) 예제에서 `GameCli.Collision`을 연결하고 `collision --entity ID`로 접촉과 겹침을 확인하는 방법을 볼 수 있다.
 - [에셋 참조와 조회](docs/assets.md) 예제로 씬에 이미지와 소리 이름을 등록하고 `validate`로 오타를 찾는다. `assets --name NAME`으로 사용처를, `assets --entity ID`로 해당 엔티티의 에셋을 확인한다.
 - `describe`로 레벨과 입력의 구조를 JSON Schema로 조회한다. 수치 범위 등 게임 규칙은 `validate`로 확인한다. `verify`는 체크포인트마다 상태(`expect`), [화면](docs/platforms.md#verify-a-frame)(`frame`), [소리](docs/platforms.md#check-sound-requests)(`sound`) 중 하나 이상을 검사한다. 상태 배열은 길이와 순서도 검사한다. 첫 불일치가 발생하면 표준 출력에 틱, 경로, 기대값, 실제값을 기록하고 코드 1로 종료한다.

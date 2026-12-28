@@ -20,6 +20,8 @@ All `action2d` modules are experimental. Their APIs may change. In particular, `
 
 `PhysicsWorld2D`, `Animator2D`, `GameTime`, `StateMachine` and `ParticleSystem2D` keep runtime state outside `Simulation.World` or in private fields. Each scene in a `SceneSet` has its own world, and `SceneSet.Persistent` is also separate from `Simulation.World`. The `inspect` command does not expose this state automatically. M1-2 snapshots do not include it.
 
+For a game that needs snapshots, use the clock, timer, state transitions and tweens in the engine repository's `docs/gameplay-time.md` example. Store a `GameClock` resource and keep `TickTimer`, `StateValue` and `Tween<T>` fields in registered components. Keep `StateRules` outside the world and run entry and exit logic from its result.
+
 For a named PNG sequence, use `Frame2D.SpriteClip` with `data/images.json` and elapsed simulation ticks. Store the start tick in a registered component to recover the same pose after a snapshot, replay or live scene edit. Use `Animator2D` for a code-defined sequence with markers, speed controls or an intro before a loop. Its playhead lives outside the world. Keep attack windows and other simulation decisions on the game clock so an art edit cannot change the outcome.
 
 To reproduce a particular tick, start the same game and scene at tick 0 and replay the recorded inputs from the beginning. Use the same data, runtime and physics version. A save slot containing room flags alone cannot restore an in-progress simulation.
