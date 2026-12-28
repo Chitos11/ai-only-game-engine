@@ -13,7 +13,7 @@ public sealed partial class FrameDevice
 
     internal sealed partial class FontBook : ITextMeasurer
     {
-        readonly record struct Item(Key Key, Glyph Glyph);
+        readonly record struct Item(Key Key, Glyph Glyph, int Advance);
         readonly List<Item> line = [];
         public readonly List<TextQuad> Quads = [];
 
@@ -23,10 +23,12 @@ public sealed partial class FrameDevice
             return new Key(face, text.Bold && face is { Bold: false }, size, scalar);
         }
 
-        Item Lookup(Face? primary, Lettering text, Vector2 size, int scalar)
+        Item Lookup(Face? primary, Lettering text, Vector2 raster, Vector2 metrics, int scalar)
         {
-            var key = SelectKey(primary, text, size, scalar);
-            return new Item(key, GetGlyph(key));
+            var key = SelectKey(primary, text, raster, scalar);
+            var glyph = GetGlyph(key);
+            int advance = raster == metrics ? glyph.Advance : CachedAdvance(key with { Size = metrics });
+            return new Item(key, glyph, advance);
         }
 
         // Composing jamo before fallback selection lets a font supply the complete syllable.
@@ -50,6 +52,15 @@ public sealed partial class FrameDevice
         // a GPU texture or calls GetGlyphImage. Bound even a changing alphabet.
         readonly Dictionary<Key, int> advances = [];
 
+        static Vector2 CanvasSize(Lettering text) => new(Math.Clamp(text.Size, 1, 1024));
+
+        int CachedAdvance(Key key)
+        {
+            if (advances.TryGetValue(key, out int advance)) return advance;
+            if (advances.Count >= 2048) advances.Clear();
+            return advances[key] = GlyphAdvance(key, out _, out _);
+        }
+
         (int Ascent, int Step) LineMetrics(Face? primary, bool bold, Vector2 size)
         {
             var metrics = primary ?? Find(fallbacks[0], bold)!;
@@ -60,16 +71,14 @@ public sealed partial class FrameDevice
         public TextMetrics Measure(Lettering text, Size box, bool wrap)
         {
             var primary = Find(text.Font, text.Bold);
-            var size = Vector2.Clamp(new Vector2(text.Size), Vector2.One, new Vector2(1024));
+            var size = CanvasSize(text);
             int step = primary == null && fallbacks.Count == 0 ? 0 : LineMetrics(primary, text.Bold, size).Step;
             HashSet<int>? absent = null;
             int Advance(Rune rune)
             {
                 var key = SelectKey(primary, text, size, rune.Value);
                 if (key.Face == null) (absent ??= []).Add(rune.Value);
-                if (advances.TryGetValue(key, out int advance)) return advance;
-                if (advances.Count >= 2048) advances.Clear();
-                return advances[key] = GlyphAdvance(key, out _, out _);
+                return CachedAdvance(key);
             }
             var result = TextBreaker.Measure(Canonical(text.Value), box, wrap, size.X, step, Advance);
             if (primary != null && absent == null) return result;
@@ -101,14 +110,12 @@ public sealed partial class FrameDevice
             bool aligned = swapped || (world.M12 == 0 && world.M21 == 0);
             var scale = new Vector2(new Vector2(world.M11, world.M12).Length(),
                                     new Vector2(world.M21, world.M22).Length());
-            // For layout-managed labels the mask and pen both live in canvas
-            // pixels. Scale the completed geometry, never re-hint the line to fit.
-            var requested = (text.CanvasMetrics ? Vector2.One : scale) * text.Size;
-            if (!aligned && !text.CanvasMetrics) requested = new Vector2(MathF.Round(MathF.Max(requested.X, requested.Y)));
+            var requested = scale * text.Size;
+            if (!aligned) requested = new Vector2(MathF.Round(MathF.Max(requested.X, requested.Y)));
             // Cap only the raster, never the transform or the destination size.
             var size = Vector2.Clamp(requested, Vector2.One, new Vector2(1024));
             var ratio = size / text.Size;
-            bool pixelAligned = aligned && requested == size && (!text.CanvasMetrics || scale == Vector2.One);
+            bool pixelAligned = aligned && requested == size;
 
             // Express the viewport and camera offset along the two glyph axes.
             // Snap after adding it, then remove it because Emit applies world.
@@ -119,54 +126,86 @@ public sealed partial class FrameDevice
                 if (world.M11 < 0 || world.M12 < 0) origin.X = -origin.X;
                 if (world.M21 < 0 || world.M22 < 0) origin.Y = -origin.Y;
             }
-            var (ascent, step) = LineMetrics(primary, text.Bold, size);
+            // Keep line breaks and baselines in canvas units for styled UI.
+            // Only the masks and the final pixel snapping depend on the output.
+            var metrics = text.CanvasMetrics ? CanvasSize(text) : size;
+            var (ascent, step) = LineMetrics(primary, text.Bold, metrics);
             var value = Canonical(text.Value);
             int count = 1;
             foreach (var ch in value) if (ch == '\n') count++;
             var box = command.Box;
             // DrawString centers the complete line spacing, including any external leading.
-            float y = box.Y * ratio.Y + (box.Height * ratio.Y - step * (float)count) / 2 + ascent;
+            float units = text.CanvasMetrics ? 1 : ratio.Y;
+            float y = box.Y * units + (box.Height * units - step * (float)count) / 2 + ascent;
             foreach (var part in value.AsSpan().Split('\n'))
             {
                 var row = value.AsSpan()[part].TrimEnd('\r');
-                var rule = new TextWidth(size.X);
-                float width = Measure(row, text, primary, size, box.Width * ratio.X, rule);
-                Place(text, primary, box, width, y, ratio, rule.Spacing, origin, pixelAligned);
+                var (width, spacing, stretch) = Measure(row, text, primary, size, box.Width,
+                    text.CanvasMetrics, command.UiLabel && !text.CanvasMetrics);
+                Place(text, primary, box, width, y * (text.CanvasMetrics ? ratio.Y : 1),
+                    ratio, spacing, stretch, origin, pixelAligned);
                 y += step;
             }
         }
 
-        float Measure(ReadOnlySpan<char> row, Lettering text, Face? primary, Vector2 size, float width, TextWidth rule)
+        bool FitsCanvas(ReadOnlySpan<char> row, Lettering text, Face? primary, float width)
         {
+            var size = CanvasSize(text);
+            var rule = new TextWidth(size.X);
+            long length = 0;
+            int count = 0;
+            foreach (var rune in row.EnumerateRunes())
+            {
+                int advance = CachedAdvance(SelectKey(primary, text, size, rune.Value));
+                if (!rule.Fits(length, count, advance, width)) return false;
+                length += advance;
+                count++;
+            }
+            return true;
+        }
+
+        (float Width, float Spacing, float Stretch) Measure(ReadOnlySpan<char> row, Lettering text,
+            Face? primary, Vector2 raster, float boxWidth, bool canvas, bool retry)
+        {
+            var metrics = canvas ? CanvasSize(text) : raster;
+            var rule = new TextWidth(metrics.X);
+            float width = canvas ? boxWidth : boxWidth * (raster.X / text.Size);
             line.Clear();
             int length = 0;
             foreach (var rune in row.EnumerateRunes())
             {
-                var item = Lookup(primary, text, size, rune.Value);
-                if (!text.PointAnchor && !rule.Fits(length, line.Count, item.Glyph.Advance, width))
+                var item = Lookup(primary, text, raster, metrics, rune.Value);
+                if (!text.PointAnchor && !rule.Fits(length, line.Count, item.Advance, width))
                 {
+                    // Default UI keeps its original output-size placement unless
+                    // hinting alone would turn a fitting line into an ellipsis.
+                    if (retry && raster != CanvasSize(text) && FitsCanvas(row, text, primary, boxWidth))
+                        return Measure(row, text, primary, raster, boxWidth, canvas: true, retry: false);
+
                     Truncated++;
-                    item = Lookup(primary, text, size, 0x2026);
-                    while (line.Count > 0 && !rule.Fits(length, line.Count, item.Glyph.Advance, width))
+                    item = Lookup(primary, text, raster, metrics, 0x2026);
+                    while (line.Count > 0 && !rule.Fits(length, line.Count, item.Advance, width))
                     {
-                        length -= line[^1].Glyph.Advance;
+                        length -= line[^1].Advance;
                         line.RemoveAt(line.Count - 1);
                     }
-                    if (rule.Fits(length, line.Count, item.Glyph.Advance, width))
+                    if (rule.Fits(length, line.Count, item.Advance, width))
                     {
                         line.Add(item);
-                        length += item.Glyph.Advance;
+                        length += item.Advance;
                     }
                     break;
                 }
                 line.Add(item);
-                length += item.Glyph.Advance;
+                length += item.Advance;
             }
-            return length + Math.Max(0, line.Count - 1) * rule.Spacing;
+            float stretch = canvas ? raster.X / text.Size : 1;
+            float span = length + Math.Max(0, line.Count - 1) * rule.Spacing;
+            return (span * stretch, rule.Spacing, stretch);
         }
 
         void Place(Lettering text, Face? primary, RectangleF box, float width, float baseline, Vector2 ratio,
-            float spacing, Vector2 origin, bool pixelAligned)
+            float spacing, float stretch, Vector2 origin, bool pixelAligned)
         {
             float center = (box.X + box.Width / 2) * ratio.X;
             float half = text.PointAnchor ? 0 : box.Width * ratio.X / 2;
@@ -183,7 +222,7 @@ public sealed partial class FrameDevice
             if (!pixelAligned) start += center;
             float y = MathF.Floor(baseline + origin.Y) - origin.Y;
             int advance = 0, index = 0;
-            foreach (var (key, glyph) in line)
+            foreach (var (key, glyph, step) in line)
             {
                 if (key.Face == null) missing.Add(key.Code);
                 else
@@ -191,13 +230,13 @@ public sealed partial class FrameDevice
                     if (key.Face != primary) substitutions.Add(new(text.Font, key.Face.Name, key.Code));
                     if (key.Synthetic) synthetic.Add(key.Face.Name);
                 }
-                float pen = advance + index * spacing;
+                float pen = (advance + index * spacing) * stretch;
                 float x = anchor + MathF.Round(start + pen);
                 var src = glyph.Source;
                 var dest = new RectangleF((x + glyph.Left) / ratio.X, (y - glyph.Top) / ratio.Y,
                     src.Width / ratio.X, src.Height / ratio.Y);
                 Quads.Add(new(glyph.Page.Image, src, dest, pixelAligned));
-                advance += glyph.Advance;
+                advance += step;
                 index++;
             }
         }

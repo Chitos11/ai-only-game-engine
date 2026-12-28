@@ -43,7 +43,8 @@ internal static class TextBreaker
 {
     private readonly record struct Cell(int Start, int Scalar, long Advance, int Count, int Last)
     {
-        public bool Space => Rune.IsWhiteSpace(new Rune(Scalar));
+        public bool NonBreakingSpace => Scalar is 0x00a0 or 0x202f;
+        public bool Space => !NonBreakingSpace && Rune.IsWhiteSpace(new Rune(Scalar));
         public bool EastAsian => Scalar is >= 0x3040 and <= 0x30ff or >= 0x3400 and <= 0x9fff
             or >= 0xf900 and <= 0xfaff or >= 0xff66 and <= 0xff9f or >= 0x20000 and <= 0x323af;
         public bool Opens => Rune.GetUnicodeCategory(new Rune(Scalar)) is UnicodeCategory.OpenPunctuation
@@ -119,7 +120,8 @@ internal static class TextBreaker
                     int next = i + 1;
                     while (next < cells.Count && cells[next].Space) next++;
                     if (next == cells.Count) { preferred = i; break; }
-                    if (cell.Opens || cells[next].Closes) continue;
+                    if (cell.Opens || cells[next].Closes || cell.NonBreakingSpace || cells[next].NonBreakingSpace)
+                        continue;
                     legal = i;
                     if (next != i + 1 || cell.EastAsian || cells[next].EastAsian) preferred = i;
                     // A too-wide cluster (including any attached punctuation) must

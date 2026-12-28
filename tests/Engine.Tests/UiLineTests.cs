@@ -8,6 +8,11 @@ public sealed class UiLineTests
     // Count scalars, with no overhang or tracking, to make each boundary independent of a font.
     [Theory]
     [InlineData("red  blue   ", 5, "red\nblue")]
+    [InlineData("aa bb\u00a0cc", 6, "aa\nbb\u00a0cc")]
+    [InlineData("aa bb\u202fcc", 6, "aa\nbb\u202fcc")]
+    [InlineData("a\u00a0b", 1, "a\u00a0b", 2)]
+    [InlineData("あ\u202fい", 2, "あ\u202fい", 1)]
+    [InlineData("\u00a0x\u202f", 0, "\u00a0x\u202f", 3)]
     [InlineData("a bbb c", 3, "a\nbbb\nc")]
     [InlineData("가 나다라", 4, "가\n나다라")]
     [InlineData("세종대왕이", 3, "세종대\n왕이")]

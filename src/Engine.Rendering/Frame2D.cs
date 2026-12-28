@@ -46,6 +46,7 @@ public readonly record struct DrawCommand(Shape Kind, RectangleF Box, Color Colo
     public RectangleF Source { get; init; }
     public bool FlipX { get; init; }
     public bool FlipY { get; init; }
+    internal bool UiLabel { get; init; }
 }
 
 /// <summary>Reusable display list. Only the portable System.Drawing.Primitives value types are used.</summary>
@@ -151,7 +152,7 @@ public sealed class Frame2D
     }
 
     internal void Caption(Lettering text, RectangleF box, Color color) =>
-        Add(new(Shape.Text, box, color) { Text = text });
+        Add(new(Shape.Text, box, color) { Text = text, UiLabel = true });
 
     public IDisposable Clip(RectangleF box)
     {

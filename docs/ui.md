@@ -614,13 +614,16 @@ Both should exit 0. Keep the same recording. Inspect the new lines with
   pixels), `bold`, `align` (`start`, `center` or `end`) and `wrap`. The defaults are
   Segoe UI, the smaller of 20 and 65% of the height, bold on buttons only, centered,
   with wrapping off. Wrapping preserves explicit line breaks, drops trailing spaces
-  and prefers spaces between words, including Korean. Han and kana can break between
+  and prefers spaces between words, including Korean. Non-breaking spaces (U+00A0
+  and U+202F) keep their width and bind both neighbors. Han and kana can break between
   characters. Long words break at grapheme boundaries. A punctuation pair or a single
   grapheme can still be too wide. Right-to-left layout and contextual shaping are unsupported.
 - `ui --measure true` adds `measurement` to returned text and buttons with content.
   Wrapped labels include it automatically. Plain queries for legacy labels keep fonts closed.
   `boxWidth`, `boxHeight`, `requiredWidth`, `requiredHeight`, `overflowX` and `overflowY` are
   canvas pixels. The required width includes spacing and font overhang allowances.
+  A label that overflows on the canvas still reports overflow even if it happens to fit
+  at a particular window size.
   Check `lines`, `lineCount`, `lineHeight`, `missingFonts` and `missingCodePoints` before
   changing the box. Missing families count as problems even when a fallback renders.
   `measurementSource` is `layout` or `defaults`. With a DrawElement hook, `customLayout`

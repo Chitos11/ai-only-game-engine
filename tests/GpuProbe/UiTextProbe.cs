@@ -34,6 +34,7 @@ internal static class UiTextProbe
             using var device = new FrameDevice();
             Offscreen.RegisterFonts(device, root.FullName);
 
+            EnlargedLabels(book, device);
             var random = new Random(4302);
             UiLayout Label(bool wrap, int i)
             {
@@ -143,6 +144,106 @@ internal static class UiTextProbe
             Costs(book);
         }
         finally { root.Delete(true); }
+    }
+
+    static void EnlargedLabels(FrameDevice.FontBook book, FrameDevice device)
+    {
+        var frame = new Frame2D();
+        frame.Begin(800, 450);
+        string[] styles = ["", ""","fontSize":20""", ""","wrap":true"""];
+        for (int i = 0; i < styles.Length; i++)
+        {
+            var label = UiLayout.Parse($$$"""
+                {"format":1,"root":{"kind":"text","name":"title"{{{styles[i]}}}}}
+                """);
+            label.OpenFonts = () => book;
+            label.Set("title", "Sharp edges 0123456789 한글 日本語");
+            label.Arrange(new(800, 31));
+            using var offset = frame.Translate(0, 50 * i);
+            label.Draw(frame);
+        }
+        frame.End();
+        var pixels = device.Render(frame, 1920, 1080);
+        Require(pixels.TruncatedLines == 0 && pixels.MissingCodePoints.Count == 0, "sharpness sample");
+
+        // Sample the clear color so antialiased rectangle borders do not count as ink.
+        byte background = pixels.Rgba[0];
+        // Each 50-unit band covers 120 output rows. Filtering a stretched mask
+        // increases the fraction of white ink pixels with partial coverage.
+        double EdgeFraction(int band)
+        {
+            int ink = 0, edges = 0;
+            int stride = 120 * pixels.Width * 4;
+            for (int p = band * stride; p < (band + 1) * stride; p += 4)
+            {
+                if (pixels.Rgba[p] == background) continue;
+                ink++;
+                if (pixels.Rgba[p] < 255) edges++;
+            }
+            Require(ink > 1000, $"empty sharpness sample {band}");
+            return (double)edges / ink;
+        }
+        double plain = EdgeFraction(0), sized = EdgeFraction(1), wrapped = EdgeFraction(2);
+        Console.WriteLine($"UI edges at 2.4x: default {plain:F4}, fontSize {sized:F4}, wrap {wrapped:F4}");
+
+        var children = Enumerable.Range(0, 60).Select(i => new
+        {
+            name = $"label{i}", kind = i % 2 == 0 ? "text" : "button",
+            x = 160 * (i % 5), y = 37 * (i / 5), width = 160, height = 31
+        });
+        var ui = UiLayout.Parse(JsonSerializer.Serialize(new { format = 1, root = new { kind = "box", name = "grid", children } }));
+        ui.OpenFonts = () => book;
+        string[] words = ["Gold", "한글", "日本語", "Item", "Abcde", "버튼", "WWW", "Query"];
+        for (int i = 0; i < 60; i++) ui.Set($"label{i}", words[i % words.Length] + i);
+        ui.Arrange(new(800, 450));
+        foreach (var item in ui.TextElements())
+            item.Width = new((int)ui.Measure(item)!.RequiredWidth, null);
+        ui.Arrange(new(800, 450));
+        Require(ui.TextElements().Count(item => ui.Measure(item) is { Fits: true } m &&
+            m.RequiredWidth == item.Bounds.Width) == 60, "60 exact fits");
+
+        frame.Begin(800, 450);
+        ui.Draw(frame);
+        frame.End();
+        int clipped = 0;
+        (int W, int H)[] sizes = [(800, 450), (1000, 563), (1280, 720), (1920, 1080), (2560, 1440)];
+        foreach (var (w, h) in sizes)
+        {
+            var grid = device.Render(frame, w, h);
+            Require(grid.SkippedText == 0 && grid.MissingCodePoints.Count == 0, "default grid");
+            Console.WriteLine($"UI default 60 labels at {w}x{h}: {grid.TruncatedLines} truncated");
+            clipped += grid.TruncatedLines;
+        }
+
+        // Direct game text retains output-size ellipses. For generous boxes and
+        // boxes overflowing at both resolutions, UI text must match it byte for byte.
+        frame.Begin(800, 450);
+        foreach (var item in ui.TextElements())
+            frame.Text(item.Text, item.Bounds, "Segoe UI", 20, Color.White, item.Kind == "button");
+        frame.End();
+        Require(device.Render(frame, 1920, 1080).TruncatedLines > 0, "direct text changed");
+
+        FramePixels Control(int width, bool direct)
+        {
+            var label = UiLayout.Parse("""{"format":1,"root":{"kind":"text","name":"title"}}""");
+            label.Set("title", "한글 Game 123");
+            label.Arrange(new(width, 31));
+            frame.Begin(200, 40);
+            if (direct) frame.Text(label["title"].Text, label["title"].Bounds, "Segoe UI", 20, Color.White);
+            else label.Draw(frame);
+            frame.End();
+            return device.Render(frame, 480, 96);
+        }
+        foreach (int width in new[] { 65, 200 })
+        {
+            var direct = Control(width, true);
+            var caption = Control(width, false);
+            Require(direct.TruncatedLines == (width == 65 ? 1 : 0) &&
+                direct.TruncatedLines == caption.TruncatedLines &&
+                direct.Rgba.AsSpan().SequenceEqual(caption.Rgba), $"default label pixels {width}");
+        }
+        Require(Math.Abs(sized - plain) < .05 && Math.Abs(wrapped - plain) < .05, "blurred UI text");
+        Require(clipped == 0, "exact-fit default labels truncated");
     }
 
     static void Costs(FrameDevice.FontBook book)
