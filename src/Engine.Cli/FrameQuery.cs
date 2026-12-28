@@ -166,6 +166,7 @@ internal static class FrameQuery
         if (detail || !visible) row["visible"] = visible;
         if (c.Text != null) row["text"] = c.Text.Value;
         if (c.Image != null) row["image"] = c.Image;
+        if (c.Text?.MeasurementError is { } error) row["measurementError"] = error;
         if (!detail) return row;
 
         var m = c.World;

@@ -106,11 +106,15 @@ internal static class Checks
             ["type"] = "object", ["additionalProperties"] = false,
             ["allOf"] = new JsonArray(
                 new JsonObject { ["anyOf"] = Alternatives("entity", "name") },
-                new JsonObject { ["anyOf"] = Alternatives("visible", "text", "inside", "topAt") }),
+                new JsonObject { ["anyOf"] = Alternatives("visible", "text", "inside", "topAt", "textFits") },
+                new JsonObject { ["if"] = new JsonObject { ["required"] = new JsonArray("textFits") },
+                    ["then"] = new JsonObject { ["required"] = new JsonArray("name"),
+                        ["not"] = new JsonObject { ["required"] = new JsonArray("entity") } } }),
             ["properties"] = new JsonObject
             {
                 ["entity"] = new JsonObject { ["type"] = "string", ["pattern"] = @"\S" },
                 ["name"] = new JsonObject { ["type"] = "string", ["pattern"] = @"\S" },
+                ["textFits"] = new JsonObject { ["type"] = "boolean" },
                 ["visible"] = new JsonObject { ["type"] = "boolean" },
                 ["text"] = new JsonObject { ["type"] = "string" },
                 ["inside"] = box, ["topAt"] = GameJson.Schema(typeof(FramePoint))
@@ -150,7 +154,8 @@ internal static class Checks
 
     // A checkpoint and observation at the same tick must see one snapshot of the game.
     public static object Verify<T>(Simulation<T> game, Action<long> advance, Func<JsonElement> inspect,
-        Checkpoint[] checks, long[] observe, JsonArray? observations, Func<Frame2D>? draw, SoundLog? sounds) where T : struct
+        Checkpoint[] checks, long[] observe, JsonArray? observations, Func<Frame2D>? draw, SoundLog? sounds,
+        Func<UiLayout>? ui = null) where T : struct
     {
         if (draw == null && checks.Any(check => check.Frame != null))
             throw new ArgumentException("Frame checks require a game with DrawFrame.");
@@ -177,7 +182,7 @@ internal static class Checks
             {
                 var frame = draw!();
                 for (int k = 0; k < conditions.Length; k++)
-                    if (conditions[k].Compare(frame, tick, k) is { } failure) return failure;
+                    if (conditions[k].Compare(frame, tick, k, ui?.Invoke()) is { } failure) return failure;
             }
             if (check.Music.ValueKind != JsonValueKind.Undefined && check.Music.GetString() != sounds!.Music)
                 return new Mismatch(tick, "music", check.Music.GetString(), sounds.Music);

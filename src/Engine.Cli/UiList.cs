@@ -63,6 +63,7 @@ public sealed class UiRow
             Row = this, Field = source.Name, Width = source.Width, Height = source.Height,
             X = source.X, Y = source.Y, Anchor = source.Anchor, Align = source.Align,
             Horizontal = source.Horizontal, Gap = source.Gap, Padding = source.Padding, Blocks = source.Blocks,
+            Font = source.Font, FontSize = source.FontSize, Bold = source.Bold, Wrap = source.Wrap, Styled = source.Styled,
             Next = source.Next
         };
         fields.Add(source.Name, item);
@@ -111,6 +112,7 @@ internal sealed class UiList(UiElement owner, int extent, UiElement root, Dictio
     public bool HasFocusTarget;
     public int First { get; private set; }
     public int Stop { get; private set; }
+    public Rectangle SampleSlot => Owner.Horizontal ? new(0, 0, extent, Viewport.Height) : new(0, 0, Viewport.Width, extent);
     public int Pitch => extent + Owner.Gap;
     public int Length => Owner.Horizontal ? Viewport.Width : Viewport.Height;
     private long Content => (long)Keys.Count * Pitch - Owner.Gap;
@@ -171,13 +173,14 @@ internal sealed class UiList(UiElement owner, int extent, UiElement root, Dictio
             (int)Math.Min(Keys.Count, (Offset + Length + Pitch - 1) / Pitch);
     }
 
-    public UiRow Materialize(int index, out Rectangle slot)
+    public UiRow Materialize(int index, out Rectangle slot, bool reuse)
     {
         string key = Keys[index];
         if (!probes.Remove(index, out var row))
         {
-            if (!rows.Remove(key, out row)) row = new UiRow(this, key);
-            row.Bind(index);
+            bool found = rows.Remove(key, out row);
+            row ??= new UiRow(this, key);
+            if (!found || !reuse) row.Bind(index);
         }
         spare.Add(key, row);
         int start = (int)((long)index * Pitch - Offset);

@@ -9,7 +9,7 @@ public sealed partial class FrameDevice
 {
     internal (int Pages, int Glyphs, int Evictions) FontCache => fonts.Stats;
 
-    internal sealed partial class FontBook(FrameDevice owner)
+    internal sealed partial class FontBook(FrameDevice? owner)
     {
         const int Side = 512, PageLimit = 4, GlyphsPerPage = 512;
         readonly record struct Key(Face? Face, bool Synthetic, Vector2 Size, int Code);
@@ -97,6 +97,21 @@ public sealed partial class FrameDevice
             foreach (var page in pages) page.Upload();
         }
 
+        static int Dimension(float size) => Math.Max(4, (int)(size * .65f));
+
+        static int GlyphAdvance(Key key, out int left, out int top)
+        {
+            if (key.Face is not { } face)
+            {
+                left = 0;
+                top = Dimension(key.Size.Y);
+                return Dimension(key.Size.X) + 2;
+            }
+            face.Select(key.Size, key.Synthetic);
+            Check(TTF.GetGlyphMetrics(face.Handle, (uint)key.Code, out left, out _, out _, out top, out int advance));
+            return advance;
+        }
+
         unsafe Glyph GetGlyph(Key key)
         {
             // All missing scalars can share one hollow square at each size.
@@ -107,17 +122,14 @@ public sealed partial class FrameDevice
                 return cached;
             }
 
-            int w = Math.Max(4, (int)(key.Size.X * .65f)), h = Math.Max(4, (int)(key.Size.Y * .65f));
-            int left = 0, top = h, advance = w + 2;
+            int advance = GlyphAdvance(key, out int left, out int top);
+            int w = advance - 2, h = top;
             nint bitmap = 0;
             try
             {
                 if (key.Face is { } face)
                 {
-                    face.Select(key.Size, key.Synthetic);
-                    uint code = (uint)key.Code;
-                    Check(TTF.GetGlyphMetrics(face.Handle, code, out left, out _, out _, out top, out advance));
-                    bitmap = Need(TTF.GetGlyphImage(face.Handle, code, out TTF.ImageType _));
+                    bitmap = Need(TTF.GetGlyphImage(face.Handle, (uint)key.Code, out TTF.ImageType _));
                     face.Rasterized();
                     var surface = (Surface*)bitmap;
                     if (surface->Format != PixelFormat.ARGB8888)
@@ -132,7 +144,8 @@ public sealed partial class FrameDevice
                 if (page == null)
                 {
                     if (pages.Count >= PageLimit && !pages[0].Pinned) Evict(0);
-                    page = new Page(owner, Math.Max(Side, Math.Max(w, h) + 2));
+                    page = new Page(owner ?? throw new InvalidOperationException("Rasterization needs a device."),
+                        Math.Max(Side, Math.Max(w, h) + 2));
                     pages.Add(page);
                 }
                 Touch(page);

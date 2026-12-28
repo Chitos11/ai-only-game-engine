@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Numerics;
 using System.Text;
+using Engine.Cli;
 using Engine.Rendering;
 using SDL3;
 
@@ -10,16 +11,21 @@ public sealed partial class FrameDevice
 {
     internal readonly record struct TextQuad(Texture Image, Rectangle Source, RectangleF Box, bool PixelAligned);
 
-    internal sealed partial class FontBook
+    internal sealed partial class FontBook : ITextMeasurer
     {
         readonly record struct Item(Key Key, Glyph Glyph);
         readonly List<Item> line = [];
         public readonly List<TextQuad> Quads = [];
 
-        Item Lookup(Face? primary, Lettering text, Vector2 size, int scalar)
+        Key SelectKey(Face? primary, Lettering text, Vector2 size, int scalar)
         {
             var face = Resolve(primary, text.Bold, scalar);
-            var key = new Key(face, text.Bold && face is { Bold: false }, size, scalar);
+            return new Key(face, text.Bold && face is { Bold: false }, size, scalar);
+        }
+
+        Item Lookup(Face? primary, Lettering text, Vector2 size, int scalar)
+        {
+            var key = SelectKey(primary, text, size, scalar);
             return new Item(key, GetGlyph(key));
         }
 
@@ -38,6 +44,40 @@ public sealed partial class FrameDevice
                 try { return s.Normalize(); }
                 catch (ArgumentException) { return s; } // EnumerateRunes replaces malformed UTF-16.
             });
+        }
+
+        // A metrics-only book has the same faces and hinting, but never allocates
+        // a GPU texture or calls GetGlyphImage. Bound even a changing alphabet.
+        readonly Dictionary<Key, int> advances = [];
+
+        (int Ascent, int Step) LineMetrics(Face? primary, bool bold, Vector2 size)
+        {
+            var metrics = primary ?? Find(fallbacks[0], bold)!;
+            metrics.Select(size, bold && !metrics.Bold);
+            return (TTF.GetFontAscent(metrics.Handle), TTF.GetFontLineSkip(metrics.Handle));
+        }
+
+        public TextMetrics Measure(Lettering text, Size box, bool wrap)
+        {
+            var primary = Find(text.Font, text.Bold);
+            var size = Vector2.Clamp(new Vector2(text.Size), Vector2.One, new Vector2(1024));
+            int step = primary == null && fallbacks.Count == 0 ? 0 : LineMetrics(primary, text.Bold, size).Step;
+            HashSet<int>? absent = null;
+            int Advance(Rune rune)
+            {
+                var key = SelectKey(primary, text, size, rune.Value);
+                if (key.Face == null) (absent ??= []).Add(rune.Value);
+                if (advances.TryGetValue(key, out int advance)) return advance;
+                if (advances.Count >= 2048) advances.Clear();
+                return advances[key] = GlyphAdvance(key, out _, out _);
+            }
+            var result = TextBreaker.Measure(Canonical(text.Value), box, wrap, size.X, step, Advance);
+            if (primary != null && absent == null) return result;
+            return result with
+            {
+                MissingFonts = primary == null ? [text.Font] : [],
+                MissingCodePoints = absent?.Select(c => $"U+{c:X4}").ToArray() ?? []
+            };
         }
 
         public void Layout(DrawCommand command, Matrix3x2 world)
@@ -61,12 +101,14 @@ public sealed partial class FrameDevice
             bool aligned = swapped || (world.M12 == 0 && world.M21 == 0);
             var scale = new Vector2(new Vector2(world.M11, world.M12).Length(),
                                     new Vector2(world.M21, world.M22).Length());
-            var requested = scale * text.Size;
-            if (!aligned) requested = new Vector2(MathF.Round(MathF.Max(requested.X, requested.Y)));
+            // For layout-managed labels the mask and pen both live in canvas
+            // pixels. Scale the completed geometry, never re-hint the line to fit.
+            var requested = (text.CanvasMetrics ? Vector2.One : scale) * text.Size;
+            if (!aligned && !text.CanvasMetrics) requested = new Vector2(MathF.Round(MathF.Max(requested.X, requested.Y)));
             // Cap only the raster, never the transform or the destination size.
             var size = Vector2.Clamp(requested, Vector2.One, new Vector2(1024));
             var ratio = size / text.Size;
-            bool pixelAligned = aligned && requested == size;
+            bool pixelAligned = aligned && requested == size && (!text.CanvasMetrics || scale == Vector2.One);
 
             // Express the viewport and camera offset along the two glyph axes.
             // Snap after adding it, then remove it because Emit applies world.
@@ -77,10 +119,7 @@ public sealed partial class FrameDevice
                 if (world.M11 < 0 || world.M12 < 0) origin.X = -origin.X;
                 if (world.M21 < 0 || world.M22 < 0) origin.Y = -origin.Y;
             }
-            var metrics = primary ?? Find(fallbacks[0], text.Bold)!;
-            metrics.Select(size, text.Bold && !metrics.Bold);
-            int ascent = TTF.GetFontAscent(metrics.Handle);
-            int step = TTF.GetFontLineSkip(metrics.Handle);
+            var (ascent, step) = LineMetrics(primary, text.Bold, size);
             var value = Canonical(text.Value);
             int count = 1;
             foreach (var ch in value) if (ch == '\n') count++;
@@ -90,33 +129,30 @@ public sealed partial class FrameDevice
             foreach (var part in value.AsSpan().Split('\n'))
             {
                 var row = value.AsSpan()[part].TrimEnd('\r');
-                // At 30 px the grid-fitted GDI+ reference advances 18.6 px for a Mono
-                // cell whose hinted FreeType advance is 18. Keep spacing fractional.
-                float spacing = size.X / 50f;
-                float width = Measure(row, text, primary, size, box.Width * ratio.X, spacing);
-                Place(text, primary, box, width, y, ratio, spacing, origin, pixelAligned);
+                var rule = new TextWidth(size.X);
+                float width = Measure(row, text, primary, size, box.Width * ratio.X, rule);
+                Place(text, primary, box, width, y, ratio, rule.Spacing, origin, pixelAligned);
                 y += step;
             }
         }
 
-        float Measure(ReadOnlySpan<char> row, Lettering text, Face? primary, Vector2 size, float width, float spacing)
+        float Measure(ReadOnlySpan<char> row, Lettering text, Face? primary, Vector2 size, float width, TextWidth rule)
         {
             line.Clear();
             int length = 0;
-            float available = width - size.X / 3f; // DrawString reserves 1/6 em for overhang on each side.
             foreach (var rune in row.EnumerateRunes())
             {
                 var item = Lookup(primary, text, size, rune.Value);
-                if (!text.PointAnchor && length + line.Count * spacing + item.Glyph.Advance > available)
+                if (!text.PointAnchor && !rule.Fits(length, line.Count, item.Glyph.Advance, width))
                 {
                     Truncated++;
                     item = Lookup(primary, text, size, 0x2026);
-                    while (line.Count > 0 && length + line.Count * spacing + item.Glyph.Advance > available)
+                    while (line.Count > 0 && !rule.Fits(length, line.Count, item.Glyph.Advance, width))
                     {
                         length -= line[^1].Glyph.Advance;
                         line.RemoveAt(line.Count - 1);
                     }
-                    if (length + line.Count * spacing + item.Glyph.Advance <= available)
+                    if (rule.Fits(length, line.Count, item.Glyph.Advance, width))
                     {
                         line.Add(item);
                         length += item.Glyph.Advance;
@@ -126,7 +162,7 @@ public sealed partial class FrameDevice
                 line.Add(item);
                 length += item.Glyph.Advance;
             }
-            return length + Math.Max(0, line.Count - 1) * spacing;
+            return length + Math.Max(0, line.Count - 1) * rule.Spacing;
         }
 
         void Place(Lettering text, Face? primary, RectangleF box, float width, float baseline, Vector2 ratio,

@@ -20,6 +20,7 @@ public sealed record RenderFallback(string Requested, string Font, string CodePo
 /// <summary>Optional portable rendering hook. Discovery does not start a graphics device.</summary>
 public sealed class RenderCommand
 {
+    internal Func<ITextMeasurer>? OpenFonts { get; init; }
     internal Type? Fonts { get; }
     internal string? Unavailable { get; }
     readonly Func<object, Frame2D, int, int, Stream, RenderResult>? write;

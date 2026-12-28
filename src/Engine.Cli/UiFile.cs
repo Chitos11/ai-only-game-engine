@@ -108,6 +108,8 @@ public sealed partial class UiLayout
             if (kind == "stack") fields.UnionWith(["axis", "gap", "align"]);
             if (kind == "list") fields.UnionWith(["axis", "padding", "gap", "itemSize", "item"]);
             if (kind == "button") fields.Add("next");
+            bool caption = kind is "text" or "button";
+            if (caption) fields.UnionWith(["font", "fontSize", "bold", "align", "wrap"]);
             Fields(node, path, name, fields);
             var blocks = Get("blocks");
             if (blocks.ValueKind is not (JsonValueKind.True or JsonValueKind.False or JsonValueKind.Undefined))
@@ -120,10 +122,37 @@ public sealed partial class UiLayout
                 X = Pixels("x", true), Y = Pixels("y", true), Padding = Pixels("padding"), Gap = Pixels("gap"),
                 Blocks = blocks.ValueKind == JsonValueKind.True,
                 Horizontal = kind is "stack" or "list" && Choice("axis", null, "horizontal", "vertical") == "horizontal",
-                Align = Choice("align", "start", "start", "center", "end"),
+                Align = Choice("align", caption ? "center" : "start", "start", "center", "end"),
                 Anchor = Choice("anchor", "topLeft", "topLeft", "top", "topRight", "left", "center",
                     "right", "bottomLeft", "bottom", "bottomRight")
             };
+            if (caption)
+            {
+                bool Flag(string key, bool fallback)
+                {
+                    var flag = Get(key);
+                    if (flag.ValueKind == JsonValueKind.Undefined) return fallback;
+                    if (flag.ValueKind is JsonValueKind.True or JsonValueKind.False) return flag.GetBoolean();
+                    Error(key, "Expected a boolean.");
+                    return fallback;
+                }
+                if (Get("font") is { ValueKind: not JsonValueKind.Undefined } font)
+                {
+                    if (font.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(font.GetString()))
+                        item.Font = font.GetString()!;
+                    else Error("font", "Expected a nonempty font family.");
+                }
+                if (Get("fontSize") is { ValueKind: not JsonValueKind.Undefined } size)
+                {
+                    if (size.ValueKind == JsonValueKind.Number && size.TryGetSingle(out float n) && n is >= 1 and <= 1024)
+                        item.FontSize = n;
+                    else Error("fontSize", "Expected a size between 1 and 1024 canvas pixels.");
+                }
+                item.Bold = Flag("bold", kind == "button");
+                item.Wrap = Flag("wrap", false);
+                item.Styled = node.TryGetProperty("font", out _) || item.FontSize != null ||
+                    node.TryGetProperty("bold", out _) || node.TryGetProperty("align", out _) || item.Wrap;
+            }
             if (string.IsNullOrWhiteSpace(name)) Error("name", "Expected a nonempty name.");
             else if (!(template ?? names).TryAdd(name, item)) Error("name", "Duplicate name.");
             if (template == null) elements.Add(item);

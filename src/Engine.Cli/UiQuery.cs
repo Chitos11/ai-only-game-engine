@@ -21,6 +21,11 @@ internal static class UiQuery
         Recording<TInput>? tape, ReplayMetadata? initial)
         where TGame : Simulation<TInput> where TInput : struct
     {
+        bool Flag(string key) => bool.TryParse(options.GetValueOrDefault(key, "false"), out bool value)
+            ? value : throw new ArgumentException($"{key} requires true or false.");
+        bool measure = Flag("--measure"), overflow = Flag("--overflow");
+        if (overflow && options.Keys.Any(k => k is "--name" or "--at" or "--press"))
+            throw new ArgumentException("Use --overflow true separately from --name, --at and --press.");
         Size size = ui.Canvas;
         if (ui.View == null && options.TryGetValue("--size", out var dimensions))
         {
@@ -41,7 +46,7 @@ internal static class UiQuery
         }
         if (options.TryGetValue("--press", out string? name))
         {
-            if (options.Keys.Any(k => k is "--name" or "--at" or "--from" or "--limit"))
+            if (options.Keys.Any(k => k is "--name" or "--at" or "--from" or "--limit" or "--measure"))
                 throw new ArgumentException("Use --press separately from list filters.");
             var button = Lookup(name);
             string? reason = button.Reason ?? (button.WindowOnly ? "windowOnly" : game.Finished ? "finished" : null);
@@ -65,7 +70,10 @@ internal static class UiQuery
             return new { ok = true, name, game.Tick, input, beforeHash = hash, hash = final, changed };
         }
         if (tape != null) throw new ArgumentException("--record requires --press.");
-        return List(ui.Layout, options, size, game.Tick, hash, options.TryGetValue("--name", out var filter) ? Lookup(filter) : null);
+        var page = List(ui.Layout, options, size, game.Tick, hash,
+            options.TryGetValue("--name", out var filter) ? Lookup(filter) : null, measure, overflow);
+        if (overflow && hash != game.StateHash()) throw new InvalidDataException("UI binding changed the game state.");
+        return page;
     }
 
     // Match the game's public inspection view, including added or removed top-level fields.
@@ -85,7 +93,7 @@ internal static class UiQuery
     }
 
     private static object List(UiLayout layout, Dictionary<string, string> options, Size size, long tick, string hash,
-        UiElement? filter)
+        UiElement? filter, bool measure, bool overflow)
     {
         int Number(string key, int fallback)
         {
@@ -96,6 +104,28 @@ internal static class UiQuery
         }
         int from = Number("--from", 0), limit = Number("--limit", 100);
         if (limit == 0) throw new ArgumentException("--limit must be positive.");
+        if (overflow)
+        {
+            int total = 0, matched = 0;
+            var problems = new List<object>();
+            foreach (var item in layout.TextElements())
+            {
+                if (item.Text.Length == 0) continue;
+                total++;
+                var measurement = layout.Measure(item);
+                if (measurement?.Fits == true) continue;
+                if (matched++ < from || problems.Count >= limit) continue;
+                problems.Add(new { item.Name, item.Kind, item.Text, measurementSource = layout.Source(item),
+                    measurement, measurementError = measurement == null ? layout.TextError : null });
+            }
+            int left = Math.Max(0, matched - from - problems.Count);
+            return JsonObject.Create(GameJson.ToElement(new
+            {
+                ok = matched == 0, tick, hash, size.Width, size.Height, total, matched, from, limit,
+                remaining = left, next = left > 0 ? $"--overflow true --from {from + problems.Count} --limit {limit}" : null,
+                elements = problems
+            }))!;
+        }
         IEnumerable<UiElement> items = layout.Elements;
         if (filter != null) items = [filter];
         PointF? point = null;
@@ -126,8 +156,22 @@ internal static class UiQuery
             from, limit, remaining, next = remaining > 0 ? $"--from {from + elements.Length} --limit {limit}" : null,
             elements
         };
-        if (layout.Lists.Length == 0) return result;
-        var body = JsonObject.Create(GameJson.ToElement(result))!;
+        JsonObject? measured = null;
+        for (int i = 0; i < elements.Length; i++)
+        {
+            var item = all[from + i];
+            if ((!measure && !item.Wrap) || item.Kind is not ("button" or "text") ||
+                item.Reason == "hidden" || item.Text.Length == 0) continue;
+            layout.SizeForQuery(item);
+            measured ??= JsonObject.Create(GameJson.ToElement(result))!;
+            var row = measured["elements"]![i]!;
+            row["measurementSource"] = layout.Source(item);
+            if (layout.Measure(item) is { } metrics) row["measurement"] = JsonObject.Create(GameJson.ToElement(metrics));
+            else row["measurementError"] = layout.TextError;
+        }
+        if (layout.Lists.Length == 0 && measured == null) return result;
+        var body = measured ?? JsonObject.Create(GameJson.ToElement(result))!;
+        if (layout.Lists.Length == 0) return body;
         body["lists"] = JsonArray.Create(GameJson.ToElement(layout.Lists.Select(list => new
         {
             list.Owner.Name, total = list.Keys.Count, list.Offset,

@@ -17,11 +17,9 @@ public sealed partial class FrameDevice
         fonts.Register(name, new FontData(bytes), bold);
     }
 
-    internal void RegisterFontData(string name, FontData data, bool bold)
+    internal FontBook Fonts
     {
-        CheckOwner();
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        fonts.Register(name, data, bold);
+        get { CheckOwner(); return fonts; }
     }
 
     // Family aliases share pinned bytes, but each face needs its own stream position, size and style.
@@ -120,14 +118,19 @@ public sealed partial class FrameDevice
         readonly HashSet<int> missing = [];
         bool initialized;
 
+        public bool HasFonts => faces.Count > 0;
         public int Skipped { get; private set; }
         public int Truncated { get; private set; }
 
         public void Register(string name, FontData data, bool bold)
         {
+            ArgumentException.ThrowIfNullOrWhiteSpace(name);
             if (faces.ContainsKey((name, bold))) throw new ArgumentException($"Font '{name}' is already registered for this weight.");
             if (!initialized)
             {
+                // Load the shipped SDL3 by its unversioned name before SDL_ttf
+                // resolves libSDL3.so.0. GetVersion starts no video subsystem.
+                _ = GetVersion();
                 if (!TTF.Init()) throw new InvalidOperationException($"SDL_ttf: {GetError()}");
                 initialized = true;
             }

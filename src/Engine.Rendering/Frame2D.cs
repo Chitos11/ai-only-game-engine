@@ -6,7 +6,11 @@ namespace Engine.Rendering;
 public enum Shape { Rectangle, Polygon, Lines, Ellipse, Arc, Sprite, Text, LinearGradient, RadialGradient }
 public enum Alignment { Near, Center, Far }
 
-public sealed record Lettering(string Value, string Font, float Size, bool Bold, Alignment Align, bool PointAnchor);
+public sealed record Lettering(string Value, string Font, float Size, bool Bold, Alignment Align, bool PointAnchor)
+{
+    internal bool CanvasMetrics { get; init; }
+    internal string? MeasurementError { get; init; }
+}
 public readonly record struct GradientStop(float Position, Color Color);
 public sealed record Gradient(Color EndColor, float Angle, PointF? Start, PointF? End)
 {

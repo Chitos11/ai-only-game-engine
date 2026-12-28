@@ -63,11 +63,17 @@ if (args is ["render", var directory])
     RenderProbe.Run(directory);
     return;
 }
+if (args is ["ui-text", var textDirectory])
+{
+    UiTextProbe.Record(textDirectory);
+    return;
+}
 if (args is ["compare", var root])
 {
     Comparison.ComparePlatforms(root);
     SkyTests.Compare(root);
     FontProbe.Compare(root);
+    UiTextProbe.Compare(root);
     return;
 }
 if (args is ["missing"])
@@ -81,6 +87,7 @@ string output = args.Single();
 FirstVolumeChange();
 Directory.CreateDirectory(output);
 FontProbe.Check();
+UiTextProbe.Record(output);
 SkyTests.Record(output);
 var images = ImageData.Images();
 var white = Scenes.List(f => f.Rectangle(new(0, 0, 160, 96), Color.White));

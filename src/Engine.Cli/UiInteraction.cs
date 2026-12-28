@@ -152,7 +152,7 @@ public sealed partial class UiLayout
         {
             // In a row larger than the viewport, even its first button may need scrolling.
             foreach (var list in Lists)
-                if (CanEnter(list, direction) && NavigateRow(list, step, null)) return;
+                if (AlongAxis(list, direction) && CanEnter(list) && NavigateRow(list, step, null)) return;
             return;
         }
         if (focused.Next.TryGetValue(direction, out var name) &&
@@ -176,7 +176,7 @@ public sealed partial class UiLayout
             Rectangle rect;
             if (item.List is { } list)
             {
-                if (list == focused.Row?.List || list.HasFocusTarget || !CanEnter(list, direction)) continue;
+                if (list == focused.Row?.List || list.HasFocusTarget || !CanEnter(list)) continue;
                 rect = list.Viewport;
             }
             else
@@ -202,8 +202,8 @@ public sealed partial class UiLayout
         if (best != null) Focus(best);
     }
 
-    private bool CanEnter(UiList list, string direction) =>
-        list.Viewport.Width > 0 && list.Viewport.Height > 0 && AlongAxis(list, direction) &&
+    private bool CanEnter(UiList list) =>
+        list.Viewport.Width > 0 && list.Viewport.Height > 0 &&
         (!dialogs.TryPeek(out var top) || list.End > elements.IndexOf(top.Blocker));
 
     private static bool AlongAxis(UiList list, string direction) => list.Owner.Horizontal
@@ -218,6 +218,10 @@ public sealed partial class UiLayout
         try
         {
             index = list.FindButtonRow(start, step);
+            // Only entry from another control may reverse. The first scan included
+            // the viewport, so the two ranges never probe the same key.
+            if (index < 0 && current != null && current.Row?.List != list)
+                index = list.FindButtonRow(step > 0 ? list.First - 1 : list.Stop, -step);
             if (index < 0) return false;
             if (list.Show(index, align: false)) ArrangeCanvas(screen.Size);
         }
@@ -234,7 +238,12 @@ public sealed partial class UiLayout
                 break;
             }
         }
-        if (candidate != null && list.ShowField(candidate)) ArrangeCanvas(screen.Size);
+        if (candidate != null && list.ShowField(candidate))
+        {
+            // Moving within an oversized slot reuses the bindings from this same key press.
+            try { reuseRows = true; ArrangeCanvas(screen.Size); }
+            finally { reuseRows = false; }
+        }
         if (candidate is { CanFocus: true })
         {
             Focus(candidate);

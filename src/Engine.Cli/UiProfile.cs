@@ -28,12 +28,24 @@ internal interface IUiWindow<TGame, TInput> where TGame : Simulation<TInput> whe
     CanvasExpansion? Expansion { set; }
 }
 
-internal sealed class UiSession<TGame, TInput>(UiProfile<TGame, TInput> profile)
+internal sealed class UiSession<TGame, TInput>(UiProfile<TGame, TInput> profile) : IDisposable
     where TGame : Simulation<TInput> where TInput : struct
 {
     // Load only on use. Checking a recorded run without screen assertions needs no presentation data.
     private UiLayout? layout;
-    public UiLayout Layout => layout ??= UiLayout.Parse(File.ReadAllText(GameData.Resolve(profile.File)));
+    public RenderCommand? Render { get; init; }
+    public bool StrictText { get; init; }
+    public UiLayout Layout => layout ??= Load();
+    public void Dispose() => layout?.CloseFonts();
+
+    private UiLayout Load()
+    {
+        var result = UiLayout.Parse(File.ReadAllText(GameData.Resolve(profile.File)));
+        result.OpenFonts = Render?.OpenFonts;
+        result.StrictText = StrictText;
+        result.CustomPaint = profile.DrawElement != null;
+        return result;
+    }
     public CanvasView? View { get; set; }
     public string? Reveal { get; init; }
     public Size Canvas => View?.Canvas ?? profile.Canvas;

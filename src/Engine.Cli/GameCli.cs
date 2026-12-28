@@ -72,6 +72,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             if (args.FirstOrDefault() is "frame" or "input" or "sound" or "perf" or "scene" or "images" or "assets" or "collision" or "ui" ||
                 args.FirstOrDefault() == "validate" && result is JsonObject body && body.ContainsKey("images")) output.Write(json + "\n");
             else output.WriteLine(json);
+            if (args.FirstOrDefault() == "ui" && result is JsonObject page && page["ok"]?.GetValue<bool>() == false)
+                return 1;
             if (result is VerificationSummary summary) return summary.ExitCode;
             return result is Mismatch or UiRejected or TraceComparison { Ok: false } or AssetPage { Ok: false } ? 1 : 0;
         }
@@ -230,7 +232,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             }
         }
         if (Ui != null)
-            commands["ui"] = ["--scene", "--replay", "--ticks", "--size", "--name", "--at", "--from", "--limit", "--press", "--record"];
+            commands["ui"] = ["--scene", "--replay", "--ticks", "--size", "--name", "--at", "--from", "--limit", "--press", "--record", "--measure", "--overflow"];
         if (CanDraw)
             commands["frame"] = ["--scene", "--replay", "--ticks", "--entity", "--name", "--at", "--from", "--limit", "--detail", "--groups"];
         if (Expansion != null)
@@ -612,8 +614,11 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             throw new ArgumentException("--ticks must be a non-negative integer.");
 
         var fitted = diagnostics.View ?? Expansion?.Fit(Expansion.Basis);
-        var ui = Ui == null ? null : new UiSession<TGame, TInput>(Ui)
-            { View = fitted, Reveal = options.GetValueOrDefault("--reveal") };
+        using var ui = Ui == null ? null : new UiSession<TGame, TInput>(Ui)
+        {
+            View = fitted, Reveal = options.GetValueOrDefault("--reveal"), Render = Render,
+            StrictText = command == "play"
+        };
         var draw = Drawing(fitted, ui);
         if (command == "validate")
         {
@@ -779,7 +784,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         if (command == "verify")
         {
             var result = Checks.Verify(game, Advance, State, checks, test?.Observe ?? [], observations,
-                draw == null ? null : () => FrameQuery.Record<TGame, TInput>(game, draw, out _, Images?.Load()), log);
+                draw == null ? null : () => FrameQuery.Record<TGame, TInput>(game, draw, out _, Images?.Load()), log,
+                ui == null ? null : () => ui.Layout);
             if (ui == null || result is Mismatch) return result;
             var body = JsonObject.Create(GameJson.ToElement(result))!;
             body["hash"] = game.StateHash();
@@ -794,6 +800,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         {
             string image = Path.GetFullPath(path!);
             var frame = FrameQuery.Record<TGame, TInput>(game, draw!, out bool hashChecked, Images?.Load());
+            if (ui?.Layout.TextError is { } error) throw new InvalidDataException(error);
             var output = fitted?.Window ?? RenderCommand.Size(options.GetValueOrDefault("--size"), new(frame.Width, frame.Height), "render");
             int width = output.Width, height = output.Height;
             var current = State();

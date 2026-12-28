@@ -496,3 +496,143 @@ dotnet run -- run --replay sale.json
   `UiLayout.Scroll` takes a signed distance in canvas units. Adding or removing
   earlier rows preserves the leading key and its offset when the range allows it.
   For a list without buttons, bind your own keys to `UiLayout.Scroll` to scroll by keyboard.
+
+## Measure text and fix overflow
+
+Create a new starter with `dotnet engine.dll new --template starter --name Labels --out Labels`.
+In Labels, remove `Program.Windows.cs`, keep the starter game, level and fonts, and replace
+the following four files. The list has 50 entries and the last description is too wide.
+The Go button records one ordinary rightward step.
+
+### `Program.cs`
+```csharp
+using System.Drawing;
+using Engine.Cli;
+using Engine.Controls;
+using Engine.Core;
+using Engine.Gpu;
+using Engine.Rendering;
+using Starter;
+
+static class Program
+{
+    static readonly Size Canvas = new(800, 450);
+    static readonly UiKeys Keys = new(Enumerable.Range(1, 50).Select(i => $"pack-{i}"));
+    static string Data(string name) => Path.Combine(AppContext.BaseDirectory, "data", name + ".json");
+
+    static void Bind(Demo game, UiLayout ui)
+    {
+        ui.Set("go", "Go");
+        ui.Set("hidden", "Never show this", visible: false);
+        ui.BindList("packs", Keys, row => row.Set("title", row.Index == 49
+            ? "Carry the lantern across the river before dark." : "여행 준비  " + row.Key));
+    }
+
+    static void Draw(Demo game, Frame2D frame)
+    {
+        var size = frame.CanvasSize;
+        frame.Begin(size.Width, size.Height);
+    }
+
+    static PlaySession<Demo, Input> Start(Demo game, Recording<Input>? tape, Action<string> sound)
+    {
+        void Step(ControlState state, Input input)
+        {
+            tape?.Append(input);
+            game.Step(input);
+        }
+        void Reset() { game = game.Restart(); tape?.Clear(); }
+        return new(() => game, Step, Reset, Draw);
+    }
+
+    static int Main(string[] args)
+    {
+        var controls = new InputProfile<Input>(Data("input"), ["restart", "close"], [], state => default);
+        return new GameCli<Demo, Input>
+        {
+            DefaultScene = Data("level"), Load = file => new Demo(File.ReadAllText(file)),
+            RegisterComponents = Demo.RegisterComponents, Inspect = (game, id) => game.Snapshot(id),
+            Ui = new(Data("ui"), Canvas, Bind, (name, input) => new Input(true)),
+            Controls = controls, Expansion = new CanvasExpansion(Canvas), DrawFrame = Draw,
+            Render = Offscreen.Command(),
+            Window = SdlWindow.Command<Demo, Input>("Labels", Canvas, controls, Start),
+        }.RunApp(args);
+    }
+}
+```
+
+### `data/input.json`
+```json
+{
+  "format": 1,
+  "buttons": {
+    "up": ["Up"], "down": ["Down"], "left": ["Left"], "right": ["Right"],
+    "confirm": ["Enter"], "restart": ["R"], "close": ["Escape"]
+  },
+  "axes": {}
+}
+```
+
+### `data/ui.json`
+```json
+{
+  "format": 1,
+  "root": { "kind": "box", "name": "panel", "children": [
+    { "kind": "list", "name": "packs", "axis": "vertical", "anchor": "center",
+      "width": 220, "height": 312, "itemSize": 104,
+      "item": { "kind": "text", "name": "title", "font": "Segoe UI",
+                "fontSize": 18, "bold": false, "align": "start", "wrap": false } },
+    { "kind": "button", "name": "go", "anchor": "bottom", "width": 100, "height": 50,
+      "fontSize": 20, "bold": true, "align": "center" },
+    { "kind": "text", "name": "hidden", "width": 1, "height": 1 }
+  ] }
+}
+```
+
+### `data/checks.json`
+```json
+[{"tick":1,"frame":[{"name":"packs/pack-50/title","textFits":true}]}]
+```
+
+Build the game and run these commands from the project directory.
+
+```sh
+dotnet build -c Release -p:EngineHeadless=true
+dotnet bin/Release/net10.0/Labels.dll ui --measure true
+dotnet bin/Release/net10.0/Labels.dll ui --overflow true
+dotnet bin/Release/net10.0/Labels.dll ui --press go --record step.json
+dotnet bin/Release/net10.0/Labels.dll verify --replay step.json --reveal packs/pack-50/title --checks data/checks.json
+```
+
+Both the overflow scan and the frame check should exit 1. The scan names
+`packs/pack-50/title` even on the first page. Change `"wrap": false` to `"wrap": true` in
+`data/ui.json`, rebuild with the same command and repeat the scan and the check.
+Both should exit 0. Keep the same recording. Inspect the new lines with
+`dotnet bin/Release/net10.0/Labels.dll ui --name packs/pack-50/title --measure true`.
+
+- Text and buttons accept `font` (registered family), `fontSize` (1 to 1024 logical
+  pixels), `bold`, `align` (`start`, `center` or `end`) and `wrap`. The defaults are
+  Segoe UI, the smaller of 20 and 65% of the height, bold on buttons only, centered,
+  with wrapping off. Wrapping preserves explicit line breaks, drops trailing spaces
+  and prefers spaces between words, including Korean. Han and kana can break between
+  characters. Long words break at grapheme boundaries. A punctuation pair or a single
+  grapheme can still be too wide. Right-to-left layout and contextual shaping are unsupported.
+- `ui --measure true` adds `measurement` to returned text and buttons with content.
+  Wrapped labels include it automatically. Plain queries for legacy labels keep fonts closed.
+  `boxWidth`, `boxHeight`, `requiredWidth`, `requiredHeight`, `overflowX` and `overflowY` are
+  canvas pixels. The required width includes spacing and font overhang allowances.
+  Check `lines`, `lineCount`, `lineHeight`, `missingFonts` and `missingCodePoints` before
+  changing the box. Missing families count as problems even when a fallback renders.
+  `measurementSource` is `layout` or `defaults`. With a DrawElement hook, `customLayout`
+  or `customDefaults` reports the declared style or defaults. Match the callback's
+  font, size, weight and box in the layout for a meaningful check.
+- `ui --overflow true` checks every bound label including off-page list rows, excluding
+  hidden items. Use `--from` and `--limit` to page through problems. Exit 1 covers the
+  entire scan, even when the returned page is empty. A frame check uses a visible UI
+  name, so reveal an off-page row first. Missing font files or SDL libraries leave
+  `ui` and `frame` usable with a `measurementError` when measurement was needed.
+  The scan and `textFits` fail if they cannot measure. Restore the game runtime,
+  `data/fonts.json` and its font files before rendering wrapped text.
+- Layout, line breaks and measurement results are for presentation only. Keep them
+  out of the world, input decisions and recordings. Changing a box must leave a
+  recorded action and the resulting state hash unchanged.

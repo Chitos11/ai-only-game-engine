@@ -29,7 +29,19 @@ public static class Offscreen
             {
                 throw new InvalidDataException(e.Message + (e.Message.Contains("initialize SDL") ? DriverHelp : ""), e);
             }
-        });
+        }) { OpenFonts = () => OpenFonts(AppContext.BaseDirectory) };
+
+    internal static FrameDevice.FontBook OpenFonts(string root)
+    {
+        var book = new FrameDevice.FontBook(null);
+        try
+        {
+            RegisterFonts(book, root);
+            if (!book.HasFonts) throw new InvalidDataException("No fonts registered in data/fonts.json.");
+            return book;
+        }
+        catch { book.Dispose(); throw; }
+    }
 
     static string DriverHelp => OperatingSystem.IsLinux()
         ? " For software Vulkan (lavapipe) on Debian/Ubuntu, install mesa-vulkan-drivers and libvulkan1 with apt."
@@ -87,6 +99,16 @@ public static class Offscreen
 
     internal static void RegisterFonts(FrameDevice device, string root)
     {
+        try { RegisterFonts(device.Fonts, root); }
+        catch (Exception e) when (e is DllNotFoundException or BadImageFormatException or EntryPointNotFoundException
+            or TypeInitializationException or FileNotFoundException)
+        {
+            throw new InvalidDataException("Restore the x64 SDL3 and SDL3_ttf libraries and data/fonts.json.", e);
+        }
+    }
+
+    static void RegisterFonts(FrameDevice.FontBook book, string root)
+    {
         const string path = "data/fonts.json";
         if (!File.Exists(Path.Combine(root, path))) return;
         FontManifest manifest;
@@ -102,16 +124,16 @@ public static class Offscreen
                 var item = manifest.Fonts[i] ?? throw new InvalidDataException("Expected a font entry.");
                 string file = LocalFile(root, item.File);
                 if (!files.TryGetValue(file, out var data)) files.Add(file, data = new(file));
-                device.RegisterFontData(item.Name, data, item.Bold);
+                book.Register(item.Name, data, item.Bold);
                 if (item.Fallback is int order && (order < 1 || fallbacks.ContainsValue(item.Name) ||
                     !fallbacks.TryAdd(order, item.Name)))
                     throw new InvalidDataException("Use unique positive fallback positions and list each family once.");
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
             {
-                throw new InvalidDataException($"{path} fonts[{i}]: {e.Message}", e);
+                throw new InvalidDataException($"{path} fonts[{i}]: {e.Message} Check the manifest and restore the font files.", e);
             }
         }
-        foreach (string family in fallbacks.Values) device.AddFallbackFont(family);
+        foreach (string family in fallbacks.Values) book.AddFallback(family);
     }
 }

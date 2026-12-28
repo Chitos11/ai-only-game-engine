@@ -191,6 +191,90 @@ public sealed class UiHiddenRowTests(ITestOutputHelper log)
         Assert.Equal(10, ui["far"].List!.Offset);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void EnterPastAnEmptyFirstPage(bool horizontal, bool fromSide)
+    {
+        int[] calls = new int[30];
+        var ui = Shop(horizontal, true, r =>
+        {
+            calls[r.Index]++;
+            r.Set("panel", visible: r.Index >= 10);
+        });
+        if (fromSide)
+        {
+            ui["tab"].X = horizontal ? 20 : 60;
+            ui["tab"].Y = horizontal ? 60 : 20;
+            ui.Arrange(new(80, 80));
+        }
+        Assert.True(ui["tab"].Focused);
+        Array.Clear(calls);
+        ui.Navigate(horizontal != fromSide ? "left" : "up");
+        At(ui, 10);
+        Assert.All(calls, n => Assert.InRange(n, 0, 1));
+        for (int i = 10; i < 30; ++i)
+        {
+            At(ui, i);
+            ui.Navigate(horizontal ? "right" : "down");
+        }
+        if (!fromSide) Assert.True(ui["tab"].Focused);
+    }
+
+    [Fact]
+    public void EmptyListDoesNotStealOutsideFocus()
+    {
+        var ui = UiLayout.Parse("""
+            {"format":1,"root":{"kind":"box","name":"root","children":[
+              {"kind":"list","name":"far","axis":"vertical","height":20,"itemSize":10,
+               "item":{"kind":"button","name":"use"}},
+              {"kind":"list","name":"near","axis":"vertical","height":20,"y":20,"itemSize":10,
+               "item":{"kind":"button","name":"use"}},
+              {"kind":"button","name":"tab","y":40,"height":10},
+              {"kind":"box","name":"dialog","blocks":true,"children":[
+                {"kind":"button","name":"close","y":40,"height":10}]}]}}
+            """);
+        var keys = new UiKeys(["first", "second", "third", "last"]);
+        int[] calls = new int[keys.Count];
+        ui.BindList("far", keys, r => r.Set("use", visible: r.Index == 3));
+        ui.BindList("near", keys, r => { calls[r.Index]++; r.Set("use", visible: false); });
+        ui.Arrange(new(60, 50));
+        Array.Clear(calls);
+        ui.Navigate("up");
+        Assert.True(ui["close"].Focused);
+        Assert.Equal(0, calls.Sum());
+        ui.Set("dialog", visible: false);
+        ui.Arrange(new(60, 50));
+        Array.Clear(calls);
+        ui.Navigate("up");
+        Assert.True(ui["far/last/use"].Focused);
+        Assert.Equal(0, ui["near"].List!.Offset);
+        Assert.All(calls, n => Assert.InRange(n, 0, 1));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OutsideCanReachAllShownRows(bool horizontal)
+    {
+        var random = new Random(horizontal ? 612 : 613);
+        for (int trial = 0; trial < 500; trial++)
+        {
+            var shown = Enumerable.Range(0, 30).Where(i => i >= 6 && random.Next(3) != 0).ToArray();
+            var ui = Shop(horizontal, true, r => r.Set("buy", visible: shown.Contains(r.Index)));
+            Assert.True(ui["tab"].Focused);
+            ui.Navigate(horizontal ? "left" : "up");
+            foreach (int index in shown)
+            {
+                At(ui, index);
+                ui.Navigate(horizontal ? "right" : "down");
+            }
+            Assert.True(ui["tab"].Focused);
+        }
+    }
+
     [Fact]
     public void FailedSearchKeepsThePageAndFocus()
     {

@@ -9,7 +9,7 @@ internal readonly record struct UiLength(int? Pixels, decimal? Percent)
     public int Resolve(int available) => Pixels ?? (Percent is decimal p ? (int)(available * p / 100) : available);
 }
 
-public sealed class UiElement
+public sealed partial class UiElement
 {
     internal UiElement(string name, string kind) => (Name, Kind) = (name, kind);
     public string Name { get; }
@@ -68,6 +68,7 @@ public sealed partial class UiLayout
     internal readonly UiList[] Lists;
     private readonly Dictionary<string, UiElement> names;
     private Rectangle screen;
+    private bool reuseRows;
 
     private UiLayout(UiElement[] elements, Dictionary<string, UiElement> names)
     {
@@ -122,7 +123,7 @@ public sealed partial class UiLayout
     private static int Pixel(long value) => (int)Math.Clamp(value, int.MinValue, int.MaxValue);
 
     private void Place(UiElement item, Rectangle area, bool visible, bool enabled,
-        int? column = null, int? row = null)
+        int? column = null, int? row = null, List<UiElement>? detached = null)
     {
         item.Inherit(visible, enabled);
         int w = column ?? item.Width.Resolve(area.Width);
@@ -149,10 +150,10 @@ public sealed partial class UiLayout
         else if (x is < -500_000_000 or > 500_000_000 || y is < -500_000_000 or > 500_000_000)
             throw new ArgumentException($"UI position for '{item.Name}' is too large.");
         item.Bounds = item.Visible ? new(x, y, w, h) : Rectangle.Empty;
-        elements.Add(item);
+        (detached ?? elements).Add(item);
         item.Thumb = null;
         item.VisibleBounds = Rectangle.Intersect(item.Row?.Clip ?? screen, item.Bounds);
-        if (item.Row != null) visibleFields.Add(item.Name, item);
+        if (item.Row != null && detached == null) visibleFields.Add(item.Name, item);
         if (item.Children.Count == 0 && item.List == null) return;
         int pad = item.Padding;
         var inner = new Rectangle(Pixel((long)x + pad), Pixel((long)y + pad),
@@ -162,7 +163,7 @@ public sealed partial class UiLayout
             list.Begin(item.Visible ? Rectangle.Intersect(inner, screen) : Rectangle.Empty);
             for (int index = list.First; index < list.Stop; index++)
             {
-                var copy = list.Materialize(index, out var slot);
+                var copy = list.Materialize(index, out var slot, reuseRows);
                 Place(copy.Root, slot, item.Visible, item.Enabled);
                 copy.End = elements.Count;
             }
@@ -173,7 +174,7 @@ public sealed partial class UiLayout
         }
         if (item.Kind != "stack")
         {
-            foreach (var child in item.Children) Place(child, inner, item.Visible, item.Enabled);
+            foreach (var child in item.Children) Place(child, inner, item.Visible, item.Enabled, detached: detached);
             return;
         }
 
@@ -201,7 +202,7 @@ public sealed partial class UiLayout
             var slot = inner;
             if (horizontal) slot.X = Pixel(slot.X + position);
             else slot.Y = Pixel(slot.Y + position);
-            Place(child, slot, item.Visible, item.Enabled, horizontal ? extent : null, horizontal ? null : extent);
+            Place(child, slot, item.Visible, item.Enabled, horizontal ? extent : null, horizontal ? null : extent, detached);
             if (child.Show) position += (long)extent + item.Gap;
         }
     }
@@ -224,7 +225,7 @@ public sealed partial class UiLayout
         }
     }
 
-    private static void DrawDefault(Frame2D frame, UiElement item)
+    private void DrawDefault(Frame2D frame, UiElement item)
     {
         if (item.Kind is "box" or "stack" or "list")
         {
@@ -240,9 +241,6 @@ public sealed partial class UiLayout
             if (item.Focused) frame.Rectangle(item.Bounds, Color.FromArgb(255, 204, 100), 2);
         }
         if (item.Text.Length == 0) return;
-        float size = Math.Min(20, item.Bounds.Height * .65f);
-        if (item.Caption is not { } caption || caption.Size != size || caption.Value != item.Text)
-            item.Caption = new(item.Text, "Segoe UI", size, item.Kind == "button", Alignment.Center, false);
-        frame.Caption(item.Caption, item.Bounds, item.Enabled ? Color.White : Color.LightSlateGray);
+        frame.Caption(CaptionFor(item), item.Bounds, item.Enabled ? Color.White : Color.LightSlateGray);
     }
 }

@@ -14,7 +14,7 @@ def shop(tool, project, window=False, expand=False, scrolling=False):
     cli(tool, "new", "--template", "starter", "--name", "ShopDemo", "--out", project)
     (project / "Program.Windows.cs").unlink()
     base, lists = Path("docs/ui.md").read_text(encoding="utf-8").split("## Build a shop with a scrolling list")
-    doc = lists if scrolling else base
+    doc = lists.split("## Measure text and fix overflow")[0] if scrolling else base
     blocks = re.findall(r"^### `([\w./]+)`\n```(?:csharp|json)\n(.*?)\n```", doc, re.M | re.S)
     require({name for name, _ in blocks} == {"Program.cs", "data/level.json", "data/input.json",
                                             "data/ui.json", "data/checks.json"}, "Incomplete shop example")
@@ -54,6 +54,7 @@ def record_shop(target):
         expanded = shop(sdk / "engine.dll", Path(temp) / "Expanded", expand=True)
         exercise_expansion(expanded, Path(temp) / "Expanded")
         exercise_list(sdk / "engine.dll", Path(temp) / "Scrolling")
+        exercise_text(sdk / "engine.dll", Path(temp) / "Labels")
         return result
 
 
@@ -163,6 +164,7 @@ def window_shop(tool, project):
     print("SDL shop presses matched replay before and after moving buy", result["hash"])
     window_expansion(tool, project.with_name("expanded-window"))
     window_list(tool, project.with_name("scrolling-window"))
+    window_text(tool, project.with_name("labels-window"))
 
 
 def dimensions(result, width, height, cw, ch):
@@ -357,3 +359,108 @@ def window_list(tool, project):
         cli(app, "render", "--size", size, "--reveal", key, "--out", png, env=ENV)
         require(decode(png, w, h) == capture.read_bytes(), f"Scrolled capture differs at {label}")
     print("SDL wheel, two scrolled captures and replay matched", result["hash"])
+
+
+def labels(tool, project, window=False):
+    cli(tool, "new", "--template", "starter", "--name", "Labels", "--out", project)
+    (project / "Program.Windows.cs").unlink()
+    doc = Path("docs/ui.md").read_text(encoding="utf-8").split("## Measure text and fix overflow")[1]
+    blocks = re.findall(r"^### `([\w./]+)`\n```(?:csharp|json)\n(.*?)\n```", doc, re.M | re.S)
+    require({name for name, _ in blocks} == {"Program.cs", "data/input.json", "data/ui.json", "data/checks.json"},
+            "Incomplete labels example")
+    for name, body in blocks:
+        (project / name).write_bytes((body + "\n").encode("utf-8"))
+    name = "GpuProbe" if window else "Labels"
+    if window:
+        source = project / "Program.cs"
+        text = source.read_text(encoding="utf-8")
+        hook = next(s.split(" = ")[1].removesuffix(",") for s in text.splitlines() if "Window = " in s)
+        source.write_text(text.replace(hook, f"TextWindowDriver.Connect({hook})"), encoding="utf-8")
+        shutil.copyfile("tests/TextWindowDriver.cs", project / "TextWindowDriver.cs")
+        fix_labels(project)
+    build(project, "-p:EngineHeadless=true", f"-p:AssemblyName={name}")
+    return binary(project, name, False)
+
+
+def fix_labels(project):
+    layout = project / "data/ui.json"
+    text = layout.read_text(encoding="utf-8").replace('"wrap": false', '"wrap": true')
+    layout.write_text(text, encoding="utf-8")
+
+
+def exercise_text(tool, project):
+    from check_render import ENV
+    app = labels(tool, project)
+    headless = dict(ENV, SDL_VIDEO_DRIVER="unavailable", VK_DRIVER_FILES=str(project / "missing-driver.json"))
+    name = "packs/pack-50/title"
+    check = project / "data/checks.json"
+    tape = project / "step.json"
+    verify = ["verify", "--replay", tape, "--reveal", name, "--checks", check]
+    initial = cli(app, "ui", "--measure", "true", env=headless)
+    require(initial["lists"][0]["firstKey"] == "pack-1" and
+            any(e.get("measurement", {}).get("fits") for e in initial["elements"]), initial)
+    require(all(e["name"] != name for e in initial["elements"]), initial)
+    broken = cli(app, "ui", "--overflow", "true", codes=(1,), env=headless)
+    problem, = broken["elements"]
+    require(broken["total"] == 51 and problem["name"] == name and problem["measurement"]["overflowX"] > 0 and
+            problem["measurement"]["overflowY"] == 0 and initial["hash"] == broken["hash"], broken)
+    paged = cli(app, "ui", "--overflow", "true", "--from", "1", codes=(1,), env=headless)
+    require(paged["matched"] == 1 and not paged["elements"], paged)
+    sale = cli(app, "ui", "--press", "go", "--record", tape, env=headless)
+    failed = cli(app, *verify, codes=(1,), env=headless)
+    require(failed["path"] == "frame[0].textFits" and failed["actual"]["name"] == name, failed)
+    fix_labels(project)
+    build(project, "-p:EngineHeadless=true")
+    fixed = cli(app, "ui", "--overflow", "true", env=headless)
+    require(not fixed["elements"] and fixed["hash"] == initial["hash"], fixed)
+    result = cli(app, *verify, env=headless)
+    require(result["hash"] == sale["hash"], result)
+    field, = cli(app, "ui", "--name", name, "--measure", "true", env=headless)["elements"]
+    require(field["measurement"]["lineCount"] > 1 and field["measurement"]["fits"] and
+            field["measurement"]["boxWidth"] == 220 and field["reason"] == "scrolledOut", field)
+    layout = app.parent / "data/ui.json"
+    original = layout.read_bytes()
+    doc = json.loads(original)
+    doc["root"]["children"][0]["item"]["font"] = "Unregistered"
+    layout.write_text(json.dumps(doc), encoding="utf-8")
+    result = cli(app, "ui", "--overflow", "true", "--limit", "1", codes=(1,), env=headless)
+    require(result["matched"] == 50 and result["elements"][0]["measurement"]["missingFonts"] == ["Unregistered"], result)
+    layout.write_bytes(original)
+
+    for file in (app.parent / "data/fonts/NotoSansKR-Regular.otf",
+                 app.parent / ("SDL3_ttf.dll" if os.name == "nt" else "libSDL3_ttf.so")):
+        saved = file.with_suffix(".saved")
+        file.rename(saved)
+        try:
+            query = cli(app, "ui", env=headless)
+            require(any("measurementError" in e for e in query["elements"]), query)
+            frame = cli(app, "frame", env=headless)
+            require(any("measurementError" in e for e in frame["commands"]), frame)
+            for args in (["ui", "--overflow", "true"], verify):
+                failure = cli(app, *args, codes=(1,), env=headless)
+                require("Restore" in str(failure), failure)
+            error = cli(app, "render", "--out", project / "broken.png", codes=(2,), env=ENV)
+            require("Restore" in error["error"], error)
+        finally:
+            saved.rename(file)
+    print("UI text guide passed headless 50-row overflow, corrected replay and missing font/runtime controls")
+
+
+def window_text(tool, project):
+    from check_render import decode, ENV
+    app = labels(tool, project, window=True)
+    cli(app, "play")
+    for w, h in [(1920, 1080), (1080, 1920)]:
+        size = f"{w}x{h}"
+        png = project / f"{size}.png"
+        cli(app, "render", "--size", size, "--reveal", "packs/pack-50/title", "--out", png, env=ENV)
+        require(decode(png, w, h) == (app.parent / f"{size}.rgba").read_bytes(), f"Labels differ at {size}")
+    font = app.parent / "data/fonts/NotoSansKR-Regular.otf"
+    saved = font.with_suffix(".saved")
+    font.rename(saved)
+    try:
+        error = cli(app, "play", codes=(2,))
+        require("restore" in error["error"].lower() and "fonts.json" in error["error"], error)
+    finally:
+        saved.rename(font)
+    print("SDL wrapped text matched render at 1920x1080 and 1080x1920, missing font diagnosed")
