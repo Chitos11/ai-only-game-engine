@@ -170,6 +170,7 @@ dotnet bin/Release/net10.0/Market.dll play --language en
    to see the Korean fallback. Restore `"title": "Travel shop"`. The command now exits 0.
    `validate` counts missing translations but exits 2 for unreadable files, unknown base keys,
    extra keys, bad syntax or different argument names.
+   An explicit empty translation (`""`) displays a blank and counts as present.
 2. Give `last` in `ja.json` the value `最後のセット {number}  {price:F2}  とてもとてもとても長い説明です`.
    Run `ui --data data --overflow true --language all`. Find `ja`, `stock/kit-50/price`
    and `last` even while the row is off screen. Restore the shorter text above and rerun.
@@ -186,6 +187,8 @@ dotnet bin/Release/net10.0/Market.dll play --language en
    defaults to `languages` in the UI data directory. Override it with `new LanguageFiles("ko", "i18n")`.
    Absolute paths, parent segments and symbolic links are rejected.
 5. For Simplified Chinese, test `设` and `备`. A `missingGlyph` lists the code points.
+   Each declared key must work with every element's own font and its fallbacks. For code-only
+   keys, the checker searches the default UI font, fonts used in the layout and their fallbacks.
    Supply a licensed font covering those characters, include its license and register it in
    `data/fonts.json` with the next positive `fallback` position. Rebuild and recheck.
    `fontsUnavailable` means coverage could not be checked. Restore the font files and SDL3_ttf.
@@ -197,12 +200,15 @@ dotnet bin/Release/net10.0/Market.dll play --language en
   callback with `new UiProfile<Demo, Input>(Data("ui"), Canvas, (_, input) => input) { Languages = new("ko") }`.
   Each refresh starts from the layout key. `ui.Set("go", visible: false)` keeps the translation.
   An explicit string wins for that bind, including `ui.Set("go", "")`. The same applies to `row.Set`.
+  Hidden elements, including children of a hidden parent, can omit required values. Their key
+  remains in `ui` with empty text until values are supplied. A visible element needs all values.
   For dynamic text, set flags first and then call `SetMessage`. This retains the key for inspection
   and caches the formatted result per element. Keep the callback and `UiKeys` reusable.
 - Use `ui.Translate("coins", new TextValue("count", 1000))` for a string outside a field.
   Names consist of letters, digits and underscores. Repeat or reorder names freely. Supply every
   referenced value. Use `{{` and `}}` to print literal braces. Numeric arguments accept decimal
   and integral values. `{price:F2}` prints two decimal places and `{coins:N0}` groups thousands.
+  Without a numeric format, trailing fractional zeros are removed (e.g. `1.00` becomes `1` and `1.50` becomes `1.5`).
   Both forms allow 0–28 places. Each file can define `group` and `decimal`, defaulting to `,` and `.`.
   Missing entries use the base file's formatting too.
 - `{item|은/는}` prints the value followed by the matching particle. Use `이/가`, `을/를`,

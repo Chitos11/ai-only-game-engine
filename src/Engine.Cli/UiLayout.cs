@@ -36,6 +36,7 @@ public sealed partial class UiElement
     {
         Visible = visible && Show;
         Enabled = enabled && Enable;
+        if (Visible && TextKey != null) _ = Text;
     }
 
     internal string? BindingReason => !Visible ? "hidden" :
@@ -45,6 +46,7 @@ public sealed partial class UiElement
     {
         if (windowOnly && Kind != "button") throw new ArgumentException($"'{Name}' is not a button.");
         this.text = text;
+        missingArgument = null;
         TextKey = text == null ? DeclaredKey : null;
         Show = visible;
         Enable = enabled;
@@ -129,7 +131,6 @@ public sealed partial class UiLayout
         int? column = null, int? row = null, List<UiElement>? detached = null)
     {
         item.Inherit(visible, enabled);
-        if (item.TextKey != null) _ = item.Text;
         int w = column ?? item.Width.Resolve(area.Width);
         int h = row ?? item.Height.Resolve(area.Height);
         int dx = column != null ? 0 : item.Anchor switch

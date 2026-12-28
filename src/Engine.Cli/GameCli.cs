@@ -332,7 +332,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         if (command == "translations")
         {
             var layout = UiLayout.Parse(File.ReadAllText(GameData.Resolve(Ui!.File)));
-            return layout.ReadLanguages(Ui.Languages!, Ui.File).Check(Render?.OpenFonts);
+            return layout.ReadLanguages(Ui.Languages!, Ui.File).Check(Render?.OpenFonts, layout.Definitions);
         }
         if (options.GetValueOrDefault("--language") == "all" && command != "verify" &&
             !(command == "ui" && bool.TryParse(options.GetValueOrDefault("--overflow"), out bool overflow) && overflow))

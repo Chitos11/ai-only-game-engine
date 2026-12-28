@@ -13,17 +13,22 @@ public sealed partial class FrameDevice
 
     internal sealed partial class FontBook : ITextMeasurer, IGlyphCoverage
     {
-        public IEnumerable<string> MissingGlyphs(string text)
+        public IEnumerable<string> MissingGlyphs(string text, UiFace[] styles, bool requireAll)
         {
+            bool Covered(int scalar)
+            {
+                foreach (var (name, bold) in styles)
+                {
+                    bool found = Resolve(Find(name, bold), bold, scalar) != null;
+                    if (requireAll && !found) return false;
+                    if (!requireAll && found) return true;
+                }
+                return requireAll;
+            }
+
             if (faces.Count == 0) throw new InvalidDataException("No fonts registered.");
             foreach (var rune in Canonical(text).EnumerateRunes())
-            {
-                if (rune.Value is '\r' or '\n') continue;
-                bool found = false;
-                foreach (var face in faces.Values)
-                    if (TTF.FontHasGlyph(face.Handle, (uint)rune.Value)) { found = true; break; }
-                if (!found) yield return $"U+{rune.Value:X4}";
-            }
+                if (rune.Value is not ('\r' or '\n') && !Covered(rune.Value)) yield return $"U+{rune.Value:X4}";
         }
 
         readonly record struct Item(Key Key, Glyph Glyph, int Advance);

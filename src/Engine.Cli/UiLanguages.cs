@@ -8,14 +8,32 @@ public sealed partial class UiElement
     private MessageCache? cache;
     private string? text;
 
-    public string Text => text ??= DeclaredKey == null ? "" : Message(DeclaredKey).Read([]);
+    // Parent visibility is resolved after the binder runs. A hidden row can omit its values.
+    private string? missingArgument;
+
+    public string Text
+    {
+        get
+        {
+            if (text != null || TextKey == null) return text ?? "";
+            var message = Message(TextKey);
+            if ((missingArgument ?? message.MissingArgument([])) is { } missing)
+            {
+                if (!Visible) return "";
+                throw new InvalidDataException($"UI element '{Name}' translation '{TextKey}' requires value '{missing}'.");
+            }
+            return text = message.Read([]);
+        }
+    }
 
     private TextMessage Message(string key) => (Translations ??
         throw new InvalidDataException($"Enable UiProfile.Languages to use '{key}'.")).Find(key);
 
     internal void SetMessage(string key, ReadOnlySpan<TextValue> values)
     {
-        text = Message(key).Read(values, cache ??= new());
+        var message = Message(key);
+        missingArgument = message.MissingArgument(values);
+        text = missingArgument == null ? message.Read(values, cache ??= new()) : null;
         TextKey = key;
     }
 }
@@ -26,7 +44,7 @@ public sealed partial class UiLayout
     internal bool AllLanguages { get; private set; }
     public string? Language => Translations?.Current;
 
-    private IEnumerable<UiElement> Definitions => names.Values.Concat(Lists.SelectMany(l => l.Template.Values));
+    internal IEnumerable<UiElement> Definitions => names.Values.Concat(Lists.SelectMany(l => l.Template.Values));
 
     internal Languages ReadLanguages(LanguageFiles files, string layoutFile) =>
         new(files, layoutFile, Definitions.Select(e => e.DeclaredKey).OfType<string>());

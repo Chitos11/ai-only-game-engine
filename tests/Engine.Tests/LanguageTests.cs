@@ -313,4 +313,120 @@ public sealed class LanguageTests(ITestOutputHelper log) : IDisposable
         }, log.WriteLine);
         Assert.Equal("1은 2.75", session.Layout["stock/b/buy"].Text);
     }
+
+    [Fact]
+    public void EqualDecimalsIgnoreHistoryInBothTranslationCaches()
+    {
+        Write("ko", """{"strings":{"title":"{x}","route":"{x|으로/로}","fixed":"{x:F2|으로/로}"}}""");
+        var profile = Profile();
+
+        string[] Show(UiLayout ui, decimal amount)
+        {
+            var value = new TextValue("x", amount);
+            var results = new List<string>();
+            foreach (string key in new[] { "title", "route", "fixed" })
+            {
+                ui.SetMessage(key, key, value);
+                results.Add(ui[key].Text);
+                results.Add(ui.Translate(key, value));
+            }
+            return results.ToArray();
+        }
+
+        File.WriteAllText(LayoutFile, """
+            {"format":1,"root":{"name":"screen","kind":"box","children":[
+              {"kind":"text","name":"title"},{"kind":"text","name":"route"},{"kind":"text","name":"fixed"}]}}
+            """);
+        foreach (var (first, second) in new[] { (1m, 1.00m), (1.00m, 1m) })
+        {
+            using var reused = new UiSession<Demo, Input>(profile);
+            using var fresh = new UiSession<Demo, Input>(profile);
+            Show(reused.Layout, first);
+            var actual = Show(reused.Layout, second);
+            Assert.Equal(Show(fresh.Layout, second), actual);
+            Assert.Equal(["1", "1", "1로", "1로", "1.00으로", "1.00으로"], actual);
+        }
+
+        using var session = new UiSession<Demo, Input>(profile);
+        foreach (var (number, plain, route, fixedRoute) in new (decimal, string, string, string)[]
+        {
+            (0.00m, "0", "0으로", "0.00으로"),
+            (5.0m, "5", "5로", "5.00으로"),
+            (-1.50m, "-1.5", "-1.5로", "-1.50으로"),
+            (long.MinValue, "-9223372036854775808", "-9223372036854775808로", "-9223372036854775808.00으로"),
+            (long.MaxValue, "9223372036854775807", "9223372036854775807로", "9223372036854775807.00으로"),
+            (0.0000000000000000000000000001m, "0.0000000000000000000000000001",
+                "0.0000000000000000000000000001로", "0.00으로"),
+            (1.1234567890123456789012345678m, "1.1234567890123456789012345678",
+                "1.1234567890123456789012345678로", "1.12로")
+        })
+            Assert.Equal([plain, plain, route, route, fixedRoute, fixedRoute], Show(session.Layout, number));
+    }
+
+    [Fact]
+    public void HiddenRowsAndChildrenKeepKeysWithoutRequiringArguments()
+    {
+        File.WriteAllText(LayoutFile, """
+            {"format":1,"root":{"kind":"box","name":"screen","children":[
+             {"name":"parent","kind":"box","children":[{"name":"caption","kind":"text","textKey":"offer"}]},
+             {"name":"stock","kind":"list","axis":"vertical","itemSize":40,
+              "item":{"name":"price","kind":"text","textKey":"offer"}}]}}
+            """);
+        Write("ko", """{"strings":{"offer":"{number}번"}}""");
+        Write("en", """{"strings":{"offer":"Item {number}"}}""");
+        var keys = new UiKeys(["first", "second", "last"]);
+        bool parent = false, row = false;
+        var profile = Profile((_, ui) =>
+        {
+            ui.Set("parent", visible: parent);
+            ui.BindList("stock", keys, item =>
+            {
+                if (item.Index == 0) item.SetMessage("price", "offer", new TextValue("number", 1));
+                else item.Set("price", visible: row);
+            });
+        });
+        var page = Run(profile, 0, "ui");
+        foreach (string name in new[] { "caption", "stock/second/price", "stock/last/price" })
+        {
+            var item = Run(profile, 0, "ui", "--name", name).GetProperty("elements")[0];
+            Assert.False(item.GetProperty("visible").GetBoolean());
+            Assert.Equal("offer", item.GetProperty("key").GetString());
+            Assert.Equal("", item.GetProperty("text").GetString());
+        }
+        Assert.Contains("stock/second/price", page.ToString());
+        Run(profile, 0, "validate");
+        Run(profile, 0, "frame");
+        // Only the first row should reach measurement. This fixture has no font service.
+        var overflow = Run(profile, 1, "ui", "--overflow", "true", "--language", "all");
+        Assert.Equal(2, overflow.GetProperty("total").GetInt32());
+        Assert.All(overflow.GetProperty("elements").EnumerateArray(),
+            e => Assert.Equal("stock/first/price", e.GetProperty("name").GetString()));
+        row = true;
+        // FrameQuery reports exceptions during drawing as a game failure (3).
+        foreach (var (command, code) in new[] { ("ui", 2), ("frame", 3), ("validate", 2) })
+        {
+            string error = Run(profile, code, command).GetProperty("error").GetString()!;
+            foreach (string word in new[] { "stock/second/price", "offer", "number" }) Assert.Contains(word, error);
+        }
+        row = false;
+        parent = true;
+        Assert.Contains("caption", Run(profile, 2, "ui").GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public void ExplicitMessageCanAlsoWaitForItsParentToBecomeVisible()
+    {
+        Write("ko", """{"strings":{"title":"{x} {y}"}}""");
+        bool show = false;
+        var profile = Profile((_, layout) =>
+        {
+            layout.Set("title", visible: show);
+            layout.SetMessage("title", "title", new TextValue("x", 10));
+        });
+        var title = Run(profile, 0, "ui").GetProperty("elements")[0];
+        Assert.Equal("", title.GetProperty("text").GetString());
+        Assert.Equal("title", title.GetProperty("key").GetString());
+        show = true;
+        Assert.Contains("'y'", Run(profile, 2, "ui").GetProperty("error").GetString());
+    }
 }

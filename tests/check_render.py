@@ -237,6 +237,8 @@ def local(projects, work):
     call(sky, "play", "--renderer", "sdl", "--shader", "custom.hlsl", error="warp")
     sdk = work / "sdk"
     subprocess.run(["dotnet", "publish", "src/Engine.Tool", "-c", "Release", "-o", sdk, "-v:q"], check=True)
+    from check_languages import check_language_fonts
+    check_language_fonts(sdk / "engine.dll", work / "market", Path("artifacts/fonts/DejaVuSansMono.ttf"))
     projects.mkdir(parents=True)
     for key in TEMPLATES:
         options = ["--template", "sunpost", "--modules", "action2d"] if key == "action2d" else ["--template", key]

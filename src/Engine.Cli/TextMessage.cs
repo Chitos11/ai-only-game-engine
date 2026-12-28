@@ -104,6 +104,17 @@ internal sealed class TextMessage
         }
     }
 
+    internal string? MissingArgument(ReadOnlySpan<TextValue> values)
+    {
+        foreach (string name in Names)
+        {
+            int i = 0;
+            while (i < values.Length && values[i].Name != name) i++;
+            if (i == values.Length) return name;
+        }
+        return null;
+    }
+
     public string Read(ReadOnlySpan<TextValue> values, MessageCache? field = null)
     {
         if (parts.Length == 1 && !parts[0].IsValue) return parts[0].Text;
@@ -123,7 +134,8 @@ internal sealed class TextMessage
             var value = values[i];
             if (value.Text != null && part.Format != null)
                 throw new InvalidDataException($"Translation '{key}' requires a number for '{part.Text}'.");
-            string s = value.Text ?? value.Number.ToString(part.Format, numbers);
+            // Equal decimals can carry different scales. Match cache equality while retaining all 28 places.
+            string s = value.Text ?? value.Number.ToString(part.Format ?? "0.############################", numbers);
             result.Append(s);
             if (part.Particle != null) result.Append(Particle(s, part.Particle));
         }

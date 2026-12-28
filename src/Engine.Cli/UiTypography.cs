@@ -5,7 +5,8 @@ namespace Engine.Cli;
 
 public sealed partial class UiElement
 {
-    internal string Font = "Segoe UI";
+    internal const string DefaultFont = "Segoe UI";
+    internal string Font = DefaultFont;
     internal float? FontSize;
     internal bool Bold, Wrap, Styled;
     internal TextMetrics? Measurement;

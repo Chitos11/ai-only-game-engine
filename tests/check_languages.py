@@ -119,6 +119,48 @@ def exercise_languages(tool, project):
     print(f"Language check 3 x 10000 keys including glyphs and CLI startup: {time.perf_counter() - start:.3f} s")
 
 
+def check_language_fonts(tool, project, latin):
+    """An unused registered Korean face cannot fill a hole in the active font chain."""
+    from check_render import ENV, call
+    app = market(tool, project)
+    data = app.parent / "data"
+    languages = data / "languages"
+    english = json.loads((languages / "en.json").read_bytes())
+    for file in languages.glob("*.json"):
+        file.unlink()
+    english["strings"].update(go="한글", coins="값 {count:N0}")
+    korean = {"name": "Korean", "file": "data/fonts/NotoSansKR-Regular.otf"}
+    shutil.copyfile(latin, data / "latin.ttf")
+    fonts = {"fonts": [{"name": "Segoe UI", "file": "data/latin.ttf"}, korean]}
+    layout = json.loads((data / "ui.json").read_bytes())
+    fields = {e["name"]: e for e in layout["root"]["children"]}
+
+    def check(label, expected):
+        for path, doc in [(languages / "ko.json", english), (data / "fonts.json", fonts), (data / "ui.json", layout)]:
+            path.write_text(json.dumps(doc), encoding="utf-8")
+        rendered = call(app, "render", "--language", "ko", "--out", project / (label + ".png"))
+        result = cli(app, "translations", codes=(1 if expected else 0,), env=ENV)
+        errors = result["errors"]
+        require(all(e["kind"] == "missingGlyph" and e["language"] == "ko" and
+                    "fallback" in e["message"] for e in errors), errors)
+        require({e["key"]: set(e["missingCodePoints"]) for e in errors} == expected, (label, result))
+        missing = set().union(*expected.values())
+        require(set(rendered.get("missingCodePoints", [])) == missing, (label, rendered, result))
+
+    hangul = {"U+D55C", "U+AE00"}
+    check("unused", {"go": hangul, "coins": {"U+AC12"}})
+    korean["fallback"] = 1
+    check("fallback", {})
+    del korean["fallback"]
+    # The code-only balance uses an explicit font. Both declarations of go must work independently.
+    fields["balance"]["font"] = "Korean"
+    fields["title"].update(textKey="go", font="Korean")
+    check("shared", {"go": hangul})
+    fields["go"]["font"] = "Korean"
+    check("explicit", {})
+    print("Language glyph diagnostics matched render for unused, fallback, shared and explicit faces")
+
+
 def window_languages(tool, project):
     from check_render import ENV, decode
     app = market(tool, project, window=True)

@@ -30,9 +30,11 @@ internal sealed class LanguageException(LanguageIssue[] errors) : Exception(erro
     public LanguageIssue[] Errors => errors;
 }
 
+internal readonly record struct UiFace(string Name, bool Bold);
+
 internal interface IGlyphCoverage
 {
-    IEnumerable<string> MissingGlyphs(string text);
+    IEnumerable<string> MissingGlyphs(string text, UiFace[] styles, bool requireAll);
 }
 
 internal sealed record TranslationReport(bool Ok, string[] Languages, List<LanguageIssue> Errors);
@@ -176,19 +178,28 @@ internal sealed class Languages
         if (failures.Length > 0) throw new LanguageException(failures);
     }
 
-    public TranslationReport Check(Func<ITextMeasurer>? open)
+    public TranslationReport Check(Func<ITextMeasurer>? open, IEnumerable<UiElement> definitions)
     {
         var issues = new List<LanguageIssue>(errors);
         try
         {
             using var fonts = open?.Invoke();
             if (fonts is not IGlyphCoverage coverage) throw new InvalidOperationException();
+            static UiFace Style(UiElement e) => new(e.Font, e.Bold);
+            var labels = definitions.Where(e => e.Kind is "text" or "button").ToArray();
+            var declared = labels.Where(e => e.DeclaredKey != null).GroupBy(e => e.DeclaredKey!)
+                .ToDictionary(group => group.Key, group => group.Select(Style).Distinct().ToArray());
+            // Code-only keys can be drawn with any UI style. A declared key must work in every use.
+            var available = labels.Select(Style).Append(new(UiElement.DefaultFont, false)).Distinct().ToArray();
             foreach (var table in tables.Values)
                 foreach (var (key, message) in table.Messages)
                 {
-                    string[] missing = message.Samples().SelectMany(coverage.MissingGlyphs).Distinct().ToArray();
+                    bool bound = declared.TryGetValue(key, out var styles);
+                    string[] missing = message.Samples().SelectMany(sample =>
+                        coverage.MissingGlyphs(sample, styles ?? available, bound)).Distinct().ToArray();
                     if (missing.Length > 0)
-                        issues.Add(new(table.Code, table.File, key, "missingGlyph", "Missing glyphs in registered fonts.", missing));
+                        issues.Add(new(table.Code, table.File, key, "missingGlyph",
+                            "Missing glyphs for this UI font. Add a fallback in fonts.json.", missing));
                 }
         }
         catch (Exception e) when (UiLayout.FontError(e))
