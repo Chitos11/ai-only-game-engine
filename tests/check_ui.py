@@ -9,6 +9,7 @@ import tempfile
 
 from check_platform import binary, build, cli, require
 from check_languages import exercise_languages, window_languages
+from check_text_input import exercise_inputs, window_inputs
 
 
 def shop(tool, project, window=False, expand=False, scrolling=False):
@@ -57,6 +58,7 @@ def record_shop(target):
         exercise_list(sdk / "engine.dll", Path(temp) / "Scrolling")
         exercise_text(sdk / "engine.dll", Path(temp) / "Labels")
         exercise_languages(sdk / "engine.dll", Path(temp) / "Market")
+        exercise_inputs(sdk / "engine.dll", Path(temp) / "form")
         return result
 
 
@@ -168,6 +170,7 @@ def window_shop(tool, project):
     window_list(tool, project.with_name("scrolling-window"))
     window_text(tool, project.with_name("labels-window"))
     window_languages(tool, project.with_name("market-window"))
+    window_inputs(tool, project.with_name("form-window"))
 
 
 def dimensions(result, width, height, cw, ch):

@@ -5,7 +5,9 @@ namespace Engine.Cli;
 public sealed partial class UiLayout
 {
     private UiElement? focused, hovered, held;
-    private readonly Queue<UiElement> pending = new();
+    internal readonly record struct Activation(UiElement Target, UiElement? Field, string? Value);
+    private readonly Queue<Activation> pending = new();
+    internal UiElement? Editing { get; private set; }
     private readonly Stack<(UiElement Blocker, UiElement? Opener)> dialogs = new();
     private readonly List<Rectangle> exposed = [];
 
@@ -20,7 +22,7 @@ public sealed partial class UiLayout
             var item = elements[i];
             TargetChecks++;
             bool clipped = item.VisibleBounds.Width <= 0 || item.VisibleBounds.Height <= 0;
-            item.Reason = item.BindingReason ?? (item.Kind != "button" ? "notButton" : blocker >= 0 ? "blocked" :
+            item.Reason = item.BindingReason ?? (!item.Interactive ? "notButton" : blocker >= 0 ? "blocked" :
                 clipped ? item.Row == null ? "offscreen" : "scrolledOut" : Covered(i) ? "covered" : null);
             // A disabled list button is browsable, but still cannot be activated or bypass a modal.
             item.CanFocus = item.CanPress || item is { Row: not null, Kind: "button", Reason: "disabled" } &&
@@ -28,6 +30,7 @@ public sealed partial class UiLayout
             if (item.CanFocus && item.Row != null) item.Row.List.HasFocusTarget = true;
             if (blocker < 0 && item.Visible && item.Blocks) blocker = i;
         }
+        if (Editing is { CanPress: false }) EndEdit();
         if (held is { CanPress: false }) Release();
         if (hovered is { CanPress: false }) Hover(null);
         UpdateFocus(blocker);
@@ -35,7 +38,7 @@ public sealed partial class UiLayout
         for (int n = pending.Count; n > 0; --n)
         {
             var target = pending.Dequeue();
-            if (target.CanPress) pending.Enqueue(target);
+            if (target.Target.CanPress && target.Field is not { CanPress: false }) pending.Enqueue(target);
         }
     }
 
@@ -101,7 +104,7 @@ public sealed partial class UiLayout
             }
             var front = elements[i];
             TargetChecks++;
-            if (!front.Visible || front.Kind != "button" || front.VisibleBounds.Width <= 0 ||
+            if (!front.Visible || !front.Interactive || front.VisibleBounds.Width <= 0 ||
                 front.VisibleBounds.Height <= 0 || !front.VisibleBounds.IntersectsWith(button.VisibleBounds)) continue;
             for (int j = exposed.Count - 1; j >= 0; --j)
             {
@@ -125,7 +128,7 @@ public sealed partial class UiLayout
         {
             var item = elements[i];
             TargetChecks++;
-            if (item.Visible && item.Kind == "button" && ((RectangleF)item.VisibleBounds).Contains(p))
+            if (item.Visible && item.Interactive && ((RectangleF)item.VisibleBounds).Contains(p))
                 return item.CanPress ? item : null;
         }
         return null;
@@ -147,6 +150,7 @@ public sealed partial class UiLayout
 
     public void Navigate(string direction)
     {
+        EndEdit();
         int step = direction is "left" or "up" ? -1 : 1;
         if (focused == null)
         {
@@ -261,14 +265,27 @@ public sealed partial class UiLayout
     {
         Release();
         held = HitTest(point);
+        if (held != Editing) EndEdit();
         if (held == null) return;
         held.Pressed = true;
         Focus(held);
+        if (held.Input is { } field)
+        {
+            BeginEdit(held);
+            field.Select(HitCharacter(held, point!.Value.X), false);
+        }
+    }
+
+    public void PointerMove(PointF? point)
+    {
+        if (point is { } p && held?.Input is { } field && held == Editing)
+            field.Select(HitCharacter(held, p.X), true);
     }
 
     public void PointerUp(PointF? point)
     {
-        if (held != null && held == HitTest(point)) pending.Enqueue(held);
+        if (held?.Input != null) PointerMove(point);
+        else if (held != null && held == HitTest(point)) Activate(held);
         Release();
     }
 
@@ -292,8 +309,56 @@ public sealed partial class UiLayout
 
     public void Confirm()
     {
-        if (focused is { CanPress: true }) pending.Enqueue(focused);
+        if (focused is { CanPress: true }) Activate(focused);
     }
 
-    public UiElement? TakePress() => pending.TryDequeue(out var item) ? item : null;
+    internal void BeginEdit(UiElement item, string? initial = null)
+    {
+        if (Editing != item) EndEdit();
+        item.Input!.Begin(initial);
+        Editing = item;
+        Focus(item);
+    }
+
+    internal void EndEdit(bool discard = false)
+    {
+        if (Editing?.Input is not { } field) return;
+        if (discard) field.Discard();
+        else field.Compose("");
+        Editing = null;
+    }
+
+    internal void ResetInputs()
+    {
+        Cancel();
+        EndEdit();
+        foreach (var item in Inputs) item.Input!.Discard();
+    }
+
+    private void Activate(UiElement target)
+    {
+        if (target.Input != null && target != Editing)
+        {
+            BeginEdit(target);
+            return;
+        }
+        var field = target.Input == null ? target.Submit : target;
+        if (field == null)
+        {
+            pending.Enqueue(new(target, null, null));
+            return;
+        }
+        if (!field.CanPress) return;
+        var input = field.Input!;
+        if (input.Composing || input.Check(input.Value, out var value) != null) return;
+        // Capture the submitted value now. The game may change the binding before the next tick.
+        pending.Enqueue(new(target, field, value));
+        EndEdit();
+        input.Discard();
+        if (input.KeepEditing) BeginEdit(field, "");
+    }
+
+    internal bool TakeActivation(out Activation action) => pending.TryDequeue(out action);
+
+    public UiElement? TakePress() => TakeActivation(out var action) ? action.Target : null;
 }

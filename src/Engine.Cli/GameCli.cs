@@ -237,7 +237,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             }
         }
         if (Ui != null)
-            commands["ui"] = ["--scene", "--replay", "--ticks", "--size", "--name", "--at", "--from", "--limit", "--press", "--record", "--measure", "--overflow"];
+            commands["ui"] = ["--scene", "--replay", "--ticks", "--size", "--name", "--at", "--from", "--limit", "--press", "--submit", "--record", "--measure", "--overflow"];
         if (CanDraw)
             commands["frame"] = ["--scene", "--replay", "--ticks", "--entity", "--name", "--at", "--from", "--limit", "--detail", "--groups"];
         if (Expansion != null)
@@ -250,6 +250,9 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         if (Ui != null)
             foreach (var name in new[] { "ui", "frame", "render", "verify" })
                 if (commands.TryGetValue(name, out var flags)) commands[name] = [.. flags, "--reveal"];
+        if (Ui != null)
+            foreach (var name in new[] { "ui", "frame", "render" })
+                if (commands.TryGetValue(name, out var flags)) commands[name] = [.. flags, "--draft", "--text"];
         if (Collision != null)
             commands["collision"] = ["--scene", "--replay", "--ticks", "--entity", "--ray", "--layer", "--exclude", "--from", "--limit"];
         if (Controls != null) commands["input"] = ["--keys", "--stick", "--input"];
@@ -322,11 +325,15 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             if (key == "--shader" && Window != null && (command == "render" || (command is "play" or "capture") && OpenView == null))
                 throw new ArgumentException("SDL uses precompiled shaders. Use a Windows D3D11 view with --renderer warp --shader FILE.");
             if (!allowed.Contains(key)) throw new ArgumentException($"Invalid option '{key}' for {command}.");
-            if (i + 1 == args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal) ||
-                string.IsNullOrWhiteSpace(args[i + 1]))
+            if (i + 1 == args.Length || key != "--text" && (args[i + 1].StartsWith("--", StringComparison.Ordinal) ||
+                string.IsNullOrWhiteSpace(args[i + 1])))
                 throw new ArgumentException($"Missing value for {key}.");
             if (!options.TryAdd(key, args[i + 1])) throw new ArgumentException($"Duplicate option '{key}'.");
         }
+
+        bool submit = options.ContainsKey("--submit"), draft = options.ContainsKey("--draft");
+        if (submit && (draft || options.ContainsKey("--press")) || (submit || draft) != options.ContainsKey("--text"))
+            throw new ArgumentException("Use --submit NAME --text VALUE or --draft NAME --text VALUE. Submit cannot be combined with --press.");
 
         using var data = options.TryGetValue("--data", out var directory) ? new GameData(directory) : null;
         if (command == "translations")
@@ -643,6 +650,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         using var ui = Ui == null ? null : new UiSession<TGame, TInput>(Ui)
         {
             View = fitted, Reveal = options.GetValueOrDefault("--reveal"), Render = Render,
+            Draft = options.GetValueOrDefault("--draft"), Text = options.GetValueOrDefault("--text"),
             StrictText = command == "play", Language = options.GetValueOrDefault("--language")
         };
         if (ui?.Language != null) _ = ui.Layout;

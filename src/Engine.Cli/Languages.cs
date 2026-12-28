@@ -186,7 +186,7 @@ internal sealed class Languages
             using var fonts = open?.Invoke();
             if (fonts is not IGlyphCoverage coverage) throw new InvalidOperationException();
             static UiFace Style(UiElement e) => new(e.Font, e.Bold);
-            var labels = definitions.Where(e => e.Kind is "text" or "button").ToArray();
+            var labels = definitions.Where(e => e.Kind is "text" or "button" or "input").ToArray();
             var declared = labels.Where(e => e.DeclaredKey != null).GroupBy(e => e.DeclaredKey!)
                 .ToDictionary(group => group.Key, group => group.Select(Style).Distinct().ToArray());
             // Code-only keys can be drawn with any UI style. A declared key must work in every use.

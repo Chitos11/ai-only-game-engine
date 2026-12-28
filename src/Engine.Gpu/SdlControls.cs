@@ -45,6 +45,25 @@ internal sealed class SdlControls(ControlState state)
     readonly Dictionary<string, float> sticks = [];
     public ControlState State => state;
 
+    // Keep pad transitions intact. A key already held when the editor opens must
+    // become neutral, including when the editor closes in the same event pump.
+    readonly HashSet<Keycode> captured = [];
+
+    public void ReleaseKeyboard()
+    {
+        held.Clear();
+        taps.RemoveWhere(static name => !name.StartsWith("Pad.", StringComparison.Ordinal));
+    }
+
+    public bool Capture(KeyboardEvent key, bool editing)
+    {
+        if (key.Type == EventType.KeyUp) return captured.Remove(key.Key);
+        if (key.Key is Keycode.Return or Keycode.KpEnter or Keycode.F4 && (key.Mod & Keymod.Alt) != 0)
+            return false;
+        if (editing) captured.Add(key.Key);
+        return editing || captured.Contains(key.Key);
+    }
+
     public WindowAction Key(KeyboardEvent key)
     {
         if (!Keys.TryGetValue(key.Key, out string? name)) return WindowAction.None;
@@ -68,6 +87,7 @@ internal sealed class SdlControls(ControlState state)
     {
         held.Clear();
         taps.Clear();
+        captured.Clear();
         state.Reset();
     }
 

@@ -60,7 +60,7 @@ public sealed class UiRow
     {
         var item = new UiElement(UiLayout.ItemName(List.Owner.Name, Key, source.Name), source.Kind)
         {
-            Row = this, Field = source.Name, Width = source.Width, Height = source.Height,
+            Row = this, Field = source.Name, Submit = source.Submit, Width = source.Width, Height = source.Height,
             X = source.X, Y = source.Y, Anchor = source.Anchor, Align = source.Align,
             Horizontal = source.Horizontal, Gap = source.Gap, Padding = source.Padding, Blocks = source.Blocks,
             Font = source.Font, FontSize = source.FontSize, Bold = source.Bold, Wrap = source.Wrap, Styled = source.Styled,

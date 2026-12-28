@@ -39,13 +39,20 @@ internal sealed record FrameCondition(string? Entity = null, string? Name = null
 
         if (TextFits is bool fits)
         {
-            var item = ui?.Elements.FirstOrDefault(e => e.Name == Name && e.Visible && e.Kind is "text" or "button");
+            var item = ui?.Elements.FirstOrDefault(e => e.Name == Name && e.Visible && e.Kind is "text" or "button" or "input");
             if (ui == null || item == null)
-                return Fail("textFits", fits, $"Expected a visible UI text or button named '{Name}'. Try --reveal for list items.");
-            var measured = ui.Measure(item);
-            if (measured == null) return Fail("textFits", fits, ui.TextError);
-            if (measured.Fits != fits)
-                return Fail("textFits", fits, Object(new { Name, measurementSource = ui.Source(item), measurement = measured }));
+                return Fail("textFits", fits, $"Expected a visible UI text, input or button named '{Name}'. Try --reveal for list items.");
+            if (item.Input is { Display.Length: > 0 })
+            {
+                if (!fits) return Fail("textFits", fits, true);
+            }
+            else
+            {
+                var measured = ui.Measure(item);
+                if (measured == null) return Fail("textFits", fits, ui.TextError);
+                if (measured.Fits != fits)
+                    return Fail("textFits", fits, Object(new { Name, measurementSource = ui.Source(item), measurement = measured }));
+            }
         }
 
         if (Visible.HasValue || Text != null)

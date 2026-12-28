@@ -1,6 +1,7 @@
 # A shop with named buttons
 
 See [A shop in Korean, English and Japanese](languages.md) for translated labels and language checks.
+See [Enter a name and quantity](text-input.md) for editable fields, submission and replay.
 
 Generate a fresh starter with `dotnet engine.dll new --template starter --name ShopDemo --out ShopDemo`.
 In ShopDemo, remove `Program.Windows.cs` (this example uses SDL on both systems).

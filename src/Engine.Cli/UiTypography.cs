@@ -94,7 +94,8 @@ public sealed partial class UiLayout
     internal IEnumerable<UiElement> TextElements()
     {
         foreach (var element in elements)
-            if (element.Visible && element.Kind is "text" or "button") yield return element;
+            if (element.Visible && (element.Kind is "text" or "button" || element.Input is { Display.Length: 0 }))
+                yield return element;
         var fields = new List<UiElement>();
         foreach (var list in Lists)
         {

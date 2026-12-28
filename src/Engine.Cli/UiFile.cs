@@ -25,6 +25,7 @@ public sealed partial class UiLayout
         private readonly List<UiError> errors = [];
         private readonly Dictionary<string, UiElement> names = new(StringComparer.Ordinal);
         private readonly List<UiElement> elements = [];
+        private readonly List<(UiElement From, string Path, string Target)> submissions = [];
         private readonly List<(UiElement From, string Path, string Target, Dictionary<string, UiElement>? Local)> links = [];
 
         public UiLayout Read(JsonElement file)
@@ -38,8 +39,13 @@ public sealed partial class UiLayout
             file.TryGetProperty("root", out var root);
             Element(root, "$.root");
             foreach (var (from, path, target, local) in links)
-                if ((local?.GetValueOrDefault(target) ?? names.GetValueOrDefault(target))?.Kind != "button")
+                if ((local?.GetValueOrDefault(target) ?? names.GetValueOrDefault(target))?.Kind is not ("button" or "input"))
                     errors.Add(new(path, from.Name, $"Unknown button '{target}'."));
+            foreach (var (from, path, target) in submissions)
+            {
+                from.Submit = names.GetValueOrDefault(target);
+                if (from.Submit?.Kind != "input") errors.Add(new(path, from.Name, $"Unknown input '{target}'."));
+            }
             foreach (var item in elements)
                 if (Parts(item.Name) is { } parts && names.GetValueOrDefault(parts.List)?.List is { } list &&
                     list.Template.ContainsKey(parts.Field))
@@ -102,13 +108,15 @@ public sealed partial class UiLayout
                 return default;
             }
 
-            string kind = Choice("kind", null, "box", "stack", "text", "button", "list");
+            string kind = Choice("kind", null, "box", "stack", "text", "button", "list", "input");
             HashSet<string> fields = ["kind", "name", "width", "height", "anchor", "x", "y"];
             if (kind is "box" or "stack") fields.UnionWith(["padding", "blocks", "children"]);
             if (kind == "stack") fields.UnionWith(["axis", "gap", "align"]);
             if (kind == "list") fields.UnionWith(["axis", "padding", "gap", "itemSize", "item"]);
-            if (kind == "button") fields.Add("next");
-            bool caption = kind is "text" or "button";
+            if (kind is "button" or "input") fields.Add("next");
+            if (kind == "button") fields.Add("submit");
+            if (kind == "input") fields.UnionWith(["maxLength", "accept", "keepEditing"]);
+            bool caption = kind is "text" or "button" or "input";
             if (caption) fields.UnionWith(["textKey", "font", "fontSize", "bold", "align", "wrap"]);
             Fields(node, path, name, fields);
             var blocks = Get("blocks");
@@ -122,7 +130,7 @@ public sealed partial class UiLayout
                 X = Pixels("x", true), Y = Pixels("y", true), Padding = Pixels("padding"), Gap = Pixels("gap"),
                 Blocks = blocks.ValueKind == JsonValueKind.True,
                 Horizontal = kind is "stack" or "list" && Choice("axis", null, "horizontal", "vertical") == "horizontal",
-                Align = Choice("align", caption ? "center" : "start", "start", "center", "end"),
+                Align = Choice("align", caption && kind != "input" ? "center" : "start", "start", "center", "end"),
                 Anchor = Choice("anchor", "topLeft", "topLeft", "top", "topRight", "left", "center",
                     "right", "bottomLeft", "bottom", "bottomRight")
             };
@@ -156,7 +164,23 @@ public sealed partial class UiLayout
                 }
                 item.Bold = Flag("bold", kind == "button");
                 item.Wrap = Flag("wrap", false);
-                item.Styled = node.TryGetProperty("font", out _) || item.FontSize != null ||
+                if (kind == "input")
+                {
+                    if (template != null) Error("kind", "An input cannot appear in a list item. Place it outside the list.");
+                    if (item.Wrap) Error("wrap", "An input has only one line.");
+                    int limit = 64;
+                    if (node.TryGetProperty("maxLength", out var max) &&
+                        (max.ValueKind != JsonValueKind.Number || !max.TryGetInt32(out limit) || limit is < 1 or > 65536))
+                        Error("maxLength", "Expected 1 to 65536 visible characters.");
+                    item.Input = new(limit, Choice("accept", "text", "text", "integer") == "integer",
+                        Flag("keepEditing", false));
+                }
+                if (kind == "button" && node.TryGetProperty("submit", out var submit))
+                {
+                    if (submit.ValueKind != JsonValueKind.String) Error("submit", "Expected an input name.");
+                    else submissions.Add((item, path + ".submit", submit.GetString()!));
+                }
+                item.Styled = kind == "input" || node.TryGetProperty("font", out _) || item.FontSize != null ||
                     node.TryGetProperty("bold", out _) || node.TryGetProperty("align", out _) || item.Wrap;
             }
             if (string.IsNullOrWhiteSpace(name)) Error("name", "Expected a nonempty name.");

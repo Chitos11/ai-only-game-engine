@@ -15,6 +15,7 @@ public sealed partial class UiElement
     {
         get
         {
+            if (Input?.Display is { Length: > 0 } value) return value;
             if (text != null || TextKey == null) return text ?? "";
             var message = Message(TextKey);
             if ((missingArgument ?? message.MissingArgument([])) is { } missing)

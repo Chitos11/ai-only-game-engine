@@ -24,8 +24,8 @@ internal static class UiQuery
         bool Flag(string key) => bool.TryParse(options.GetValueOrDefault(key, "false"), out bool value)
             ? value : throw new ArgumentException($"{key} requires true or false.");
         bool measure = Flag("--measure"), overflow = Flag("--overflow");
-        if (overflow && options.Keys.Any(k => k is "--name" or "--at" or "--press"))
-            throw new ArgumentException("Use --overflow true separately from --name, --at and --press.");
+        if (overflow && options.Keys.Any(k => k is "--name" or "--at" or "--press" or "--submit"))
+            throw new ArgumentException("Use --overflow true separately from --name, --at, --press and --submit.");
         Size size = ui.Canvas;
         if (ui.View == null && options.TryGetValue("--size", out var dimensions))
         {
@@ -44,19 +44,26 @@ internal static class UiQuery
                 throw new InvalidDataException("UI binding changed the game state.");
             return element;
         }
-        if (options.TryGetValue("--press", out string? name))
+        bool submit = options.TryGetValue("--submit", out string? name);
+        if (submit || options.TryGetValue("--press", out name))
         {
             if (options.Keys.Any(k => k is "--name" or "--at" or "--from" or "--limit" or "--measure"))
                 throw new ArgumentException("Use --press separately from list filters.");
-            var button = Lookup(name);
-            string? reason = button.Reason ?? (button.WindowOnly ? "windowOnly" : game.Finished ? "finished" : null);
-            if (reason != null) return new UiRejected(name, reason, game.Tick, hash, button.WindowOnly);
+            var button = Lookup(name!);
+            var field = submit ? button : button.Submit;
+            string? reason = submit && button.Input == null ? "notInput" :
+                !submit && button.Input != null ? "useSubmit" : button.Reason ?? field?.Reason ??
+                (button.WindowOnly ? "windowOnly" : game.Finished ? "finished" : null);
+            string value = "";
+            if (field?.Input is { } edit && reason == null)
+                reason = edit.Check(submit ? options["--text"] : edit.Value, out value);
+            if (reason != null) return new UiRejected(name!, reason, game.Tick, hash, button.WindowOnly);
             string? target = options.GetValueOrDefault("--record");
             if (target != null && !string.Equals(Path.GetExtension(target), ".json", StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("--record requires a new .json file.");
             using var pending = target == null ? null : new PendingFile(target, "--record");
             var before = state();
-            TInput input = ui.Press(button, nextInput());
+            TInput input = field == null ? ui.Press(button, nextInput()) : ui.Submit(field, value, nextInput());
             game.Step(input);
             var after = state();
             var changed = Changes(before, after);
@@ -69,7 +76,7 @@ internal static class UiQuery
             }
             return new { ok = true, name, game.Tick, input, beforeHash = hash, hash = final, changed };
         }
-        if (tape != null) throw new ArgumentException("--record requires --press.");
+        if (tape != null) throw new ArgumentException("--record requires --press or --submit.");
         IEnumerable<UiElement> Texts()
         {
             var layout = ui.Layout;
@@ -194,7 +201,23 @@ internal static class UiQuery
         for (int i = 0; i < elements.Length; i++)
         {
             var item = all[from + i];
-            if ((!measure && !item.Wrap) || item.Kind is not ("button" or "text") ||
+            if (item.Input is { } input)
+            {
+                measured ??= JsonObject.Create(GameJson.ToElement(result))!;
+                var info = measured["elements"]![i]!;
+                info["draft"] = input.Draft;
+                info["cursor"] = input.Cursor;
+                info["editing"] = layout.Editing == item;
+                info["maxLength"] = input.MaxLength;
+                info["accept"] = input.Integer ? "integer" : "text";
+                info["keepEditing"] = input.KeepEditing;
+            }
+            if (item.Submit != null)
+            {
+                measured ??= JsonObject.Create(GameJson.ToElement(result))!;
+                measured["elements"]![i]!["submit"] = item.Submit.Name;
+            }
+            if ((!measure && !item.Wrap) || item.Kind is not ("button" or "text" or "input") ||
                 item.Reason == "hidden" || item.Text.Length == 0) continue;
             layout.SizeForQuery(item);
             measured ??= JsonObject.Create(GameJson.ToElement(result))!;

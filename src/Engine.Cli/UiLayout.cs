@@ -30,21 +30,30 @@ public sealed partial class UiElement
     internal Lettering? Caption;
     internal Layer? ClipLayer;
     internal bool CanFocus;
+    internal TextField? Input;
+    internal UiElement? Submit;
+    internal bool Interactive => Kind == "button" || Input != null;
     internal bool Show = true, Enable = true;
 
     internal void Inherit(bool visible, bool enabled)
     {
         Visible = visible && Show;
         Enabled = enabled && Enable;
+        if (!Visible) Input?.Discard();
         if (Visible && TextKey != null) _ = Text;
     }
 
     internal string? BindingReason => !Visible ? "hidden" :
-        !Enabled && (Kind == "button" || Row != null) ? "disabled" : null;
+        !Enabled && (Interactive || Row != null) ? "disabled" : null;
 
     internal void Bind(string? text, bool visible, bool enabled, bool windowOnly)
     {
         if (windowOnly && Kind != "button") throw new ArgumentException($"'{Name}' is not a button.");
+        if (Input != null)
+        {
+            Input.Bound = text ?? "";
+            text = null; // textKey is the empty-field prompt, never the bound value.
+        }
         this.text = text;
         missingArgument = null;
         TextKey = text == null ? DeclaredKey : null;
@@ -67,6 +76,7 @@ public sealed partial class UiLayout
     private readonly UiElement root;
     private readonly List<UiElement> elements = [];
     private readonly Dictionary<string, UiElement> visibleFields = new(StringComparer.Ordinal);
+    internal readonly UiElement[] Inputs;
     internal readonly UiList[] Lists;
     private readonly Dictionary<string, UiElement> names;
     private Rectangle screen;
@@ -75,6 +85,7 @@ public sealed partial class UiLayout
     private UiLayout(UiElement[] elements, Dictionary<string, UiElement> names)
     {
         root = elements[0];
+        Inputs = elements.Where(e => e.Input != null).ToArray();
         Lists = elements.Select(e => e.List).OfType<UiList>().ToArray();
         this.elements.AddRange(elements);
         this.names = names;
@@ -219,7 +230,7 @@ public sealed partial class UiLayout
         {
             if (item.Visible && item.Bounds.Width > 0 && item.Bounds.Height > 0)
             {
-                using var group = frame.ElementGroup(item.Name, item.Row?.Clip, ref item.ClipLayer);
+                using var group = frame.ElementGroup(item.Name, item.Input != null ? item.Bounds : item.Row?.Clip, ref item.ClipLayer);
                 if (paint?.Invoke(frame, item) != true) DrawDefault(frame, item);
             }
             if (item.Thumb is { } list && list.Thumb() is { Width: > 0, Height: > 0 } bar)
@@ -235,6 +246,11 @@ public sealed partial class UiLayout
         if (item.Kind is "box" or "stack" or "list")
         {
             frame.Rectangle(item.Bounds, Color.FromArgb(25, 37, 57));
+            return;
+        }
+        if (item.Input != null)
+        {
+            DrawInput(frame, item);
             return;
         }
         if (item.Kind == "button")

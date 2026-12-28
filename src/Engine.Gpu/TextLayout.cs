@@ -11,7 +11,7 @@ public sealed partial class FrameDevice
 {
     internal readonly record struct TextQuad(Texture Image, Rectangle Source, RectangleF Box, bool PixelAligned);
 
-    internal sealed partial class FontBook : ITextMeasurer, IGlyphCoverage
+    internal sealed partial class FontBook : ITextMeasurer, IGlyphCoverage, ITextAdvances
     {
         public IEnumerable<string> MissingGlyphs(string text, UiFace[] styles, bool requireAll)
         {
@@ -85,6 +85,9 @@ public sealed partial class FrameDevice
             metrics.Select(size, bold && !metrics.Bold);
             return (TTF.GetFontAscent(metrics.Handle), TTF.GetFontLineSkip(metrics.Handle));
         }
+
+        public int Advance(Lettering label, int scalar) =>
+            CachedAdvance(SelectKey(Find(label.Font, label.Bold), label, CanvasSize(label), scalar));
 
         public TextMetrics Measure(Lettering text, Size box, bool wrap)
         {

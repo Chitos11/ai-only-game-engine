@@ -42,7 +42,7 @@ public static class SdlWindow
         { Canvas = canvas, RegistersScene = registerScene != null };
 }
 
-internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>, IUiWindow<TGame, TInput>
+internal sealed partial class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>, IUiWindow<TGame, TInput>
     where TGame : Simulation<TInput> where TInput : struct
 {
     readonly Size canvas;
@@ -141,6 +141,7 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>, IU
 
     bool Events()
     {
+        SyncEditor();
         while (PollEvent(out var ev))
         {
             switch ((EventType)ev.Type)
@@ -153,6 +154,7 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>, IU
                     else focused = false;
                     click = null;
                     Ui?.Layout.Cancel();
+                    SyncEditor();
                     input.Reset();
                     clock.Reset();
                     break;
@@ -161,11 +163,20 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>, IU
                     if (Expansion != null) Ui?.Layout.CancelHold();
                     break;
                 case EventType.WindowRestored:
-                case EventType.WindowMaximized: minimized = false; break;
-                case EventType.WindowFocusGained: focused = true; break;
+                case EventType.WindowMaximized: minimized = false; SyncEditor(); break;
+                case EventType.WindowFocusGained: focused = true; SyncEditor(); break;
+                case EventType.TextEditing:
+                case EventType.TextInput:
+                    TextEvent(ev);
+                    break;
                 case EventType.KeyDown:
                 case EventType.KeyUp:
                     if (!focused || minimized) break;
+                    if (input.Capture(ev.Key, editor != null))
+                    {
+                        if (editor != null && ev.Key.Type == EventType.KeyDown) EditKey(ev.Key);
+                        break;
+                    }
                     switch (input.Key(ev.Key))
                     {
                         case WindowAction.Close: return false;
@@ -180,9 +191,15 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>, IU
                 case EventType.MouseButtonDown when focused && !minimized && ev.Button.Button == ButtonLeft:
                     click = Pointer(new(ev.Button.X, ev.Button.Y));
                     Ui?.Layout.PointerDown(click);
+                    SyncEditor();
+                    if (editor != null) click = null;
+                    break;
+                case EventType.MouseMotion when focused && !minimized && editor != null:
+                    Ui!.Layout.PointerMove(Pointer(new(ev.Motion.X, ev.Motion.Y)));
                     break;
                 case EventType.MouseButtonUp when focused && !minimized && ev.Button.Button == ButtonLeft:
                     Ui?.Layout.PointerUp(Pointer(new(ev.Button.X, ev.Button.Y)));
+                    SyncEditor();
                     break;
                 case EventType.GamepadAdded: pads.Connect(ev.GDevice.Which); break;
                 case EventType.GamepadRemoved: pads.Disconnect(ev.GDevice.Which); break;
@@ -193,6 +210,13 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>, IU
                 case EventType.RenderTargetsReset: Surface.Invalidate(); break;
             }
         }
+        if (submitAfterCommit && editor?.Input is { Composing: false } && committed)
+        {
+            submitAfterCommit = false;
+            Ui!.Layout.Confirm();
+            SyncEditor();
+        }
+        committed = false;
         return true;
     }
 
@@ -242,7 +266,8 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>, IU
                 }
                 else
                 {
-                    Ui?.Layout.Cancel();
+                    Ui?.Layout.ResetInputs();
+                    SyncEditor();
                     // Replay uses Simulation.Step directly. No live input, sound rules or catch-up time.
                     if (focused && !minimized)
                     {
@@ -296,7 +321,8 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>, IU
                     input.State.ClearEdges();
                     clock.Reset();
                     click = null;
-                    Ui?.Layout.Cancel();
+                    Ui?.Layout.ResetInputs();
+                    SyncEditor();
                     session.Restart();
                     SyncAudio();
                     break;
@@ -306,6 +332,7 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>, IU
                 click = null;
                 var resolved = profile.Resolve(input.State);
                 if (Ui != null) resolved = Ui.Tick(Game, input.State, resolved, session.WindowButton);
+                SyncEditor();
                 session.Step(input.State, resolved);
                 SyncAudio();
             }
@@ -316,6 +343,7 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>, IU
                 draw(frame, clock.Fraction);
             else session.DrawFrame(Game, frame);
             Ui?.Draw(Game, frame, resized ? null : Pointer());
+            SyncEditor();
             frame.End();
             if (!Surface.Present(frame, Captured != null, out var capture))
             {
@@ -330,6 +358,7 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>, IU
             }
             presented = frame.View;
             presentedLogical = logical;
+            UpdateInputArea();
             if (capture != null) Captured?.Invoke(capture);
             if (syncRequested && Vsync)
             {
@@ -343,6 +372,7 @@ internal sealed class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TInput>, IU
 
     public void Dispose()
     {
+        if (editor != null) StopTextInput(Surface.Handle);
         audio?.Dispose();
         pads?.Dispose();
         Surface.Dispose();
