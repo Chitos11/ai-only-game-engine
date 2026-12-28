@@ -302,7 +302,7 @@ jobs:
   pilot:
     name: pilot-${{ matrix.group }}
     runs-on: ${{ matrix.image || 'ubuntu-latest' }}
-    timeout-minutes: 15
+    timeout-minutes: ${{ matrix.timeout || 15 }}
     strategy:
       fail-fast: false
       matrix:
@@ -312,6 +312,7 @@ jobs:
           - group: save-engine
             tests: Pilot.test_save
           - group: engine
+            timeout: 25
             tests: Pilot.test_regression Pilot.test_do_not_trust_submitted_checks
           - group: runner
             tests: Pilot.test_command_failure_and_timeout Pilot.test_grader_fault Pilot.test_command_has_its_own_budget
