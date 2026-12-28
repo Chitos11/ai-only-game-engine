@@ -34,6 +34,13 @@ public sealed partial class UiLayout
     internal string? TextError { get; private set; }
     private ITextMeasurer? fonts;
 
+    internal const string RestoreFonts = "Cannot measure UI text. Restore data/fonts.json, the referenced font files " +
+        "and the x64 SDL3 and SDL3_ttf libraries.";
+
+    internal static bool FontError(Exception e) => e is InvalidDataException or InvalidOperationException or IOException
+        or UnauthorizedAccessException or ArgumentException or DllNotFoundException or BadImageFormatException
+        or TypeInitializationException or EntryPointNotFoundException;
+
     internal void CloseFonts() => fonts?.Dispose();
 
     internal TextMetrics? Measure(UiElement item)
@@ -55,12 +62,9 @@ public sealed partial class UiLayout
             item.Wrapped = null;
             return item.Measurement = result;
         }
-        catch (Exception e) when (e is InvalidDataException or InvalidOperationException or IOException
-            or UnauthorizedAccessException or ArgumentException or DllNotFoundException or BadImageFormatException
-            or TypeInitializationException or EntryPointNotFoundException)
+        catch (Exception e) when (FontError(e))
         {
-            TextError = "Cannot measure UI text. Restore data/fonts.json, the referenced font files " +
-                "and the x64 SDL3 and SDL3_ttf libraries.";
+            TextError = RestoreFonts;
             return null;
         }
     }

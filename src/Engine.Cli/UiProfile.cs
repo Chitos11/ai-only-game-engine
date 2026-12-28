@@ -18,6 +18,10 @@ public sealed record UiActions(string Up = "up", string Down = "down", string Le
 public sealed record UiProfile<TGame, TInput>(string File, Size Canvas, Action<TGame, UiLayout> Bind,
     Func<string, TInput, TInput> Press) where TGame : Simulation<TInput> where TInput : struct
 {
+    public UiProfile(string file, Size canvas, Func<string, TInput, TInput> press)
+        : this(file, canvas, static (_, _) => { }, press) { }
+
+    public LanguageFiles? Languages { get; init; }
     public UiActions Actions { get; init; } = new();
     public Func<Frame2D, UiElement, bool>? DrawElement { get; init; }
 }
@@ -35,12 +39,14 @@ internal sealed class UiSession<TGame, TInput>(UiProfile<TGame, TInput> profile)
     private UiLayout? layout;
     public RenderCommand? Render { get; init; }
     public bool StrictText { get; init; }
+    public string? Language { get; init; }
     public UiLayout Layout => layout ??= Load();
     public void Dispose() => layout?.CloseFonts();
 
     private UiLayout Load()
     {
         var result = UiLayout.Parse(File.ReadAllText(GameData.Resolve(profile.File)));
+        result.Configure(profile.Languages, profile.File, Language);
         result.OpenFonts = Render?.OpenFonts;
         result.StrictText = StrictText;
         result.CustomPaint = profile.DrawElement != null;

@@ -15,7 +15,6 @@ public sealed partial class UiElement
     public string Name { get; }
     public string Kind { get; }
     public Rectangle Bounds { get; internal set; }
-    public string Text { get; internal set; } = "";
     public bool Visible { get; internal set; }
     public bool Enabled { get; internal set; }
     public bool WindowOnly { get; internal set; }
@@ -42,10 +41,11 @@ public sealed partial class UiElement
     internal string? BindingReason => !Visible ? "hidden" :
         !Enabled && (Kind == "button" || Row != null) ? "disabled" : null;
 
-    internal void Bind(string text, bool visible, bool enabled, bool windowOnly)
+    internal void Bind(string? text, bool visible, bool enabled, bool windowOnly)
     {
         if (windowOnly && Kind != "button") throw new ArgumentException($"'{Name}' is not a button.");
-        Text = text;
+        this.text = text;
+        TextKey = text == null ? DeclaredKey : null;
         Show = visible;
         Enable = enabled;
         WindowOnly = windowOnly;
@@ -86,7 +86,7 @@ public sealed partial class UiLayout
 
     internal void ResetBindings()
     {
-        foreach (var element in names.Values) element.Bind("", true, true, false);
+        foreach (var element in names.Values) element.Bind(null, true, true, false);
         foreach (var list in Lists)
         {
             list.Source = UiKeys.Empty;
@@ -94,12 +94,15 @@ public sealed partial class UiLayout
         }
     }
 
-    public void Set(string name, string text = "", bool visible = true, bool enabled = true, bool windowOnly = false)
+    private UiElement FieldForBinding(string name)
     {
         if (!names.TryGetValue(name, out var item) && ListField(name) != null)
             throw new ArgumentException($"Set '{name}' with UiRow.Set in the BindList callback.");
-        (item ?? this[name]).Bind(text, visible, enabled, windowOnly);
+        return item ?? this[name];
     }
+
+    public void Set(string name, string? text = null, bool visible = true, bool enabled = true, bool windowOnly = false) =>
+        FieldForBinding(name).Bind(text, visible, enabled, windowOnly);
 
     public void Arrange(Size size)
     {
@@ -126,6 +129,7 @@ public sealed partial class UiLayout
         int? column = null, int? row = null, List<UiElement>? detached = null)
     {
         item.Inherit(visible, enabled);
+        if (item.TextKey != null) _ = item.Text;
         int w = column ?? item.Width.Resolve(area.Width);
         int h = row ?? item.Height.Resolve(area.Height);
         int dx = column != null ? 0 : item.Anchor switch

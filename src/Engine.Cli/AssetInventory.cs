@@ -40,6 +40,11 @@ internal sealed class AssetInventory(string defaultScene)
             SoundFiles.Load(manifest, cli.Sounds.Names, (kind, name, file, error) =>
                 Rows.Add(Describe(kind, name, DirectoryOf(manifest), file, error)));
         }
+        if (cli.Ui?.Languages is { } languages)
+        {
+            string root = DirectoryOf(GameData.Resolve(cli.Ui.File));
+            foreach (var (code, file) in languages.Entries(root)) Rows.Add(Describe("language", code, root, file));
+        }
         ReadFonts();
         ReadScenes(cli, scene, start, seed);
         if (unused) ScanData();

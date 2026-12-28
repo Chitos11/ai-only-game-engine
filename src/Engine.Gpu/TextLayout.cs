@@ -11,8 +11,21 @@ public sealed partial class FrameDevice
 {
     internal readonly record struct TextQuad(Texture Image, Rectangle Source, RectangleF Box, bool PixelAligned);
 
-    internal sealed partial class FontBook : ITextMeasurer
+    internal sealed partial class FontBook : ITextMeasurer, IGlyphCoverage
     {
+        public IEnumerable<string> MissingGlyphs(string text)
+        {
+            if (faces.Count == 0) throw new InvalidDataException("No fonts registered.");
+            foreach (var rune in Canonical(text).EnumerateRunes())
+            {
+                if (rune.Value is '\r' or '\n') continue;
+                bool found = false;
+                foreach (var face in faces.Values)
+                    if (TTF.FontHasGlyph(face.Handle, (uint)rune.Value)) { found = true; break; }
+                if (!found) yield return $"U+{rune.Value:X4}";
+            }
+        }
+
         readonly record struct Item(Key Key, Glyph Glyph, int Advance);
         readonly List<Item> line = [];
         public readonly List<TextQuad> Quads = [];

@@ -1,5 +1,7 @@
 # A shop with named buttons
 
+See [A shop in Korean, English and Japanese](languages.md) for translated labels and language checks.
+
 Generate a fresh starter with `dotnet engine.dll new --template starter --name ShopDemo --out ShopDemo`.
 In ShopDemo, remove `Program.Windows.cs` (this example uses SDL on both systems).
 Replace or add the following files. Keep the generated fonts, project and libraries.

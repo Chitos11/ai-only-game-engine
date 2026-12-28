@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 
 from check_platform import binary, build, cli, require
+from check_languages import exercise_languages, window_languages
 
 
 def shop(tool, project, window=False, expand=False, scrolling=False):
@@ -55,6 +56,7 @@ def record_shop(target):
         exercise_expansion(expanded, Path(temp) / "Expanded")
         exercise_list(sdk / "engine.dll", Path(temp) / "Scrolling")
         exercise_text(sdk / "engine.dll", Path(temp) / "Labels")
+        exercise_languages(sdk / "engine.dll", Path(temp) / "Market")
         return result
 
 
@@ -165,6 +167,7 @@ def window_shop(tool, project):
     window_expansion(tool, project.with_name("expanded-window"))
     window_list(tool, project.with_name("scrolling-window"))
     window_text(tool, project.with_name("labels-window"))
+    window_languages(tool, project.with_name("market-window"))
 
 
 def dimensions(result, width, height, cw, ch):

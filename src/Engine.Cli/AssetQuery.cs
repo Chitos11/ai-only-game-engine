@@ -19,9 +19,11 @@ internal static class AssetQuery
     private static readonly string[] Kinds = ["clip", "font", "image", "music", "region", "scene", "sound"];
     private const string Unused = "Not referenced by a scene. Code may still use these assets.";
 
-    public static object Description => new
+    private static string[] Available(bool languages) => languages ? [.. Kinds, "language"] : Kinds;
+
+    public static object Description(bool languages) => new
     {
-        kinds = Kinds, references = "Mark a string with AssetReference. validate and play check all scenes.",
+        kinds = Available(languages), references = "Mark a string with AssetReference. validate and play check all scenes.",
         lookup = "Use --name NAME to page through uses or --entity ID to find assets referenced by an entity.",
         unused = Unused, pageSize = 100
     };
@@ -31,7 +33,8 @@ internal static class AssetQuery
     {
         string? kind = options.GetValueOrDefault("--kind"), name = options.GetValueOrDefault("--name");
         string? entity = options.GetValueOrDefault("--entity");
-        if (kind != null && !Kinds.Contains(kind)) throw new ArgumentException($"Expected --kind {string.Join('|', Kinds)}.");
+        var kinds = Available(cli.Ui?.Languages != null);
+        if (kind != null && !kinds.Contains(kind)) throw new ArgumentException($"Expected --kind {string.Join('|', kinds)}.");
         if (!bool.TryParse(options.GetValueOrDefault("--unused", "false"), out bool unused))
             throw new ArgumentException("Expected --unused true or false.");
         int from = Number("--from", 0), limit = Number("--limit", 100);

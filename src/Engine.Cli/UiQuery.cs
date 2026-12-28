@@ -35,7 +35,7 @@ internal static class UiQuery
                 throw new ArgumentException("--size requires WIDTHxHEIGHT.");
             size = new(width, height);
         }
-        string hash = ui.Inspect(game, size);
+        string hash = ui.Layout.AllLanguages ? game.StateHash() : ui.Inspect(game, size);
         // A named lookup can bind an extra row outside Inspect's visible page.
         UiElement Lookup(string key)
         {
@@ -70,8 +70,24 @@ internal static class UiQuery
             return new { ok = true, name, game.Tick, input, beforeHash = hash, hash = final, changed };
         }
         if (tape != null) throw new ArgumentException("--record requires --press.");
+        IEnumerable<UiElement> Texts()
+        {
+            var layout = ui.Layout;
+            if (!layout.AllLanguages)
+            {
+                foreach (var element in layout.TextElements()) yield return element;
+                yield break;
+            }
+            foreach (string language in layout.Translations!.Codes)
+            {
+                layout.ChangeLanguage(language);
+                ui.Inspect(game, size);
+                foreach (var element in layout.TextElements()) yield return element;
+            }
+        }
+
         var page = List(ui.Layout, options, size, game.Tick, hash,
-            options.TryGetValue("--name", out var filter) ? Lookup(filter) : null, measure, overflow);
+            options.TryGetValue("--name", out var filter) ? Lookup(filter) : null, measure, overflow ? Texts() : null);
         if (overflow && hash != game.StateHash()) throw new InvalidDataException("UI binding changed the game state.");
         return page;
     }
@@ -93,7 +109,7 @@ internal static class UiQuery
     }
 
     private static object List(UiLayout layout, Dictionary<string, string> options, Size size, long tick, string hash,
-        UiElement? filter, bool measure, bool overflow)
+        UiElement? filter, bool measure, IEnumerable<UiElement>? texts)
     {
         int Number(string key, int fallback)
         {
@@ -104,27 +120,38 @@ internal static class UiQuery
         }
         int from = Number("--from", 0), limit = Number("--limit", 100);
         if (limit == 0) throw new ArgumentException("--limit must be positive.");
-        if (overflow)
+        if (texts != null)
         {
             int total = 0, matched = 0;
             var problems = new List<object>();
-            foreach (var item in layout.TextElements())
+            foreach (var item in texts)
             {
                 if (item.Text.Length == 0) continue;
                 total++;
                 var measurement = layout.Measure(item);
                 if (measurement?.Fits == true) continue;
                 if (matched++ < from || problems.Count >= limit) continue;
-                problems.Add(new { item.Name, item.Kind, item.Text, measurementSource = layout.Source(item),
-                    measurement, measurementError = measurement == null ? layout.TextError : null });
+                var problem = JsonObject.Create(GameJson.ToElement(new { item.Name, item.Kind, item.Text,
+                    measurementSource = layout.Source(item), measurement, measurementError = measurement == null ? layout.TextError : null }))!;
+                if (layout.Language != null)
+                {
+                    problem["language"] = layout.Language;
+                    problem["key"] = item.TextKey;
+                }
+                problems.Add(problem);
             }
             int left = Math.Max(0, matched - from - problems.Count);
-            return JsonObject.Create(GameJson.ToElement(new
+            string selection = layout.AllLanguages ? " --language all" :
+                layout.Language == null ? "" : $" --language {layout.Language}";
+            var page = JsonObject.Create(GameJson.ToElement(new
             {
                 ok = matched == 0, tick, hash, size.Width, size.Height, total, matched, from, limit,
-                remaining = left, next = left > 0 ? $"--overflow true --from {from + problems.Count} --limit {limit}" : null,
+                remaining = left, next = left > 0 ? $"--overflow true{selection} --from {from + problems.Count} --limit {limit}" : null,
                 elements = problems
             }))!;
+            if (layout.AllLanguages) page["languages"] = JsonArray.Create(GameJson.ToElement(layout.Translations!.Codes));
+            else if (layout.Language != null) page["language"] = layout.Language;
+            return page;
         }
         IEnumerable<UiElement> items = layout.Elements;
         if (filter != null) items = [filter];
@@ -157,6 +184,13 @@ internal static class UiQuery
             elements
         };
         JsonObject? measured = null;
+        if (layout.Language != null)
+        {
+            measured = JsonObject.Create(GameJson.ToElement(result))!;
+            measured["language"] = layout.Language;
+            for (int i = 0; i < elements.Length; i++)
+                measured["elements"]![i]!["key"] = all[from + i].TextKey;
+        }
         for (int i = 0; i < elements.Length; i++)
         {
             var item = all[from + i];

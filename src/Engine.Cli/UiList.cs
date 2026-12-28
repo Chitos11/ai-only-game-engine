@@ -64,7 +64,7 @@ public sealed class UiRow
             X = source.X, Y = source.Y, Anchor = source.Anchor, Align = source.Align,
             Horizontal = source.Horizontal, Gap = source.Gap, Padding = source.Padding, Blocks = source.Blocks,
             Font = source.Font, FontSize = source.FontSize, Bold = source.Bold, Wrap = source.Wrap, Styled = source.Styled,
-            Next = source.Next
+            DeclaredKey = source.DeclaredKey, Translations = source.Translations, Next = source.Next
         };
         fields.Add(source.Name, item);
         foreach (var child in source.Children) item.Children.Add(Copy(child));
@@ -73,17 +73,21 @@ public sealed class UiRow
 
     internal UiElement? Find(string field) => fields.GetValueOrDefault(field);
 
-    public void Set(string field, string text = "", bool visible = true, bool enabled = true, bool windowOnly = false)
+    public void Set(string field, string? text = null, bool visible = true, bool enabled = true, bool windowOnly = false)
     {
         var item = Find(field) ?? throw new ArgumentException($"Unknown field '{field}' in list '{List.Owner.Name}'.");
         item.Bind(text, visible, enabled, windowOnly);
     }
 
+    public void SetMessage(string field, string key, params ReadOnlySpan<TextValue> values) =>
+        (Find(field) ?? throw new ArgumentException($"Unknown field '{field}' in list '{List.Owner.Name}'."))
+            .SetMessage(key, values);
+
     internal void Bind(int index)
     {
         Index = index;
         Order = List.Keys;
-        foreach (var item in fields.Values) item.Bind("", true, true, false);
+        foreach (var item in fields.Values) item.Bind(null, true, true, false);
         List.Bind?.Invoke(this);
     }
 

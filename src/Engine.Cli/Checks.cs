@@ -18,6 +18,14 @@ internal sealed record Checkpoint(long Tick, JsonObject? Expect = null, FrameCon
 internal sealed record Mismatch(long Tick, string Path, JsonNode? Expected, JsonNode? Actual, bool Missing = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? LastTick = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Language { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Key { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Name { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<Mismatch>? Failures { get; init; }
     public bool Ok => false;
     public object IssueGuide => IssueReport.Support;
 }
@@ -180,9 +188,26 @@ internal static class Checks
             if (check.Expect != null && Compare(tick, check.Expect, state) is { } mismatch) return mismatch;
             if (check.Frame is { } conditions)
             {
-                var frame = draw!();
-                for (int k = 0; k < conditions.Length; k++)
-                    if (conditions[k].Compare(frame, tick, k, ui?.Invoke()) is { } failure) return failure;
+                // Advance once per tick. Redraw that snapshot for each requested language.
+                var layout = ui?.Invoke();
+                var languages = layout?.AllLanguages == true ? layout.Translations!.Codes : null;
+                List<Mismatch>? failures = null;
+                for (int n = 0; n < (languages?.Length ?? 1); n++)
+                {
+                    if (languages != null) layout!.ChangeLanguage(languages[n]);
+                    var frame = draw!();
+                    for (int k = 0; k < conditions.Length; k++)
+                    {
+                        if (conditions[k].Compare(frame, tick, k, layout) is not { } failure) continue;
+                        if (layout?.Language == null) return failure;
+                        string? name = conditions[k].Name;
+                        var item = layout.Elements.FirstOrDefault(e => e.Name == name);
+                        failure = failure with { Language = layout.Language, Key = item?.TextKey, Name = name };
+                        if (languages == null) return failure;
+                        (failures ??= []).Add(failure);
+                    }
+                }
+                if (failures != null) return failures[0] with { Failures = failures };
             }
             if (check.Music.ValueKind != JsonValueKind.Undefined && check.Music.GetString() != sounds!.Music)
                 return new Mismatch(tick, "music", check.Music.GetString(), sounds.Music);

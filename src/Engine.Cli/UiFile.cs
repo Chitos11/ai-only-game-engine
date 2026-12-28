@@ -109,7 +109,7 @@ public sealed partial class UiLayout
             if (kind == "list") fields.UnionWith(["axis", "padding", "gap", "itemSize", "item"]);
             if (kind == "button") fields.Add("next");
             bool caption = kind is "text" or "button";
-            if (caption) fields.UnionWith(["font", "fontSize", "bold", "align", "wrap"]);
+            if (caption) fields.UnionWith(["textKey", "font", "fontSize", "bold", "align", "wrap"]);
             Fields(node, path, name, fields);
             var blocks = Get("blocks");
             if (blocks.ValueKind is not (JsonValueKind.True or JsonValueKind.False or JsonValueKind.Undefined))
@@ -128,6 +128,12 @@ public sealed partial class UiLayout
             };
             if (caption)
             {
+                if (node.TryGetProperty("textKey", out var keyField))
+                {
+                    if (keyField.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(keyField.GetString()))
+                        Error("textKey", "Expected a nonempty translation key.");
+                    else item.TextKey = item.DeclaredKey = keyField.GetString();
+                }
                 bool Flag(string key, bool fallback)
                 {
                     var flag = Get(key);
