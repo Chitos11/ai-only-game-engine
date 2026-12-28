@@ -37,7 +37,7 @@ public sealed class UiKeys
     }
 }
 
-/// <summary>One visible copy of the item template. Field names passed to Set are local to this row.</summary>
+/// <summary>One copy of the item template. Field names passed to Set are local to this row.</summary>
 public sealed class UiRow
 {
     private readonly Dictionary<string, UiElement> fields = new(StringComparer.Ordinal);
@@ -101,13 +101,14 @@ internal sealed class UiList(UiElement owner, int extent, UiElement root, Dictio
 {
     public UiElement Owner => owner;
     public UiElement Root => root;
-    public Dictionary<string, UiElement> Template => template;
+    public Dictionary<string, UiElement> Template { get; } = template;
     public UiKeys Keys { get; private set; } = UiKeys.Empty;
     public UiKeys Source = UiKeys.Empty;
     public Action<UiRow>? Bind;
     public Rectangle Viewport { get; private set; }
     public long Offset { get; private set; }
     public int End;
+    public bool HasFocusTarget;
     public int First { get; private set; }
     public int Stop { get; private set; }
     public int Pitch => extent + Owner.Gap;
@@ -115,6 +116,40 @@ internal sealed class UiList(UiElement owner, int extent, UiElement root, Dictio
     private long Content => (long)Keys.Count * Pitch - Owner.Gap;
     private long Maximum => Math.Max(0, Content - Length);
     private Dictionary<string, UiRow> rows = new(StringComparer.Ordinal), spare = new(StringComparer.Ordinal);
+
+    private readonly bool hasButtons = template.Values.Any(field => field.Kind == "button");
+    private readonly Dictionary<int, UiRow> probes = [];
+
+    // Bindings determine visibility before layout. A disabled button still takes focus.
+    private static bool HasShownButton(UiElement node)
+    {
+        if (!node.Show) return false;
+        if (node.Kind == "button") return true;
+        foreach (var child in node.Children)
+            if (HasShownButton(child)) return true;
+        return false;
+    }
+
+    public int FindButtonRow(int start, int step)
+    {
+        if (!hasButtons) return -1;
+        // Only the last page can be needed by Materialize. Allow one extra partial slot.
+        int page = Stop - First + 1;
+        for (int i = start; i >= 0 && i < Keys.Count; i += step)
+        {
+            if (!rows.TryGetValue(Keys[i], out var row))
+            {
+                probes.Remove(i - step * page);
+                row = new UiRow(this, Keys[i]);
+                row.Bind(i);
+                probes.Add(i, row);
+            }
+            if (HasShownButton(row.Root)) return i;
+        }
+        return -1;
+    }
+
+    public void EndSearch() => probes.Clear();
 
     public void Begin(Rectangle viewport)
     {
@@ -128,6 +163,7 @@ internal sealed class UiList(UiElement owner, int extent, UiElement root, Dictio
             }
             Keys = Source;
         }
+        HasFocusTarget = false;
         Viewport = viewport;
         Offset = Math.Clamp(Offset, 0, Maximum);
         First = (int)((Offset + Owner.Gap) / Pitch);
@@ -138,9 +174,12 @@ internal sealed class UiList(UiElement owner, int extent, UiElement root, Dictio
     public UiRow Materialize(int index, out Rectangle slot)
     {
         string key = Keys[index];
-        if (!rows.Remove(key, out var row)) row = new UiRow(this, key);
+        if (!probes.Remove(index, out var row))
+        {
+            if (!rows.Remove(key, out row)) row = new UiRow(this, key);
+            row.Bind(index);
+        }
         spare.Add(key, row);
-        row.Bind(index);
         int start = (int)((long)index * Pitch - Offset);
         slot = Viewport;
         if (Owner.Horizontal)

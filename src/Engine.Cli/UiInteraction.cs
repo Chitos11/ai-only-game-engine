@@ -25,6 +25,7 @@ public sealed partial class UiLayout
             // A disabled list button is browsable, but still cannot be activated or bypass a modal.
             item.CanFocus = item.CanPress || item is { Row: not null, Kind: "button", Reason: "disabled" } &&
                 blocker < 0 && !clipped && !Covered(i);
+            if (item.CanFocus && item.Row != null) item.Row.List.HasFocusTarget = true;
             if (blocker < 0 && item.Visible && item.Blocks) blocker = i;
         }
         if (held is { CanPress: false }) Release();
@@ -151,12 +152,7 @@ public sealed partial class UiLayout
         {
             // In a row larger than the viewport, even its first button may need scrolling.
             foreach (var list in Lists)
-            {
-                if (!list.Owner.Visible || !list.Owner.Enabled || dialogs.Count > 0 ||
-                    !AlongAxis(list, direction) || list.Length == 0) continue;
-                int start = step > 0 ? list.First : list.Stop - 1;
-                if (NavigateRow(list, start, null)) return;
-            }
+                if (CanEnter(list, direction) && NavigateRow(list, step, null)) return;
             return;
         }
         if (focused.Next.TryGetValue(direction, out var name) &&
@@ -165,17 +161,29 @@ public sealed partial class UiLayout
             Focus(linked);
             return;
         }
-        if (focused.Row is { } row && AlongAxis(row.List, direction) &&
-            NavigateRow(row.List, row.Index + step, focused)) return;
+        var inside = focused.Row is { } row && AlongAxis(row.List, direction) ? row.List : null;
+        if (inside != null && NavigateRow(inside, step, focused)) return;
         if (focused == null) return;
         var origin = focused.Row == null ? focused.Bounds : focused.VisibleBounds;
         UiElement? best = null;
+        List<(UiList List, Int128 Distance)>? entries = null;
         // Doubled center distances can exceed Int64 on very thin expanded canvases.
         Int128 distance = Int128.MaxValue;
         foreach (var item in elements)
         {
-            if (!item.CanFocus || item == focused) continue;
-            var rect = item.Row == null ? item.Bounds : item.VisibleBounds;
+            // A page with no focusable buttons has no button center to aim for.
+            // Let its viewport compete with other targets, then enter from the near edge.
+            Rectangle rect;
+            if (item.List is { } list)
+            {
+                if (list == focused.Row?.List || list.HasFocusTarget || !CanEnter(list, direction)) continue;
+                rect = list.Viewport;
+            }
+            else
+            {
+                if (!item.CanFocus || item == focused || inside != null && item.Row?.List == inside) continue;
+                rect = item.Row == null ? item.Bounds : item.VisibleBounds;
+            }
             long dx = (rect.Left - (long)origin.Left) * 2 + rect.Width - origin.Width;
             long dy = (rect.Top - (long)origin.Top) * 2 + rect.Height - origin.Height;
             bool forward = direction switch
@@ -184,20 +192,36 @@ public sealed partial class UiLayout
                 _ => throw new ArgumentException("Expected left, right, up or down.")
             };
             Int128 squared = (Int128)dx * dx + (Int128)dy * dy;
-            if (forward && squared < distance) (best, distance) = (item, squared);
+            if (!forward || squared >= distance) continue;
+            if (item.List != null) (entries ??= []).Add((item.List, squared));
+            else (best, distance) = (item, squared);
         }
+        if (entries != null)
+            foreach (var entry in entries.OrderBy(e => e.Distance))
+                if (entry.Distance <= distance && NavigateRow(entry.List, step, focused)) return;
         if (best != null) Focus(best);
     }
+
+    private bool CanEnter(UiList list, string direction) =>
+        list.Viewport.Width > 0 && list.Viewport.Height > 0 && AlongAxis(list, direction) &&
+        (!dialogs.TryPeek(out var top) || list.End > elements.IndexOf(top.Blocker));
 
     private static bool AlongAxis(UiList list, string direction) => list.Owner.Horizontal
         ? direction is "left" or "right" : direction is "up" or "down";
 
-    // Look at just the adjacent slot, even when the entire remaining list is disabled.
-    private bool NavigateRow(UiList list, int index, UiElement? current)
+    private bool NavigateRow(UiList list, int step, UiElement? current)
     {
-        if (index < 0 || index >= list.Keys.Count) return false;
+        int start = current?.Row is { } row && row.List == list
+            ? row.Index + step : step > 0 ? list.First : list.Stop - 1;
         long saved = list.Offset;
-        if (list.Show(index, align: false)) ArrangeCanvas(screen.Size);
+        int index;
+        try
+        {
+            index = list.FindButtonRow(start, step);
+            if (index < 0) return false;
+            if (list.Show(index, align: false)) ArrangeCanvas(screen.Size);
+        }
+        finally { list.EndSearch(); }
         UiElement? candidate = null;
         foreach (var item in elements)
         {
@@ -219,7 +243,7 @@ public sealed partial class UiLayout
         if (list.Move(saved))
         {
             ArrangeCanvas(screen.Size);
-            if (current != null) Focus(visibleFields.GetValueOrDefault(current.Name));
+            Focus(current?.Row == null ? current : visibleFields.GetValueOrDefault(current.Name));
         }
         return false;
     }

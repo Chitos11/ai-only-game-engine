@@ -227,8 +227,9 @@ Changing the title color affects this window alone. Escape closes it.
 - Focus starts on the first available button. If it becomes disabled, it keeps its outline
   and ignores confirmation until enabled again. You can move away from it. Outside lists,
   navigation skips disabled buttons. Inside lists, arrows and the D-pad can focus a disabled
-  button so you can still browse every row. Closing a blocking panel restores the previous
-  focus, one panel at a time.
+  button. Moving along the list skips rows with no visible button, including when entering
+  the list or starting without focus. Closing a blocking panel restores the previous focus,
+  one panel at a time.
   If the focused or restored button is hidden, focus moves to the next available button
   in file order, or the previous one if none follows.
 - Navigation uses the nearest center in the requested half-plane, breaking ties in file order.
@@ -478,7 +479,8 @@ dotnet run -- run --replay sale.json
   and variable item sizes are unsupported. Keep `blocks: true` outside the item template.
 - Build a new `UiKeys` only when the keys or their order change. Keys are unique,
   nonblank, case-sensitive strings. `BindList` calls the row binder for visible
-  slots and on an explicit lookup. Use `row.Key` for identity and `row.Index` for
+  slots, explicit lookups and offscreen rows examined during navigation.
+  Use `row.Key` for identity and `row.Index` for
   the current zero-based position. Call `row.Set` with a local field name in the binder.
   `UiLayout.Set` rejects full item names. Cache unchanged
   strings and callbacks. Keep binders free of side effects.
@@ -493,3 +495,4 @@ dotnet run -- run --replay sale.json
   button only receives hits on its visible part.
   `UiLayout.Scroll` takes a signed distance in canvas units. Adding or removing
   earlier rows preserves the leading key and its offset when the range allows it.
+  For a list without buttons, bind your own keys to `UiLayout.Scroll` to scroll by keyboard.
