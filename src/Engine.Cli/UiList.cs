@@ -90,6 +90,7 @@ public sealed class UiRow
     {
         foreach (var item in fields.Values)
         {
+            item.CanFocus = false;
             item.Reason = "scrolledOut";
             item.Visible = false;
         }

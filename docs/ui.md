@@ -225,12 +225,14 @@ Changing the title color affects this window alone. Escape closes it.
   Later buttons win in overlaps, including disabled ones. Release over the same active button
   to click. Losing window focus cancels pending input.
 - Focus starts on the first available button. If it becomes disabled, it keeps its outline
-  and ignores confirmation until enabled again. You can move away from it. Navigation skips
-  disabled buttons. Closing a blocking panel restores the previous focus, one panel at a time.
+  and ignores confirmation until enabled again. You can move away from it. Outside lists,
+  navigation skips disabled buttons. Inside lists, arrows and the D-pad can focus a disabled
+  button so you can still browse every row. Closing a blocking panel restores the previous
+  focus, one panel at a time.
   If the focused or restored button is hidden, focus moves to the next available button
   in file order, or the previous one if none follows.
 - Navigation uses the nearest center in the requested half-plane, breaking ties in file order.
-  A valid enabled `next` link takes priority. Override
+  A `next` link to a focusable button takes priority. Override
   `UiProfile.Actions` to select other existing input button names.
 - `ui` lists elements in file order. `--at x,y` returns frontmost first and tests at that point.
   Page with `--from` and `--limit`. `--size WxH` changes only this calculation.
@@ -473,11 +475,12 @@ dotnet run -- run --replay sale.json
 - Use `axis` set to `vertical` or `horizontal`. Each `item` gets the same positive
   `itemSize` along that axis, in canvas units. Place a box, stack, text or button
   inside the slot. The slot and padded list clip drawing and hits. Nested lists
-  and variable item sizes are unsupported.
+  and variable item sizes are unsupported. Keep `blocks: true` outside the item template.
 - Build a new `UiKeys` only when the keys or their order change. Keys are unique,
   nonblank, case-sensitive strings. `BindList` calls the row binder for visible
   slots and on an explicit lookup. Use `row.Key` for identity and `row.Index` for
-  the current zero-based position. Set fields by template name. Cache unchanged
+  the current zero-based position. Call `row.Set` with a local field name in the binder.
+  `UiLayout.Set` rejects full item names. Cache unchanged
   strings and callbacks. Keep binders free of side effects.
 - `UiLayout.ItemName(list, key, field)` joins three URI-escaped components with
   `/`. A key of `iron/ore` becomes `kits/iron%2Fore/buy`. The press callback,
@@ -485,6 +488,8 @@ dotnet run -- run --replay sale.json
 - `ui` lists only the current page of rows. Its `lists` array gives each list's
   `name`, `total`, `offset`, `firstKey` and `lastKey`. Use `--reveal LIST/KEY/FIELD`
   on each command to align a row to the start, clamped at the end. This also works
-  with `verify --cases`. A clipped button only receives hits on its visible part.
+  with `verify --cases`. A named button inherits hidden and disabled states even off the
+  current page. Only a button rejected as `scrolledOut` gets a `--reveal` hint. A clipped
+  button only receives hits on its visible part.
   `UiLayout.Scroll` takes a signed distance in canvas units. Adding or removing
   earlier rows preserves the leading key and its offset when the range allows it.

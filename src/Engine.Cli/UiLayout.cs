@@ -30,7 +30,18 @@ public sealed class UiElement
     internal string? Field;
     internal Lettering? Caption;
     internal Layer? ClipLayer;
+    internal bool CanFocus;
     internal bool Show = true, Enable = true;
+
+    internal void Inherit(bool visible, bool enabled)
+    {
+        Visible = visible && Show;
+        Enabled = enabled && Enable;
+    }
+
+    internal string? BindingReason => !Visible ? "hidden" :
+        !Enabled && (Kind == "button" || Row != null) ? "disabled" : null;
+
     internal void Bind(string text, bool visible, bool enabled, bool windowOnly)
     {
         if (windowOnly && Kind != "button") throw new ArgumentException($"'{Name}' is not a button.");
@@ -84,7 +95,9 @@ public sealed partial class UiLayout
 
     public void Set(string name, string text = "", bool visible = true, bool enabled = true, bool windowOnly = false)
     {
-        this[name].Bind(text, visible, enabled, windowOnly);
+        if (!names.TryGetValue(name, out var item) && ListField(name) != null)
+            throw new ArgumentException($"Set '{name}' with UiRow.Set in the BindList callback.");
+        (item ?? this[name]).Bind(text, visible, enabled, windowOnly);
     }
 
     public void Arrange(Size size)
@@ -111,8 +124,7 @@ public sealed partial class UiLayout
     private void Place(UiElement item, Rectangle area, bool visible, bool enabled,
         int? column = null, int? row = null)
     {
-        item.Visible = visible && item.Show;
-        item.Enabled = enabled && item.Enable;
+        item.Inherit(visible, enabled);
         int w = column ?? item.Width.Resolve(area.Width);
         int h = row ?? item.Height.Resolve(area.Height);
         int dx = column != null ? 0 : item.Anchor switch

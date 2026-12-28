@@ -269,10 +269,11 @@ public sealed class UiListTests(ITestOutputHelper log)
         ui["bag"].Height = new(32, null);
         ui.BindList("bag", Keys(50), static row => row.Set("use", row.Key, enabled: row.Index != 8));
         ui.Arrange(new(50, 50));
-        var path = Enumerable.Range(0, 50).Where(i => i != 8).ToArray();
+        var path = Enumerable.Range(0, 50).ToArray();
         foreach (int i in path)
         {
             Assert.True(ui[$"bag/{i}/use"].Focused);
+            Assert.Equal(i != 8, ui[$"bag/{i}/use"].CanPress);
             ui.Navigate(horizontal ? "right" : "down");
         }
         Assert.True(ui["outside"].Focused);
@@ -367,8 +368,10 @@ public sealed class UiListTests(ITestOutputHelper log)
         finally { Directory.Delete(dir, true); }
     }
 
-    [Fact]
-    public void DPadMovesThroughOffPageItemsBeforeConfirming()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DPadMovesThroughOffPageItemsBeforeConfirming(bool disableMiddle)
     {
         string dir = Directory.CreateTempSubdirectory().FullName;
         try
@@ -385,11 +388,19 @@ public sealed class UiListTests(ITestOutputHelper log)
             var state = new ControlState(InputBindings.Read(buttons));
             var game = new Demo(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "starter/level.json")));
             var keys = Keys(5);
-            var ui = new UiSession<Demo, Input>(new(file, new(100, 20), (_, u) => u.BindList("bag", keys, Bind),
+            var ui = new UiSession<Demo, Input>(new(file, new(100, 20), (_, u) =>
+                u.BindList("bag", keys, r => r.Set("use", r.Key, enabled: !disableMiddle || r.Index == 4)),
                 (button, input) => input with { Right = button == "bag/4/use" }));
             var hash = ui.Inspect(game);
             for (int i = 0; i < 4; i++)
             {
+                Assert.True(ui.Layout[$"bag/{i}/use"].Focused);
+                if (disableMiddle)
+                {
+                    state.Update(new HashSet<string> { "Pad.A" });
+                    Assert.Equal(default, ui.Tick(game, state, default, null));
+                    state.Update(new HashSet<string>());
+                }
                 state.Update(new HashSet<string> { "Pad.Down" });
                 ui.Tick(game, state, default, null);
                 state.Update(new HashSet<string>());
@@ -435,8 +446,187 @@ public sealed class UiListTests(ITestOutputHelper log)
         var ui = Layout();
         ui.BindList("bag", Keys(20), row => row.Set("use", enabled: row.Index >= 4));
         ui.Arrange(new(34, 26));
-        ui.Navigate("down");
+        for (int i = 0; i < 4; i++)
+        {
+            Assert.True(ui[$"bag/{i}/use"].Focused);
+            ui.Navigate("down");
+        }
         Assert.True(ui["bag/4/use"].Focused);
+    }
+
+    [Fact]
+    public void UnavailableRowsKeepTheirReasonAndNeverRecordAPress()
+    {
+        string dir = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            string file = Path.Combine(dir, "ui.json"), tape = Path.Combine(dir, "sale.json");
+            File.WriteAllText(file, """
+                {"format":1,"root":{"kind":"list","axis":"vertical","itemSize":20,"name":"bag",
+                  "item":{"kind":"box","name":"row","children":[
+                    {"kind":"box","name":"panel","children":[{"kind":"button","name":"buy"}]}]}}}
+                """);
+            var keys = Keys(50);
+            var random = new Random(183);
+            string[] fields = ["row", "panel", "buy"];
+            var flags = Enumerable.Range(0, keys.Count).Select(_ => fields.Select(_ =>
+                (Show: random.Next(4) != 0, Enable: random.Next(4) != 0)).ToArray()).ToArray();
+            var cli = new GameCli<Demo, Input>
+            {
+                DefaultScene = Path.Combine(AppContext.BaseDirectory, "starter/level.json"),
+                Inspect = (g, id) => g.Snapshot(id), Load = p => new Demo(File.ReadAllText(p)),
+                Ui = new(file, new(100, 20), (_, ui) => ui.BindList("bag", keys, row =>
+                {
+                    for (int i = 0; i < fields.Length; i++)
+                    {
+                        var flag = flags[row.Index][i];
+                        row.Set(fields[i], visible: flag.Show, enabled: flag.Enable);
+                    }
+                }), (_, input) => input)
+            };
+            JsonNode Query(int code, params string[] args)
+            {
+                var output = new StringWriter();
+                Assert.Equal(code, cli.Run(args, output, new StringWriter()));
+                return JsonNode.Parse(output.ToString())!;
+            }
+
+            for (int i = 0; i < keys.Count; i++)
+            {
+                string name = $"bag/{i}/buy";
+                bool enabled = flags[i].All(f => f.Enable);
+                string? reason = flags[i].Any(f => !f.Show) ? "hidden" : !enabled ? "disabled" : null;
+                foreach (bool reveal in new[] { false, true })
+                {
+                    string page = reveal ? name : $"bag/{(i + 1) % keys.Count}/buy";
+                    var button = Query(0, "ui", "--reveal", page, "--name", name)["elements"]![0]!;
+                    Assert.Equal(enabled, (bool)button["enabled"]!);
+                    Assert.Equal(reason ?? (reveal ? null : "scrolledOut"), (string?)button["reason"]);
+                    if (reason == null) continue;
+                    var rejected = Query(1, "ui", "--reveal", page, "--press", name, "--record", tape);
+                    Assert.Equal(reason, (string?)rejected["reason"]);
+                    Assert.Null(rejected["hint"]);
+                    Assert.False(File.Exists(tape));
+                }
+            }
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void ListAndAncestorFlagsApplyToNamedOffPageButtons()
+    {
+        var ui = Layout();
+        ui.BindList("bag", Keys(10), Bind);
+        ui.Set("root", enabled: false);
+        ui.Arrange(new(40, 14));
+        Assert.False(ui["bag/9/use"].Enabled);
+        Assert.Equal("disabled", ui["bag/9/use"].Reason);
+        ui.Set("bag", visible: false);
+        ui.Arrange(new(40, 14));
+        Assert.False(ui["bag/9/use"].Enabled);
+        Assert.Equal("hidden", ui["bag/9/use"].Reason);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    public void DisabledRowsCanBeBrowsedButNotActivated(int enabled)
+    {
+        var ui = Layout(after: """
+            ,{"kind":"button","name":"skip","width":10,"height":10,"y":34},
+             {"kind":"button","name":"exit","width":10,"height":10,"y":46}
+            """);
+        ui["bag"].Height = new(30, null);
+        ui.Set("skip", enabled: false);
+        ui.BindList("bag", Keys(50), row => row.Set("use", enabled: row.Index < enabled));
+        ui.Arrange(new(60, 60));
+        for (int i = 0; i < 50; i++)
+        {
+            var item = ui[$"bag/{i}/use"];
+            Assert.True(item.Focused);
+            Assert.Equal(i < enabled, item.CanPress);
+            ui.Confirm();
+            Assert.Same(i < enabled ? item : null, ui.TakePress());
+            ui.Navigate("down");
+        }
+        Assert.True(ui["exit"].Focused);
+        ui.Navigate("up");
+        Assert.True(ui["bag/49/use"].Focused);
+    }
+
+    [Fact]
+    public void AKeyPressDoesNotScanTheDisabledTail()
+    {
+        int CountBinds(int count)
+        {
+            int calls = 0;
+            var ui = Layout();
+            ui.BindList("bag", Keys(count), row =>
+            {
+                calls++;
+                row.Set("use", enabled: row.Index == 0);
+            });
+            ui.Arrange(new(64, 14));
+            calls = 0;
+            ui.Navigate("down");
+            log.WriteLine($"{count} rows, {calls} binds for one down");
+            return calls;
+        }
+        int small = CountBinds(100), large = CountBinds(10_000);
+        Assert.Equal(small, large);
+        Assert.Equal(1, small);
+    }
+
+    [Fact]
+    public void FocusCanMoveToADisabledNeighbourAfterRemovalButNotThroughAModal()
+    {
+        var ui = Layout(after: """
+            ,{"kind":"box","name":"dialog","blocks":true,"children":[{"kind":"button","name":"close"}]}
+            """);
+        ui.Set("dialog", visible: false);
+        ui.BindList("bag", Keys(5), Bind);
+        ui.Arrange(new(60, 58));
+        ui.Navigate("down");
+        ui.BindList("bag", new UiKeys(["0", "2", "3", "4"]), r => r.Set("use", enabled: r.Key != "2"));
+        ui.Arrange(new(60, 58));
+        Assert.True(ui["bag/2/use"].Focused);
+        ui.Set("dialog");
+        ui.Arrange(new(60, 58));
+        ui.Navigate("up");
+        Assert.True(ui["close"].Focused);
+        ui.Set("dialog", visible: false);
+        ui.Arrange(new(60, 58));
+        Assert.True(ui["bag/2/use"].Focused);
+    }
+
+    [Fact]
+    public void SetRejectsFullItemNamesEvenBeforeLayoutAndOutsideThePage()
+    {
+        var ui = Layout();
+        ui.BindList("bag", Keys(5), Bind);
+        void Reject(string name)
+        {
+            var ex = Assert.Throws<ArgumentException>(() => ui.Set(name, enabled: false));
+            Assert.Contains("BindList", ex.Message);
+        }
+        Reject("bag/0/use");
+        ui.Arrange(new(40, 14));
+        Reject("bag/0/use");
+        Reject("bag/4/use");
+        ui.Arrange(new(40, 14));
+        Assert.True(ui["bag/0/use"].CanPress);
+    }
+
+    [Fact]
+    public void BlocksIsRejectedAtItsExactPathInsideTheTemplate()
+    {
+        var error = Assert.Throws<UiLayoutException>(() => Layout(item: """
+            {"kind":"box","name":"row","blocks":true,"children":[
+                {"kind":"stack","name":"panel","axis":"vertical","blocks":true}]}
+            """));
+        Assert.Contains(error.Errors, e => e.Path == "$.root.children[0].item.blocks" && e.Message.Contains("list"));
+        Assert.Contains(error.Errors, e => e.Path == "$.root.children[0].item.children[0].blocks" && e.Message.Contains("list"));
     }
 
     [Fact]

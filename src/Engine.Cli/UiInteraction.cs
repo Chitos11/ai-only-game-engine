@@ -19,10 +19,12 @@ public sealed partial class UiLayout
         {
             var item = elements[i];
             TargetChecks++;
-            item.Reason = !item.Visible ? "hidden" : item.Kind != "button" ? "notButton" :
-                !item.Enabled ? "disabled" : blocker >= 0 ? "blocked" :
-                item.VisibleBounds.Width <= 0 || item.VisibleBounds.Height <= 0
-                    ? item.Row == null ? "offscreen" : "scrolledOut" : Covered(i) ? "covered" : null;
+            bool clipped = item.VisibleBounds.Width <= 0 || item.VisibleBounds.Height <= 0;
+            item.Reason = item.BindingReason ?? (item.Kind != "button" ? "notButton" : blocker >= 0 ? "blocked" :
+                clipped ? item.Row == null ? "offscreen" : "scrolledOut" : Covered(i) ? "covered" : null);
+            // A disabled list button is browsable, but still cannot be activated or bypass a modal.
+            item.CanFocus = item.CanPress || item is { Row: not null, Kind: "button", Reason: "disabled" } &&
+                blocker < 0 && !clipped && !Covered(i);
             if (blocker < 0 && item.Visible && item.Blocks) blocker = i;
         }
         if (held is { CanPress: false }) Release();
@@ -46,12 +48,11 @@ public sealed partial class UiLayout
         if (blocker >= 0 && (!dialogs.TryPeek(out var top) || top.Blocker != elements[blocker]))
             dialogs.Push((elements[blocker], target));
 
-        // Disabled buttons keep an existing focus, never acquire a new one. A modal still
-        // takes precedence even when the button's reported rejection reason is disabled.
-        if (target?.CanPress != true)
+        // Outside lists a disabled button can only keep an existing focus.
+        if (target?.CanFocus != true)
         {
             int index = target == null ? -1 : elements.IndexOf(target);
-            if (target?.Reason != "disabled" || index <= blocker)
+            if (target?.Reason != "disabled" || target.Row != null || index <= blocker)
                 target = NearestRow(target) ?? NearbyButton(target is { Visible: false } ? index : blocker, blocker);
         }
         if (target != focused) Focus(target);
@@ -65,7 +66,7 @@ public sealed partial class UiLayout
         UiElement? best = null;
         foreach (var item in elements)
         {
-            if (!item.CanPress || item.Row?.List != list) continue;
+            if (!item.CanFocus || item.Row?.List != list) continue;
             if (best == null || Math.Abs(item.Row.Index - index) < Math.Abs(best.Row!.Index - index) ||
                 Math.Abs(item.Row.Index - index) == Math.Abs(best.Row!.Index - index) && item.Field == target.Field)
                 best = item;
@@ -76,9 +77,9 @@ public sealed partial class UiLayout
     private UiElement? NearbyButton(int index, int blocker)
     {
         for (int i = index + 1; i < elements.Count; ++i)
-            if (elements[i].CanPress) return elements[i];
+            if (elements[i].CanFocus) return elements[i];
         for (int i = index - 1; i > blocker; --i)
-            if (elements[i].CanPress) return elements[i];
+            if (elements[i].CanFocus) return elements[i];
         return null;
     }
 
@@ -148,24 +149,24 @@ public sealed partial class UiLayout
         int step = direction is "left" or "up" ? -1 : 1;
         if (focused == null)
         {
-            // A page of disabled items can precede the first available button.
+            // In a row larger than the viewport, even its first button may need scrolling.
             foreach (var list in Lists)
             {
                 if (!list.Owner.Visible || !list.Owner.Enabled || dialogs.Count > 0 ||
                     !AlongAxis(list, direction) || list.Length == 0) continue;
                 int start = step > 0 ? list.First : list.Stop - 1;
-                if (NavigateRows(list, start, step, null)) return;
+                if (NavigateRow(list, start, null)) return;
             }
             return;
         }
         if (focused.Next.TryGetValue(direction, out var name) &&
-            (focused.Row?.Find(name) ?? names[name]) is { CanPress: true } linked)
+            (focused.Row?.Find(name) ?? names[name]) is { CanFocus: true } linked)
         {
             Focus(linked);
             return;
         }
         if (focused.Row is { } row && AlongAxis(row.List, direction) &&
-            NavigateRows(row.List, row.Index + step, step, focused)) return;
+            NavigateRow(row.List, row.Index + step, focused)) return;
         if (focused == null) return;
         var origin = focused.Row == null ? focused.Bounds : focused.VisibleBounds;
         UiElement? best = null;
@@ -173,7 +174,7 @@ public sealed partial class UiLayout
         Int128 distance = Int128.MaxValue;
         foreach (var item in elements)
         {
-            if (!item.CanPress || item == focused) continue;
+            if (!item.CanFocus || item == focused) continue;
             var rect = item.Row == null ? item.Bounds : item.VisibleBounds;
             long dx = (rect.Left - (long)origin.Left) * 2 + rect.Width - origin.Width;
             long dy = (rect.Top - (long)origin.Top) * 2 + rect.Height - origin.Height;
@@ -191,32 +192,29 @@ public sealed partial class UiLayout
     private static bool AlongAxis(UiList list, string direction) => list.Owner.Horizontal
         ? direction is "left" or "right" : direction is "up" or "down";
 
-    // Only navigation may look beyond the current page. Skip unavailable rows, and
-    // restore the page if there is no target before looking outside the list.
-    private bool NavigateRows(UiList list, int start, int step, UiElement? current)
+    // Look at just the adjacent slot, even when the entire remaining list is disabled.
+    private bool NavigateRow(UiList list, int index, UiElement? current)
     {
+        if (index < 0 || index >= list.Keys.Count) return false;
         long saved = list.Offset;
-        for (int i = start; i >= 0 && i < list.Keys.Count; i += step)
+        if (list.Show(index, align: false)) ArrangeCanvas(screen.Size);
+        UiElement? candidate = null;
+        foreach (var item in elements)
         {
-            if (list.Show(i, align: false)) ArrangeCanvas(screen.Size);
-            UiElement? candidate = null;
-            foreach (var item in elements)
+            if (item.Row?.List != list || item.Row.Index != index || item.Kind != "button" ||
+                !item.CanFocus && item.Reason is not ("scrolledOut" or "disabled")) continue;
+            if (candidate == null || item.CanFocus && !candidate.CanFocus) candidate = item;
+            if (item.Field == current?.Field)
             {
-                if (item.Row?.List != list || item.Row.Index != i ||
-                    !item.CanPress && item.Reason != "scrolledOut") continue;
-                if (candidate == null || item.CanPress && !candidate.CanPress) candidate = item;
-                if (item.Field == current?.Field)
-                {
-                    candidate = item;
-                    break;
-                }
+                candidate = item;
+                break;
             }
-            if (candidate != null && list.ShowField(candidate)) ArrangeCanvas(screen.Size);
-            if (candidate is { CanPress: true })
-            {
-                Focus(candidate);
-                return true;
-            }
+        }
+        if (candidate != null && list.ShowField(candidate)) ArrangeCanvas(screen.Size);
+        if (candidate is { CanFocus: true })
+        {
+            Focus(candidate);
+            return true;
         }
         if (list.Move(saved))
         {

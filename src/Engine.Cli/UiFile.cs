@@ -112,6 +112,8 @@ public sealed partial class UiLayout
             var blocks = Get("blocks");
             if (blocks.ValueKind is not (JsonValueKind.True or JsonValueKind.False or JsonValueKind.Undefined))
                 Error("blocks", "Expected a boolean.");
+            if (template != null && blocks.ValueKind == JsonValueKind.True)
+                Error("blocks", "A list item cannot block earlier rows. Put the blocking panel outside the list.");
             var item = new UiElement(name ?? "", kind)
             {
                 Width = Length("width"), Height = Length("height"),

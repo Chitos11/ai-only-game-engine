@@ -26,12 +26,18 @@ public sealed partial class UiLayout
         list.Bind = bind;
     }
 
-    private (UiList List, string Key, string Field, int Index)? Lookup(string name)
+    private (UiList List, string Key, string Field)? ListField(string name)
     {
         if (Parts(name) is not { } p || names.GetValueOrDefault(p.List)?.List is not { } list ||
             !list.Template.ContainsKey(p.Field)) return null;
-        int index = list.Keys.Find(p.Key);
-        return index < 0 ? null : (list, p.Key, p.Field, index);
+        return (list, p.Key, p.Field);
+    }
+
+    private (UiList List, string Key, string Field, int Index)? Lookup(string name)
+    {
+        if (ListField(name) is not { } p) return null;
+        int index = p.List.Keys.Find(p.Key);
+        return index < 0 ? null : (p.List, p.Key, p.Field, index);
     }
 
     // A targeted query can bind one additional row without scrolling or changing the paint order.
@@ -41,9 +47,16 @@ public sealed partial class UiLayout
         var (list, key, field, index) = match;
         var row = new UiRow(list, key);
         row.Bind(index);
+        // Resolve the same ancestor flags as Place, without adding the row to the screen.
+        static void Inherit(UiElement node, UiElement parent)
+        {
+            node.Inherit(parent.Visible, parent.Enabled);
+            foreach (var child in node.Children) Inherit(child, node);
+        }
+        Inherit(row.Root, list.Owner);
         var item = row.Find(field)!;
-        item.Enabled = list.Owner.Enabled && item.Enable;
-        item.Reason = list.Owner.Visible && item.Show ? "scrolledOut" : "hidden";
+        item.Reason = item.BindingReason ?? "scrolledOut";
+        item.Visible = false;
         return item;
     }
 
