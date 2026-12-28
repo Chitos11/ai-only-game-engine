@@ -331,6 +331,7 @@ PROBES = {"random": 600, "physics": 600, "camera": 600}
 
 
 def trace_cases():
+    yield "particles", 42, True
     yield "patrol", 56, True
     yield "shop", 10, True
     yield "collision", 6, True
@@ -347,7 +348,10 @@ def record(folder):
     build(probe)
     for name, tick, _ in trace_cases():
         target = folder / f"{name}.jsonl"
-        if name == "patrol":
+        if name == "particles":
+            from check_particles import record_particles
+            result = record_particles(target)
+        elif name == "patrol":
             from check_timing import record_timing
             result = record_timing(target)
         elif name == "shop":
@@ -380,6 +384,9 @@ def record(folder):
 
 
 def compare(before, after):
+    particles = "particle-frames.jsonl"
+    require((before / particles).read_bytes() == (after / particles).read_bytes(), "Particle frames differ")
+    print("Nine detailed particle frames matched, including paused and stopped effects")
     layout = "shop-layout.jsonl"
     require((before / layout).read_bytes() == (after / layout).read_bytes(), "Shop button bounds differ")
     print("Shop button bounds matched at four sizes with the dialog open and closed")

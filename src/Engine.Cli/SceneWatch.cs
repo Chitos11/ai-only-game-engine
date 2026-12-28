@@ -22,6 +22,8 @@ public sealed class SceneWatch<TGame, TInput> where TGame : Simulation<TInput> w
     private readonly Action<TGame, Frame2D>? draw;
     private readonly SoundAssets? sounds;
     private readonly SpriteImages? fixedImages;
+    private readonly ParticleProfile? particles;
+    private readonly ParticleCatalog? fixedParticles;
     private readonly TextWriter output;
     private readonly string? start;
     private readonly long seed;
@@ -42,9 +44,11 @@ public sealed class SceneWatch<TGame, TInput> where TGame : Simulation<TInput> w
 
     internal SceneWatch(string path, long seed, Func<string, long, TGame> load, TextWriter output, out TGame game,
         Action<TGame>? validate, string? start, ImageProfile? profile, bool watchImages,
-        SoundAssets? sounds, Action<TGame, Frame2D>? draw)
+        SoundAssets? sounds, Action<TGame, Frame2D>? draw, ParticleProfile? particles = null)
     {
-        files = new(path, watchImages ? profile?.Manifest : null);
+        this.particles = particles;
+        fixedParticles = watchImages ? null : particles?.Load();
+        files = new(path, watchImages ? profile?.Manifest : null, watchImages ? particles : null);
         this.load = load;
         this.output = output;
         this.validate = validate;
@@ -55,13 +59,14 @@ public sealed class SceneWatch<TGame, TInput> where TGame : Simulation<TInput> w
         fixedImages = watchImages ? null : profile?.Load();
         applied = files.Initial();
         if (applied.Images != null) GameData.Install(files.Manifest!, applied.Images);
+        if (applied.Particles != null) GameData.Install(particles!, applied.Particles);
         active = game = Build(applied);
         Metadata = ReplayMetadata.Capture(game, applied.Hash);
         this.seed = Metadata.Seed ?? seed;
     }
 
     private AssetNames Names(WatchRevision revision) =>
-        new(files.SceneFile, revision.Images ?? fixedImages, sounds);
+        new(files.SceneFile, revision.Images ?? fixedImages, sounds, revision.Particles ?? fixedParticles);
 
     private TGame Build(WatchRevision revision)
     {
@@ -112,7 +117,7 @@ public sealed class SceneWatch<TGame, TInput> where TGame : Simulation<TInput> w
     }
 
     private bool Detailed(WatchRevision edit) =>
-        files.Manifest != null || applied.List != null || edit.List != null;
+        files.Manifest != null || files.ParticleFile != null || applied.List != null || edit.List != null;
 
     private string Line(WatchRevision edit, object result, bool replayed, Exception? failure = null)
     {
@@ -129,8 +134,11 @@ public sealed class SceneWatch<TGame, TInput> where TGame : Simulation<TInput> w
                 ? edit.Rooms.GetValueOrDefault(scene.Scene) : null;
             bool imageError = failure is SpriteImageException or ImageManifestException or GameFailure { Error: SpriteImageException }
                 || scene == null && edit.Images != null && edit.Hash == Metadata.SceneHash;
-            body["file"] = edit.ErrorFile ?? room ?? (imageError ? files.ImageFile : null) ?? files.SceneFile;
+            bool particlesOnly = files.ParticleFile != null && changed.Length == 1 && changed[0] == files.ParticleFile;
+            body["file"] = edit.ErrorFile ?? room ?? (particlesOnly ? files.ParticleFile : null)
+                ?? (imageError ? files.ImageFile : null) ?? files.SceneFile;
             body["path"] = scene?.Path ?? (failure as ImageManifestException)?.Errors.FirstOrDefault()?.Path ??
+                (failure as ParticleManifestException)?.Errors.FirstOrDefault()?.Path ??
                 (failure as JsonException)?.Path ?? "$";
         }
         return GameJson.Write(body);
@@ -141,8 +149,18 @@ public sealed class SceneWatch<TGame, TInput> where TGame : Simulation<TInput> w
 
     private void CheckFrame(WatchRevision edit, TGame game)
     {
-        validate?.Invoke(game);
-        if (draw != null) FrameQuery.Record<TGame, TInput>(game, draw, out _, edit.Images ?? fixedImages);
+        // The draw delegate can have captured its profile when the CLI was constructed.
+        // Expose the staged effects only for this synchronous check, including on failure.
+        if (edit.Particles != null) GameData.Install(particles!, edit.Particles);
+        try
+        {
+            validate?.Invoke(game);
+            if (draw != null) FrameQuery.Record<TGame, TInput>(game, draw, out _, edit.Images ?? fixedImages);
+        }
+        finally
+        {
+            if (applied.Particles != null) GameData.Install(particles!, applied.Particles);
+        }
     }
 
     private void Publish(WatchRevision edit, Action install)
@@ -154,6 +172,7 @@ public sealed class SceneWatch<TGame, TInput> where TGame : Simulation<TInput> w
             GameData.Install(files.Manifest!, edit.Images);
         }
         else install();
+        if (edit.Particles != null) GameData.Install(particles!, edit.Particles);
         applied = edit;
         rejected = null;
     }
@@ -168,7 +187,7 @@ public sealed class SceneWatch<TGame, TInput> where TGame : Simulation<TInput> w
         WatchRevision? edit = replay?.Files ?? files.Poll(milliseconds);
         // Classify before checking for errors. A broken PNG still leaves the same game running.
         bool sameScene = replay == null && edit?.Hash == Metadata.SceneHash;
-        imagesOnly = files.Manifest != null && sameScene;
+        imagesOnly = (files.Manifest != null || files.ParticleFile != null) && sameScene;
         if (edit == null) return false;
         string result;
         bool redraw = true;
@@ -186,13 +205,13 @@ public sealed class SceneWatch<TGame, TInput> where TGame : Simulation<TInput> w
                 bool same = edit.Same(applied);
                 if (rejected == null && (same || !Detailed(edit))) return false;
                 var game = current == null ? active : current();
-                if (!same && edit.Images != null)
+                redraw = !same && (edit.Images != null || edit.Particles != null);
+                if (redraw)
                 {
                     Names(edit).Check(game.AssetReferences);
                     CheckFrame(edit, game);
                 }
                 result = Success(edit, game, Metadata, false);
-                redraw = !same && edit.Images != null;
                 if (redraw) Publish(edit, static () => { });
                 else rejected = null;
             }
@@ -233,6 +252,7 @@ public sealed class SceneWatch<TGame, TInput> where TGame : Simulation<TInput> w
             object failure = ex switch
             {
                 SceneLoadException e => new { ok = false, e.Errors, e.ErrorCount },
+                ParticleManifestException e => new { ok = false, e.Errors, e.ErrorCount },
                 ImageManifestException e => new { ok = false, e.Errors, e.ErrorCount },
                 JsonException e => new { ok = false, errors = new[] { new SceneError(e.Path ?? "$", e.Message) }, errorCount = 1 },
                 _ => new { ok = false, tick, error = ex.Message }

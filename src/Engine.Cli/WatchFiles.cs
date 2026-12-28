@@ -11,6 +11,7 @@ internal sealed class WatchRevision
     public string Scene { get; set; } = "";
     public SceneList? List { get; set; }
     public string Hash { get; set; } = "";
+    public ParticleCatalog? Particles { get; set; }
     public SpriteImages? Images { get; set; }
     public Dictionary<string, string> Rooms { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, string> Files { get; } = new(StringComparer.Ordinal);
@@ -48,12 +49,18 @@ internal sealed class WatchFiles
     public string SceneFile { get; }
     public string? ImageFile { get; }
 
-    public WatchFiles(string path, string? images)
+    public string? ParticleFile { get; }
+    private readonly bool particleImages;
+
+    public WatchFiles(string path, string? images, ParticleProfile? particles = null)
     {
         scene = Path.GetFullPath(path);
         directory = Path.GetDirectoryName(scene)!;
         Manifest = images == null ? null : Path.GetFullPath(images);
-        root = Manifest == null ? directory : Path.GetDirectoryName(Manifest)!;
+        string? art = Manifest ?? particles?.Manifest;
+        root = art == null ? directory : Path.GetDirectoryName(Path.GetFullPath(art))!;
+        ParticleFile = particles == null ? null : Relative(Path.GetFullPath(particles.Manifest));
+        particleImages = particles?.Images != null;
         SceneFile = Relative(scene);
         ImageFile = Manifest == null ? null : Relative(Manifest);
     }
@@ -162,6 +169,21 @@ internal sealed class WatchFiles
                 revision.ErrorFile ??= failed ?? ImageFile;
                 // Keep valid decoded sheets when an editor briefly truncates the manifest.
                 if (found.Count != 0) pictures = found;
+            }
+        }
+        if (ParticleFile != null)
+        {
+            try
+            {
+                string path = AssetPath.Resolve(root, ParticleFile, "Particle", "JSON", entries);
+                byte[] bytes = Bytes(path);
+                revision.Files[ParticleFile] = Digest(bytes);
+                revision.Particles = ParticleFiles.Parse(bytes, particleImages ? revision.Images : null);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                revision.Error ??= ex;
+                revision.ErrorFile ??= ParticleFile;
             }
         }
         // Do the potentially long text comparisons here. Poll only observes completed reads.

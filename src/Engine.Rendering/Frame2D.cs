@@ -50,7 +50,7 @@ public readonly record struct DrawCommand(Shape Kind, RectangleF Box, Color Colo
 }
 
 /// <summary>Reusable display list. Only the portable System.Drawing.Primitives value types are used.</summary>
-public sealed class Frame2D
+public sealed partial class Frame2D
 {
     private readonly List<DrawCommand> _commands = [];
     private Scope? _scope;

@@ -1,5 +1,7 @@
 # Optional 2D action modules
 
+For effects that survive snapshots and replay, see the [particle guide](https://github.com/Chitos11/ai-only-game-engine/blob/main/docs/particles.md). It uses `ParticleEmitter` with `Frame2D` in the standard starter. The experimental `ParticleSystem2D` below keeps its own mutable state.
+
 Add `--modules action2d` to `engine new` with `starter`, `relay` or `sunpost`. The option includes libraries and this guide. Existing gameplay and drawing callbacks stay unchanged. Keep ACTION2D-NOTICES.txt, THIRD-PARTY-NOTICES.txt and ENGINE-LICENSE.txt with distributed builds.
 
 | Module | Windows desktop | Linux and Windows headless |

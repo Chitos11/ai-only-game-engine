@@ -442,6 +442,8 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         run("publish", "src/Engine.Tool", "-c", "Release", "-o", root / "sdk")
+        from check_particles import window_particles
+        window_particles(root / "sdk/engine.dll", root / "sparks")
         from check_timing import window_timing
         window_timing(root / "sdk/engine.dll", root / "patrol")
         from check_ui import window_shop

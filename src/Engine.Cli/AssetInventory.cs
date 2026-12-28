@@ -34,6 +34,13 @@ internal sealed class AssetInventory(string defaultScene)
             } }.Read(manifest);
         }
 
+        if (cli.Particles != null)
+        {
+            string manifest = cli.Particles.Manifest;
+            foreach (string name in cli.Particles.Load().Names)
+                Rows.Add(Describe("particle", name, DirectoryOf(manifest), Path.GetFileName(manifest)));
+        }
+
         if (cli.Sounds != null)
         {
             string manifest = cli.Sounds.Manifest;
