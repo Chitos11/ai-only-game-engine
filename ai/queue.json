@@ -1,13 +1,13 @@
 {
   "format": 1,
   "current": {
-    "id": "M4-3",
-    "status": "changes_requested",
-    "round": 3,
-    "task": "ai/tasks/M4-3.md",
-    "review": "ai/reviews/M4-3.md",
-    "branch": "engine/M4-3",
-    "base_commit": "e4b745245e74874ad597e838dca52de4805b8a23",
+    "id": "M4-3b",
+    "status": "ready",
+    "round": 1,
+    "task": "ai/tasks/M4-3b.md",
+    "review": null,
+    "branch": "engine/M4-3b",
+    "base_commit": "3daf87f0ce868ef94693071f87c6e112f1f6dcb0",
     "question": null
   },
   "next": [],
@@ -210,6 +210,10 @@
     {
       "id": "M4-2b",
       "commit": "e4b745245e74874ad597e838dca52de4805b8a23"
+    },
+    {
+      "id": "M4-3",
+      "commit": "3daf87f0ce868ef94693071f87c6e112f1f6dcb0"
     }
   ]
 }
