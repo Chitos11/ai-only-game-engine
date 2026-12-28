@@ -3,7 +3,7 @@
   "current": {
     "id": "M4-3",
     "status": "changes_requested",
-    "round": 2,
+    "round": 3,
     "task": "ai/tasks/M4-3.md",
     "review": "ai/reviews/M4-3.md",
     "branch": "engine/M4-3",
