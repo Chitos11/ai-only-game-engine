@@ -38,8 +38,58 @@ def record_particles(target):
         return exercise_particles(sdk / "engine.dll", Path(temp) / "sparks", target)
 
 
+def check_rules(project):
+    # Compile a game library consumer without the CLI, even as a transitive reference.
+    rules = project.parent / "ParticleRules"
+    rules.mkdir()
+    for name in ("Engine.Core.dll", "Engine.Rendering.dll"):
+        shutil.copyfile(project / "lib" / name, rules / name)
+    (rules / "Rules.csproj").write_text("""<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Engine.Core"><HintPath>Engine.Core.dll</HintPath></Reference>
+    <Reference Include="Engine.Rendering"><HintPath>Engine.Rendering.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>
+""", encoding="utf-8")
+    (rules / "Program.cs").write_text("""using System;
+using Engine.Core;
+using Engine.Rendering;
+
+var original = new Rules();
+var torch = new ParticleEmitter("torch", 0, default, -90, 57);
+if (!original.Events.TryAddContinuous(torch, retainTicks: 24)) throw new Exception();
+var copy = new Rules();
+copy.RestoreSnapshot(original.SaveSnapshot());
+if (copy.Events[0] != original.Events[0] || original.StateHash() != copy.StateHash() ||
+    typeof(ParticleCatalog).Assembly != typeof(ParticleEmitter).Assembly) throw new Exception();
+if (!copy.Events.TryAddBurst(new("hit", 101), retainTicks: 3) || copy.Events.Count != 2)
+    throw new Exception("Lost the saved torch");
+copy.Events.Stop(0, 101);
+if (copy.Events.TryAddBurst(new("hit", 103), retainTicks: 1)) throw new Exception("Lost a saved tail");
+if (!copy.Events.TryAddBurst(new("hit", 104), retainTicks: 1) || copy.Events[0].Name != "torch")
+    throw new Exception("Wrong retention window");
+Console.WriteLine(GameJson.Write(new { ok = true }));
+
+sealed class Rules : Simulation<int>
+{
+    public Rules() : base(60)
+    {
+        Components.RegisterResource<ParticleList>("demo.list");
+        World.AddResource(new ParticleList(2));
+    }
+    public ParticleList Events => World.GetResource<ParticleList>();
+    protected override void Update(int input) { }
+}
+""", encoding="utf-8")
+    build(rules)
+    cli(binary(rules, "Rules", False))
+    print("Sparks: game rules saved and restored particles without Engine.Cli")
+
+
 def exercise_particles(tool, project, target):
     app = sparks(tool, project)
+    check_rules(project)
     data = project / "data"
     root = ["--data", data]
     require(cli(app, "validate", *root)["particles"] == 3, "Missing validation")
@@ -54,6 +104,13 @@ def exercise_particles(tool, project, target):
     require(page["matched"] == 24 and page["remaining"] == 18 and len(page["commands"]) == 3, page)
     cli(app, "frame", *root, "--ticks", "14", "--groups", "true")
 
+    hits = project / "two-hits.json"
+    hits.write_text('[{"ticks":10,"input":{}},{"ticks":1,"input":{"hit":true}},{"ticks":14,"input":{}}]',
+                    encoding="utf-8")
+    for tick, count in ((10, 24), (11, 48), (24, 48), (25, 24)):
+        both = cli(app, "frame", *root, "--replay", hits, "--ticks", str(tick), "--name", "hit")
+        require(both["matched"] == count, (tick, count, both["matched"]))
+
     replay = project / "round.json"
     inputs = [{"ticks": 10, "input": {}}, {"ticks": 2, "input": {"pause": True}},
               {"ticks": 2, "input": {}}, {"ticks": 1, "input": {"stop": True}},
@@ -62,7 +119,7 @@ def exercise_particles(tool, project, target):
     result = cli(app, "trace", *root, "--replay", replay, "--out", target)
     frames = []
     for tick in (3, 4, 10, 11, 12, 15, 23, 37, 42):
-        frame = cli(app, "frame", *root, "--ticks", str(tick), "--replay", replay, "--detail", "true")
+        frame = cli(app, "frame", *root, "--ticks", str(tick), "--replay", replay, "--detail", "true", "--limit", "200")
         require(frame["hashChecked"] and frame["remaining"] == 0, frame["total"])
         frames.append(frame)
     require(frames[2]["commands"] == frames[3]["commands"] == frames[4]["commands"], "Pause changed frame")
@@ -77,6 +134,22 @@ def exercise_particles(tool, project, target):
     bad = cli(app, "validate", *root, codes=(2,))
     require(any(e.get("kind") == "particle" and "torch" in e["allowed"] and "flame" in e["path"]
                 for e in bad["errors"]), bad)
+    edited = json.loads(original)
+    runner = edited["entities"][0]["components"]["demo.runner"]
+    runner["torch"] = {"name": "torhc", "seed": 57}
+    runner["hits"] = {"capacity": 21, "items": [{"name": "hti", "seed": 3}]}
+    scene.write_text(json.dumps(edited), encoding="utf-8")
+    nested = cli(app, "validate", *root, codes=(2,))
+    require(nested["errorCount"] == 2 and
+            any(e["path"].endswith(".torch.name") and "torch" in e["allowed"] for e in nested["errors"]) and
+            any(e["path"].endswith(".hits.items[0].name") and "hit" in e["allowed"] for e in nested["errors"]), nested)
+    runner["torch"]["name"] = "torch"
+    runner["hits"]["items"][0]["name"] = "hit"
+    scene.write_text(json.dumps(edited), encoding="utf-8")
+    cli(app, "validate", *root)
+    for effect in ("torch", "hit"):
+        used = cli(app, "assets", *root, "--kind", "particle", "--name", effect)
+        require(used["assets"][0]["useCount"] == 2 and len(used["uses"]) == 2, used)
     scene.write_text(original, encoding="utf-8")
     art = data / "particles.json"
     art.write_text('{"format":1,"effects":{"bad":{"life":0,"count":0,"region":"none/spark"}}}', encoding="utf-8")
@@ -99,7 +172,7 @@ class Invalid {
                             capture_output=True, encoding="utf-8", errors="replace", timeout=90)
     errors = re.findall(r"Invalid\.cs\((\d+),\d+\).*?\b(?:CS0206|CS1510)\b", failed.stdout)
     require(failed.returncode != 0 and set(errors) == {"6", "7"}, failed.stdout[-1000:])
-    print("Sparks: guide, assets, diagnostics, read-only calls, stop, pause and nine detailed frames passed")
+    print("Sparks: overlapping hits, nested assets, diagnostics, read-only calls, stop, pause and nine detailed frames passed")
     return result
 
 

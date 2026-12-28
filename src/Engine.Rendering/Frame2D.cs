@@ -20,9 +20,26 @@ public sealed record Gradient(Color EndColor, float Angle, PointF? Start, PointF
 /// <summary>Each layer is relative to its parent. A clip stays in the space in which it was set.</summary>
 public sealed record Layer(Layer? Parent, Matrix3x2 Local, RectangleF? Clip, float? Degrees)
 {
-    public Matrix3x2 World { get; } = Local * (Parent?.World ?? Matrix3x2.Identity);
-    public bool? Smooth { get; init; } = Parent?.Smooth;
-    public bool? Pixelated { get; init; } = Parent?.Pixelated;
+    private Layer? _parent = Parent;
+    private Matrix3x2 _local = Local;
+    private bool? _smooth = Parent?.Smooth;
+    private bool? _pixelated = Parent?.Pixelated;
+
+    public Layer? Parent { get => _parent; init => _parent = value; }
+    public Matrix3x2 Local { get => _local; init => _local = value; }
+    public Matrix3x2 World { get; private set; } = Local * (Parent?.World ?? Matrix3x2.Identity);
+    public bool? Smooth { get => _smooth; init => _smooth = value; }
+    public bool? Pixelated { get => _pixelated; init => _pixelated = value; }
+
+    // Only rotation layers owned by one frame's pool are rebound, after Begin clears its commands.
+    internal void ReuseParticleRotation(Layer parent, Matrix3x2 local)
+    {
+        _parent = parent;
+        _local = local;
+        World = local * parent.World;
+        _smooth = parent.Smooth;
+        _pixelated = parent.Pixelated;
+    }
 }
 
 /// <summary>Local logical pixels, clockwise degrees and a stroke width of zero for filled shapes.</summary>
@@ -73,6 +90,7 @@ public sealed partial class Frame2D
         if (View is { Canvas: var expected } && (width != expected.Width || height != expected.Height))
             throw new ArgumentException($"Frame2D.Begin received {width}x{height}, expected {expected.Width}x{expected.Height}. Use frame.CanvasSize.");
         _commands.Clear();
+        _nextParticleLayer = 0;
         if (width <= 0) throw Error("width");
         if (height <= 0) throw Error("height");
         Width = width;

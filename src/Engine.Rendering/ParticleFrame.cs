@@ -52,6 +52,19 @@ internal static class ParticleAngles
 
 public sealed partial class Frame2D
 {
+    private List<Layer>? _particleLayers;
+    private int _nextParticleLayer;
+
+    // Reserve a distinct slot for each rotated command, even across separate Record calls.
+    private Layer ParticleRotation(Layer parent, Matrix3x2 local)
+    {
+        var layers = _particleLayers ??= [];
+        int index = _nextParticleLayer++;
+        if (index == layers.Count) layers.Add(new(parent, local, null, null));
+        else layers[index].ReuseParticleRotation(parent, local);
+        return layers[index];
+    }
+
     internal void RecordParticles(ParticleEffect effect, ReadOnlySpan<Particle> pieces, int tickRate)
     {
         CheckRecording();
@@ -74,14 +87,14 @@ public sealed partial class Frame2D
             if (!float.IsFinite(p.Rotation)) throw Error("rotation");
             if (p.Rotation != 0)
             {
-                // Move the box into the inverse rotation's space. All pieces at this angle can
-                // share the very same immutable layer, even when their centers differ.
+                // Move the box into the inverse rotation's space. At the root all pieces at
+                // this angle share an immutable layer, even when their centers differ.
                 var rotation = ParticleAngles.Rotation(p.Rotation);
                 var m = rotation.Local;
                 double x = m.M11, y = m.M12, length = x * x + y * y;
                 center = new((float)((p.Position.X * x + p.Position.Y * y) / length),
                     (float)((p.Position.Y * x - p.Position.X * y) / length));
-                layer = layer == null ? rotation : new Layer(layer, m, null, null);
+                layer = layer == null ? rotation : ParticleRotation(layer, m);
             }
             var box = new RectangleF(center.X - p.Size / 2, center.Y - p.Size / 2, p.Size, p.Size);
             CheckBox(box);

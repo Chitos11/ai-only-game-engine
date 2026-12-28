@@ -321,6 +321,158 @@ public sealed class ParticleTests(ITestOutputHelper log)
         Assert.Throws<ArgumentOutOfRangeException>(() => fx.Sample(Hit, 8, double.NaN, new Particle[2]));
     }
 
+    [Theory]
+    [InlineData(false, 30)]
+    [InlineData(true, 27)]
+    public void RetentionKeepsFlameAndTailUntilTheFullWindowHasElapsed(bool stop, int alive)
+    {
+        var torch = Read("\"count\":3,\"life\":20,\"interval\":2")["hit"];
+        var list = new ParticleList(8);
+        var flame = new ParticleEmitter("hit", 0, default, -90, 57);
+        Assert.True(list.TryAddContinuous(flame, retainTicks: 24));
+        if (stop) list.Stop(0, 100);
+        var dust = new ParticleEmitter("dust", 101, default, 180, 1);
+        Assert.True(list.TryAddBurst(dust, retainTicks: 24));
+        Assert.Equal(2, list.Count);
+        Assert.Equal(alive, torch.Sample(list[0], 101, 0, new Particle[torch.Peak]));
+        Assert.True(list.TryAddBurst(new("dust", 123, default, 180, 2), retainTicks: 24));
+        Assert.Equal("hit", list[0].Name);
+        Assert.True(list.TryAddBurst(new("dust", 124, default, 180, 3), retainTicks: 24));
+        Assert.Equal(stop ? "dust" : "hit", list[0].Name);
+        Assert.True(list.TryAddBurst(new("dust", 125, default, 180, 4), retainTicks: 24));
+        Assert.DoesNotContain(Enumerable.Range(0, list.Count).Select(i => list[i]), e => e.Name == "dust" && e.StartTick == 101);
+        Assert.Equal(3 + (stop ? 0 : 1), list.Count);
+    }
+
+    private sealed record SavedArt(ParticleEmitter Hit);
+
+    private sealed class SceneGame : Simulation<int>
+    {
+        public SceneGame(string source) : base(60)
+        {
+            Components.Register<SavedArt>("demo.actor");
+            Components.RegisterResource<ParticleEmitter>("demo.torch");
+            Components.RegisterResource<ParticleList>("demo.hits");
+            LoadScene(source);
+        }
+
+        protected override void Update(int input) { }
+    }
+
+    [Fact]
+    public void SceneChecksNamesInsideAnEmitterResourceFieldAndListIncludingDefault()
+    {
+        const string item = """
+            {"name":"hti","startTick":0,"position":{"x":1,"y":2},"direction":0,"seed":3}
+            """;
+        var scene = """
+            {"format":1,"resources":{"demo.torch":ITEM,"demo.hits":{"capacity":2,"items":[ITEM]}},
+             "entities":[{"id":"a","components":{"demo.actor":{"hit":ITEM}}}]}
+            """.Replace("ITEM", item);
+        var game = new SceneGame(scene);
+        var names = new AssetNames("level.json", null, null, Read("\"count\":1,\"life\":5"));
+        var errors = Assert.Throws<SceneLoadException>(() => names.Check(game.AssetReferences));
+        Assert.Equal(3, errors.ErrorCount);
+        Assert.All(errors.Errors, error =>
+        {
+            Assert.Equal("particle", error.Kind);
+            Assert.Contains("hit", error.Allowed!);
+        });
+        Assert.Contains(errors.Errors, e => e.Path.EndsWith(".hit.name", StringComparison.Ordinal));
+        Assert.Contains(errors.Errors, e => e.Path.Contains("demo.torch") && e.Path.EndsWith(".name", StringComparison.Ordinal));
+        Assert.Contains(errors.Errors, e => e.Path.EndsWith(".items[0].name", StringComparison.Ordinal));
+        var valid = new SceneGame(scene.Replace("hti", "hit"));
+        names.Check(valid.AssetReferences);
+        Assert.Equal(3, valid.AssetReferences.Count);
+        var none = new SceneGame(scene.Replace(item, "{}").Replace("[{}]", "[]"));
+        Assert.Empty(none.AssetReferences);
+        Assert.Throws<SceneLoadException>(() => new SceneGame(scene.Replace("\"startTick\":0", "\"startTick\":-1")));
+        Assert.Throws<SceneLoadException>(() => new SceneGame(scene.Replace(",\"y\":2", "")));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RotatingPiecesAllocateOnlyTheMovingCameraScopes(bool nested)
+    {
+        var effect = Read("""
+            "count":100,"interval":1,"life":20,"rotation":[1,300],"spin":[1,2],"speed":2
+            """)["hit"];
+        const int frames = 100;
+        AllocationCheck.Zero(() =>
+        {
+            var frame = new Frame2D();
+            var pieces = new Particle[effect.Peak];
+            long Measure(bool particles)
+            {
+                long before = 0;
+                for (int i = -8; i < frames; i++)
+                {
+                    if (i == 0) before = GC.GetAllocatedBytesForCurrentThread();
+                    frame.Begin(800, 450);
+                    using (frame.Translate(i * .25f, -i))
+                    using (nested ? frame.Translate(i, i * .5f) : null)
+                    {
+                        if (particles)
+                        {
+                            int count = effect.Sample(Hit, 1_000_000 + i, .5, pieces);
+                            effect.Record(frame, pieces.AsSpan(0, count), 60);
+                        }
+                    }
+                    frame.End();
+                }
+                return GC.GetAllocatedBytesForCurrentThread() - before;
+            }
+
+            long baseline = Measure(false);
+            long total = Measure(true);
+            Assert.Equal(2000, frame.Count);
+            log.WriteLine($"Moving camera (nested={nested}): {baseline / frames} B empty, {total / frames} B with 2000");
+            return total - baseline;
+        }, log.WriteLine);
+    }
+
+    [Fact]
+    public void RotatedLayersKeepTheirParentStyleAndWorldThroughoutEachFrame()
+    {
+        var effect = Read("\"count\":1,\"life\":20")["hit"];
+        var frame = new Frame2D();
+        var other = new Frame2D();
+        Particle[] pieces = [new(new(10, 20), 4, new(1, 2, 3), 90, 0)];
+        for (int i = 0; i < 3; i++)
+        {
+            frame.Begin(800, 450);
+            using (frame.Group("hero", smooth: i == 0, pixelated: i != 0))
+            using (frame.Clip(new(2, 4, 50, 60)))
+            using (frame.Translate(i, 4))
+                effect.Record(frame, pieces, 60);
+            var first = frame[0];
+            var layer = first.Layer!;
+            var world = first.World;
+            var parent = layer.Parent;
+            pieces[0] = pieces[0] with { Rotation = 180 };
+            using (frame.Translate(100, 200))
+                effect.Record(frame, pieces, 60);
+            frame.End();
+            other.Begin(800, 450);
+            using (other.Translate(300, 400))
+                effect.Record(other, pieces, 60);
+            other.End();
+
+            Assert.Same(layer, frame[0].Layer);
+            Assert.Same(parent, layer.Parent);
+            Assert.Equal(i == 0, layer.Smooth);
+            Assert.Equal(i != 0, layer.Pixelated);
+            Assert.Single(first.Clips());
+            Assert.Equal(new Matrix3x2(0, 1, -1, 0, i, 4), world);
+            Assert.Equal(world, first.World);
+            Assert.Equal(new Matrix3x2(-1, 0, 0, -1, 100, 200), frame[1].World);
+            Assert.Null(frame[1].Layer!.Smooth);
+            Assert.Null(frame[1].Layer!.Pixelated);
+            pieces[0] = pieces[0] with { Rotation = 90 };
+        }
+    }
+
     [Fact]
     public void TwoThousandMovingRotatedPiecesAllocateNothingAfterWarmup()
     {

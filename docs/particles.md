@@ -30,7 +30,7 @@ internal sealed class Runner
     [AssetReference("particle")] public required string Impact { get; init; }
     [AssetReference("particle")] public required string Flame { get; init; }
     [AssetReference("particle")] public required string Dust { get; init; }
-    public ParticleEmitter Hit;
+    public ParticleList Hits { get; init; } = new(21);
     public ParticleEmitter Torch;
 }
 
@@ -55,7 +55,7 @@ internal sealed class Run : Simulation<Keys>
         Register(Components);
         LoadScene(scene);
         World.AddResource(new ParticleList(8));
-        Hero.Torch = new(Hero.Flame, Clock.Tick, default, -90, 57);
+        if (Hero.Torch.Name == null) Hero.Torch = new(Hero.Flame, Clock.Tick, default, -90, 57);
     }
 
     protected override void Update(Keys input)
@@ -65,10 +65,11 @@ internal sealed class Run : Simulation<Keys>
         long now = Clock.Tick;
         var hero = Hero;
         if (now == 4 || input.Hit)
-            hero.Hit = new(hero.Impact, now, Feet(now) + new Vector2(78, -45), 0, (uint)now);
+            hero.Hits.TryAddBurst(new(hero.Impact, now, Feet(now) + new Vector2(78, -45), 0, (uint)now),
+                retainTicks: 21);
         if (input.Stop) hero.Torch.Stop(now);
         if (now % 3 == 0)
-            Trail.TryAdd(new(hero.Dust, now, Feet(now), 180, (uint)now), retainTicks: 24);
+            Trail.TryAddBurst(new(hero.Dust, now, Feet(now), 180, (uint)now), retainTicks: 24);
     }
 }
 
@@ -96,7 +97,9 @@ internal static class Program
         frame.Rectangle(new(feet.X - 14, feet.Y - 52, 28, 52), Color.Teal);
         frame.Rectangle(new(torch.X - 3, torch.Y, 6, 45), Color.SandyBrown);
         effects.Draw(frame, game.Hero.Torch, clock, fraction, game.TickRate, Scratch, torch);
-        effects.Draw(frame, game.Hero.Hit, clock, fraction, game.TickRate, Scratch);
+        var hits = game.Hero.Hits;
+        for (int i = 0; i < hits.Count; i++)
+            effects.Draw(frame, hits[i], clock, fraction, game.TickRate, Scratch);
     }
 
     private static void Still(Run game, Frame2D frame) => Draw(game, frame, 0);
@@ -227,5 +230,9 @@ Use `format` 1 and an `effects` object. Keys are nonblank, case-sensitive names 
 - Store a `ParticleEmitter` in a writable component field or a registered resource. The default event is inactive. `Stop(tick)` takes a writable reference. For a resource, read a local, stop it and call `World.SetResource` with the result. The first stop excludes births at that tick and later. Already emitted pieces finish normally.
 - Life includes birth and excludes birth + life. Interpolation reaches its end on the last live tick and holds there. A one-tick piece uses its start values. Motion continues at sub-tick resolution. Sample with both values from `GameClock.DrawTime`. For a continuing effect across scenes carry the clock and its emitter resources together through `CarryResources`. For a fresh scene start both together.
 - The torch passes the current hand position as the final `Draw` argument. Every existing flame moves with it. Dust omits this override and saves a new burst every three ticks, so its pieces stay behind.
-- `ParticleList` accepts 1–4096 events in insertion order. Each insertion reuses the first expired slot if available and appends the newcomer. A full list of live effects returns false and discards the newcomer. `Stop(index, tick)` stops a listed emitter. For fixed art, `TryAdd(eventValue, catalog)` checks exact lifetimes. For editable art the runner uses a fixed 24-tick history independent of the file. Choose capacity and retention for the longest trail you intend to show. Old events can be pruned when that window fills even if a new look makes them last longer.
-- Drawing uses a reusable scratch array per drawing thread. Call `Sample` with room for `Peak`, then `Record` on only the returned slice, or use `catalog.Draw` as above. Sampling visits only generations that could still be alive. Seed, generation, piece number and fixed channel numbers select values without consuming gameplay randomness. A quarter-degree table built with arithmetic supplies directions and rotations. At the root of a warmed frame, rotated commands share immutable layers. A transformed parent can require additional layers.
+- Keep overlapping bursts in a `ParticleList`. The runner can hit at most once per tick. Its 21 slots cover the entire 21-tick life. A second hit on tick 11 leaves 48 pieces on screen until the first 24 expire on tick 25.
+- Assigning a new emitter to the single `Torch` field immediately replaces the old flame, including its fading tail. To preserve it, use a list. Call `flames.TryAddContinuous(torch, retainTicks: 20)` for each ignition, `flames.Stop(index, now)` to extinguish it, then append the next ignition and draw each entry. Leave room for overlapping tails.
+- `ParticleList` and `ParticleCatalog` are in `Engine.Rendering`. Only the file loader `ParticleProfile` needs `Engine.Cli`. Direct scene entries such as `"torch": {"name":"torch","direction":-90,"seed":57}` and entries in `"hits": {"capacity":21,"items":[{"name":"hit","seed":42}]}` participate in `validate` and `assets`. An empty emitter field is inactive.
+- Each list holds 1–4096 events in insertion order. An insertion reuses the first expired slot and appends the newcomer. A full list of live effects returns false and discards the newcomer. For fixed art, `TryAdd(eventValue, catalog)` checks exact lifetimes. Use this overload for scene entries without a fixed retention policy. Without a catalog such entries stay reserved.
+- For editable art use `TryAddBurst` or `TryAddContinuous`. Both save the event's own retention policy. Burst retention starts at birth. Continuous retention starts only at the first stop. Set `retainTicks` to cover the longest intended life, including tails. The runner keeps 24 ticks of dust and 21 ticks of hits regardless of file edits. Increasing life beyond that window can cut earlier effects short on insertion.
+- Drawing uses a reusable scratch array per drawing thread. Call `Sample` with room for `Peak`, then `Record` on only the returned slice, or use `catalog.Draw` as above. Sampling visits only generations that could still be alive. Seed, generation, piece number and fixed channel numbers select values without consuming gameplay randomness. A quarter-degree table built with arithmetic supplies directions and rotations. At the root, rotated commands share immutable layers. Under a camera or another parent transform, each frame keeps a pool of rotation layers sized to the peak number of rotated commands. A layer remains valid until the next `Begin` on that frame. Copy the `World` matrix by value if you need it longer.
