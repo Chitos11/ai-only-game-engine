@@ -33,6 +33,28 @@ def patrol(tool, project, window=False):
     return binary(project, "PatrolDemo", False)
 
 
+def check_timer_calls(project):
+    # The guide and its field-based calls have already compiled successfully.
+    calls = ["Start(0, 10)", "Pause(1)", "Resume(2)", "Restart(3)", "Consume(13)", "JustFinished(14)"]
+    lines = ["using Engine.Core;", "internal class TimerCalls {",
+             "    public TickTimer Timer { get; set; }", "    public void Change(Entity entity) {"]
+    expected = set()
+    for receiver in ("Timer", "entity.Get<TickTimer>()"):
+        for call in calls:
+            lines.append(f"        {receiver}.{call};")
+            expected.add(len(lines))
+    source = project / "TimerCalls.cs"
+    source.write_text("\n".join(lines + ["    }", "}"]), encoding="utf-8")
+    result = subprocess.run(["dotnet", "build", project, "-c", "Release", "--no-restore",
+                             "-p:EngineHeadless=true", "-p:StartupObject=TimingProbe"],
+                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90)
+    source.unlink()
+    errors = re.findall(r"TimerCalls\.cs\((\d+),\d+\).*?\b(?:CS0206|CS1510)\b", result.stdout)
+    require(result.returncode != 0 and {int(line) for line in errors} == expected,
+            f"Expected a ref error at every timer mutation. {result.stdout[-1500:]}")
+    print("Patrol: compiler rejected writes to timer properties and entity copies")
+
+
 def exercise_timing(tool, project, target):
     app = patrol(tool, project)
     data = project / "data"
@@ -72,6 +94,7 @@ def exercise_timing(tool, project, target):
             and actor(before)["why"] == "tooEarly" and before["resources"]["demo.clock"]["tick"] == 17, before)
     require(rows[32]["scene"] == "hall" and rows[32]["resources"]["demo.clock"]["tick"] == 0, rows[32])
     print("Patrol: snapshots, scene change, pause, attack ticks, missed attack reasons and diff passed")
+    check_timer_calls(project)
     return full
 
 
@@ -92,4 +115,24 @@ def window_timing(tool, project):
     replay = cli(app, "run", *scene, "--replay", tape)
     saved = cli(app, "snapshot", *scene, "--replay", tape)
     require(saved["hash"] == live["hash"] and replay["state"] == live["state"], live)
-    print("Patrol: SDL live cooldown edit and replay matched", live["hash"])
+    from check_render import ENV, decode
+    pixels, = app.parent.glob("guard-*.rgba")
+    size = pixels.stem.removeprefix("guard-")
+    width, height = map(int, size.split("x"))
+    png = project / "guard.png"
+    cli(app, "render", *scene, "--replay", tape, "--size", size, "--out", png, env=ENV)
+    captured = pixels.read_bytes()
+    require(decode(png, width, height) == captured, "SDL and render differ at the edited clock time")
+
+    # Both render paths would also match if both silently discarded the saved half tick.
+    yard = project / "data/yard.json"
+    room = json.loads(yard.read_bytes())
+    room["resources"]["demo.clock"]["fraction"] = 0
+    yard.write_text(json.dumps(room), encoding="utf-8")
+    # The recording is bound to the original scene. Run the same inputs on the control scene.
+    control = project / "control.json"
+    control.write_text(json.dumps(json.loads(tape.read_bytes())["inputs"]), encoding="utf-8")
+    whole = project / "whole.png"
+    cli(app, "render", *scene, "--replay", control, "--size", size, "--out", whole, env=ENV)
+    require(decode(whole, width, height) != captured, "The guide dropped the clock remainder")
+    print("Patrol: SDL live cooldown edit, replay and render pixels matched", live["hash"])

@@ -118,6 +118,7 @@ public sealed class TimingTests(ITestOutputHelper log)
             Assert.Contains(name, Assert.ThrowsAny<ArgumentException>(() => new StateRules("idle", rules)).Message);
         Invalid("idle", On("idle", "go", "idle"), On("idle", "go", "idle"));
         Invalid("idle", After("idle", 1, "idle"), After("idle", 2, "idle"));
+        Invalid("idle", On("idle", "go", "idle"));
         Invalid("idle", On("idle", "go", "idle"), Any("go", "idle"));
         Invalid("idle", Any("go", "idle"), On("idle", "go", "idle"));
         Invalid("idle", Any("go", "idle"), Any("go", "idle"));
@@ -159,6 +160,146 @@ public sealed class TimingTests(ITestOutputHelper log)
             Assert.Equal(next != null, rules.Step(ref actual, tick, signal).Changed);
             Assert.Equal(new StateValue(current, previous, entered), actual);
         }
+    }
+
+    [Fact]
+    public void DefaultTimersTweensAndColorsRoundTrip()
+    {
+        var game = new TimeGame();
+        game.Components.Register<Empty>("game.empty");
+        var value = new Empty(default, default, default, default, default, default);
+        game.World.Spawn("hero").Add(value);
+        byte[] snapshot = game.SaveSnapshot();
+        game.RestoreSnapshot(snapshot);
+        Assert.Equal(snapshot, game.SaveSnapshot());
+        var copy = game.World.Find("hero").Get<Empty>();
+        Assert.Equal(value, copy);
+        Assert.False(copy.Timer.Started);
+        Assert.False(copy.Amount.Started);
+        Assert.True(new Tween<float>(0, 1, 0, 1).Started);
+        Assert.Contains("Initialize", Assert.Throws<InvalidOperationException>(() => copy.Amount.At(0)).Message);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Tween<float>(1, 0, 0, 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Tween<float>(0, 0, 1, 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Tween<float>(0, 0, 0, 0, Ease.QuadIn));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Tween<float>(0, 0, 0, 0, loop: TweenLoop.Repeat));
+    }
+
+    private sealed record Empty(TickTimer Timer, Tween<float> Amount, Tween<Vector2> Point,
+        Tween<Vector3> Position, Tween<Rgba> Tint, Rgba Color);
+
+    [Fact]
+    public void DefaultStateAndTransitionRoundTripButCannotStepAnUnnamedState()
+    {
+        var game = new TimeGame();
+        game.Components.Register<StateValue>("game.state");
+        game.Components.Register<Transition>("game.transition");
+        game.World.Spawn("hero").Add(default(StateValue)).Add(default(Transition));
+        byte[] snapshot = game.SaveSnapshot();
+        game.RestoreSnapshot(snapshot);
+        Assert.Equal(snapshot, game.SaveSnapshot());
+        var state = game.World.Find("hero").Get<StateValue>();
+        Assert.Equal(default, state);
+        Assert.Equal(default, game.World.Find("hero").Get<Transition>());
+        Assert.Throws<InvalidOperationException>(() => MakeRules().Step(ref state, 1));
+    }
+
+    [Fact]
+    public void AGlobalSelfLoopCannotHideAMissingExit()
+    {
+        var end = new StateRules("done", End("done"));
+        var done = end.Start(0);
+        Assert.False(end.Step(ref done, 1, "hit").Changed);
+        var error = Assert.Throws<ArgumentException>(() => new StateRules("Patrol",
+            On("Patrol", "ready", "Attack"), After("Attack", 3, "Patrol"), Any("hit", "Hurt")));
+        Assert.Contains("Hurt", error.Message);
+        Assert.Contains("trap", Assert.Throws<ArgumentException>(() => new StateRules("a",
+            After("a", 1, "trap"), After("trap", 2, "trap"))).Message);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LocalSignalWinsRegardlessOfDefinitionOrder(bool localFirst)
+    {
+        var local = On("Guard", "hit", "Guard");
+        var global = Any("hit", "Hurt");
+        var rules = new StateRules("Guard", localFirst ? local : global, localFirst ? global : local,
+            After("Guard", 1, "Open"), On("Open", "block", "Guard"), After("Hurt", 2, "Guard"));
+        var state = rules.Start(0);
+        Assert.True(rules.Step(ref state, 1, "hit").Changed);
+        Assert.Equal(new StateValue("Guard", "Guard", 1), state);
+        Assert.True(rules.Step(ref state, 2).Changed);
+        Assert.Equal("Open", state.Current);
+        Assert.True(rules.Step(ref state, 3, "hit").Changed);
+        Assert.Equal("Hurt", state.Current);
+    }
+
+    [Fact]
+    public void IgnoreIsDistinctFromMissAndBlocksTheGlobalSignalAndTimeout()
+    {
+        var rules = new StateRules("Guard", Ignore("Guard", "hit"), Any("hit", "Hurt"),
+            After("Guard", 1, "Open"), After("Hurt", 1, "Guard"));
+        var state = rules.Start(0);
+        Assert.Equal(TransitionReason.NoRule, rules.Step(ref state, 0, "absent").Reason);
+        var ignored = rules.Step(ref state, 1, "hit");
+        Assert.False(ignored.Changed);
+        Assert.Equal(TransitionReason.Ignored, ignored.Reason);
+        Assert.Equal(new StateValue("Guard"), state);
+        Assert.Equal("Open", rules.Step(ref state, 2).To);
+        Assert.Equal("Hurt", rules.Step(ref state, 3, "hit").To);
+
+        Assert.Contains("idle", Assert.Throws<ArgumentException>(() => new StateRules("idle",
+            Ignore("idle", "hit"), On("idle", "hit", "idle"))).Message);
+        Assert.Contains("block", Assert.Throws<ArgumentException>(() => new StateRules("open",
+            Any("hit", "hurt"), After("open", 1, "block"), Ignore("block", "hit"),
+            After("hurt", 1, "open"))).Message);
+        Assert.Contains("hidden", Assert.Throws<ArgumentException>(() => new StateRules("open",
+            Any("hit", "hidden"), Ignore("open", "hit"), After("open", 1, "done"),
+            End("done"), End("hidden"))).Message);
+    }
+
+    [Theory]
+    [InlineData(30)]
+    [InlineData(100)]
+    [InlineData(250)]
+    [InlineData(0)]
+    public void DrawTimeJoinsTheNextStepIncludingRemaindersAndFreeze(int speed)
+    {
+        var clock = new GameClock(scalePercent: speed);
+        var motion = new Tween<float>(0, 100, 0, 100);
+        float last = 0;
+        for (int input = 0; input < 32; input++)
+        {
+            if (input == 7) clock.Freeze(3);
+            var start = clock.DrawTime(0);
+            Assert.Equal(clock.Tick, start.Tick);
+            Assert.Equal(clock.Fraction / 100d, start.Fraction);
+            for (int sub = 0; sub <= 128; sub++)
+            {
+                var time = clock.DrawTime(sub / 128d);
+                Assert.InRange(time.Fraction, 0, 1);
+                if (clock.FrozenTicks > 0 || speed == 0) Assert.Equal(start, time);
+                float value = motion.At(time.Tick, time.Fraction);
+                Assert.True(value >= last);
+                last = value;
+            }
+            var end = clock.DrawTime(1);
+            clock.Advance();
+            Assert.Equal(end, clock.DrawTime(0));
+        }
+        Assert.Equal(speed * 29 / 100f, last);
+    }
+
+    [Fact]
+    public void DrawTimePreservesLargeIntegerTicksAndRejectsBadFractions()
+    {
+        var clock = new GameClock(tick: long.MaxValue - 2, fraction: 75, scalePercent: 250);
+        Assert.Equal((long.MaxValue, 0d), clock.DrawTime(.5));
+        Assert.Throws<OverflowException>(() => clock.DrawTime(1));
+        foreach (double invalid in new[] { -1, double.NaN, double.PositiveInfinity, 1.001 })
+            Assert.Throws<ArgumentOutOfRangeException>(() => clock.DrawTime(invalid));
+        clock.ScalePercent = 0;
+        Assert.Equal((long.MaxValue - 2, .75), clock.DrawTime(.9));
     }
 
     [Fact]

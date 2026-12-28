@@ -24,17 +24,20 @@ public readonly struct Tween<T> where T : struct
     public long Duration { get; }
     public Ease Curve { get; }
     public TweenLoop Loop { get; }
+    [JsonIgnore] public bool Started => Duration != 0;
 
     [JsonConstructor]
     public Tween(T from, T to, long startTick, long duration, Ease curve = Ease.Linear, TweenLoop loop = TweenLoop.Once)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(startTick);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(duration);
-        _ = checked(startTick + duration);
         if (!Enum.IsDefined(curve)) throw new ArgumentOutOfRangeException(nameof(curve));
         if (!Enum.IsDefined(loop)) throw new ArgumentOutOfRangeException(nameof(loop));
         if (!Finite(from)) throw new ArgumentOutOfRangeException(nameof(from));
         if (!Finite(to)) throw new ArgumentOutOfRangeException(nameof(to));
+        if (duration == 0 && startTick == 0 && curve == Ease.Linear && loop == TweenLoop.Once &&
+            EqualityComparer<T>.Default.Equals(from, default) && EqualityComparer<T>.Default.Equals(to, default)) return;
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(duration);
+        _ = checked(startTick + duration);
         (From, To, StartTick, Duration, Curve, Loop) = (from, to, startTick, duration, curve, loop);
     }
 
@@ -44,7 +47,7 @@ public readonly struct Tween<T> where T : struct
     {
         ArgumentOutOfRangeException.ThrowIfNegative(now);
         if (!(fraction >= 0 && fraction <= 1)) throw new ArgumentOutOfRangeException(nameof(fraction));
-        if (Duration == 0) throw new InvalidOperationException("Initialize the tween before sampling it.");
+        if (!Started) throw new InvalidOperationException("Initialize the tween before sampling it.");
         if (fraction == 1)
         {
             now = checked(now + 1);

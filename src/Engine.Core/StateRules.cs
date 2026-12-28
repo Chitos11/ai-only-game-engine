@@ -3,12 +3,20 @@ using System.Text.Json.Serialization;
 namespace Engine.Core;
 
 [method: JsonConstructor]
-public readonly record struct StateValue(string Current, string? Previous = null, long EnteredTick = 0);
+public readonly record struct StateValue(string Current, string? Previous = null, long EnteredTick = 0)
+{
+    // Empty names are reserved for default structs. Keep their zeroed storage on round-trip.
+    public string Current { get => field ?? ""; init; } = Current == "" ? null! : Current;
+}
 
-public enum TransitionReason { NoRule, TooEarly, Signal, Elapsed }
+public enum TransitionReason { NoRule, TooEarly, Signal, Elapsed, Ignored }
 
+[method: JsonConstructor]
 public readonly record struct Transition(string From, string To, TransitionReason Reason)
 {
+    public string From { get => field ?? ""; init; } = From == "" ? null! : From;
+    public string To { get => field ?? ""; init; } = To == "" ? null! : To;
+
     // A self-transition also exits and re-enters the state.
     [JsonIgnore] public bool Changed => Reason is TransitionReason.Signal or TransitionReason.Elapsed;
 }
@@ -31,6 +39,7 @@ public sealed class StateRule
     }
 
     public static StateRule On(string from, string signal, string to) => new(Name(from), Name(signal), Name(to), 0);
+    public static StateRule Ignore(string from, string signal) => new(Name(from), Name(signal), null, 0);
     public static StateRule Any(string signal, string to) => new(null, Name(signal), Name(to), 0);
     public static StateRule After(string from, long ticks, string to) => new(Name(from), null, Name(to), ticks);
     public static StateRule End(string state) => new(Name(state), null, null, 0);
@@ -41,14 +50,21 @@ public sealed class StateRules
 {
     private sealed class Node
     {
-        public readonly Dictionary<string, string> Signals = new(StringComparer.Ordinal);
+        // A null destination explicitly consumes the signal without leaving this state.
+        public readonly Dictionary<string, string?> Signals = new(StringComparer.Ordinal);
         public StateRule? Timeout;
         public bool Terminal;
+
+        public IEnumerable<string> Targets()
+        {
+            foreach (var target in Signals.Values)
+                if (target != null) yield return target;
+            if (Timeout != null) yield return Timeout.To!;
+        }
     }
 
     private readonly string initial;
     private readonly Dictionary<string, Node> states = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, string> any = new(StringComparer.Ordinal);
 
     public StateRules(string initial, params StateRule[] rules)
     {
@@ -56,6 +72,7 @@ public sealed class StateRules
         ArgumentNullException.ThrowIfNull(rules);
         this.initial = initial;
         states.Add(initial, new());
+        var any = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var rule in rules)
         {
             ArgumentNullException.ThrowIfNull(rule);
@@ -69,15 +86,15 @@ public sealed class StateRules
 
             states.TryAdd(rule.From, new());
             var node = states[rule.From];
-            if (rule.To == null)
-            {
-                if (node.Terminal) throw new ArgumentException($"Duplicate end state '{rule.From}'.");
-                node.Terminal = true;
-            }
-            else if (rule.Signal != null)
+            if (rule.Signal != null)
             {
                 if (!node.Signals.TryAdd(rule.Signal, rule.To))
                     throw new ArgumentException($"Duplicate signal '{rule.Signal}' in '{rule.From}'.");
+            }
+            else if (rule.To == null)
+            {
+                if (node.Terminal) throw new ArgumentException($"Duplicate end state '{rule.From}'.");
+                node.Terminal = true;
             }
             else
             {
@@ -89,26 +106,26 @@ public sealed class StateRules
 
         foreach (var (name, node) in states)
         {
-            foreach (string signal in node.Signals.Keys)
-                if (any.ContainsKey(signal))
-                    throw new ArgumentException($"Global signal '{signal}' overlaps a rule in '{name}'.");
-            bool local = node.Timeout != null || node.Signals.Count != 0;
-            if (node.Terminal && local) throw new ArgumentException($"End state '{name}' has an outgoing rule.");
-            if (!node.Terminal && !local && any.Count == 0)
-                throw new ArgumentException($"State '{name}' has no outgoing rule. Mark it as an end state.");
+            if (node.Terminal)
+            {
+                if (node.Timeout != null || node.Signals.Count != 0)
+                    throw new ArgumentException($"End state '{name}' has an outgoing rule.");
+                continue;
+            }
+
+            // Resolve priorities once. Validation and Step must see the same transitions.
+            foreach (var (signal, target) in any) node.Signals.TryAdd(signal, target);
+            if (!node.Targets().Any(target => target != name))
+                throw new ArgumentException($"State '{name}' has no exit to another state. Mark it as an end state.");
         }
 
         var visited = new HashSet<string>(StringComparer.Ordinal);
         var pending = new Queue<string>();
         pending.Enqueue(initial);
-        if (!states[initial].Terminal)
-            foreach (string target in any.Values) pending.Enqueue(target);
         while (pending.TryDequeue(out string? name))
         {
             if (!visited.Add(name)) continue;
-            var node = states[name];
-            foreach (string target in node.Signals.Values) pending.Enqueue(target);
-            if (node.Timeout != null) pending.Enqueue(node.Timeout.To!);
+            foreach (string target in states[name].Targets()) pending.Enqueue(target);
         }
         foreach (string name in states.Keys)
             if (!visited.Contains(name)) throw new ArgumentException($"State '{name}' is unreachable from '{initial}'.");
@@ -120,8 +137,9 @@ public sealed class StateRules
         return new(initial, null, now);
     }
 
-    private Node Lookup(string name) => name != null && states.TryGetValue(name, out var node)
-        ? node : throw new InvalidOperationException($"Unknown saved state '{name ?? "<null>"}'.");
+    private Node Lookup(string name) => states.TryGetValue(name, out var node)
+        ? node : throw new InvalidOperationException(name.Length == 0
+            ? "Initialize the state with StateRules.Start before stepping it." : $"Unknown saved state '{name}'.");
 
     /// <summary>Take at most one transition. A matching signal wins over a due timeout.</summary>
     public Transition Step(ref StateValue state, long now, string? signal = null)
@@ -133,9 +151,11 @@ public sealed class StateRules
         ArgumentOutOfRangeException.ThrowIfLessThan(now, state.EnteredTick);
         string? to;
         TransitionReason reason;
-        if (!node.Terminal && signal != null &&
-            (node.Signals.TryGetValue(signal, out to) || any.TryGetValue(signal, out to)))
+        if (signal != null && node.Signals.TryGetValue(signal, out to))
+        {
+            if (to == null) return new(from, from, TransitionReason.Ignored);
             reason = TransitionReason.Signal;
+        }
         else if (node.Timeout != null && now - state.EnteredTick >= node.Timeout.Delay)
         {
             to = node.Timeout.To!;

@@ -36,9 +36,21 @@ public sealed class GameClock
         FrozenTicks = Math.Max(FrozenTicks, ticks);
     }
 
+    private int ActiveScale => FrozenTicks > 0 ? 0 : ScalePercent;
+
+    /// <summary>Predict a render sample within the next input interval at the current speed.</summary>
+    public (long Tick, double Fraction) DrawTime(double fraction)
+    {
+        if (!(fraction >= 0 && fraction <= 1)) throw new ArgumentOutOfRangeException(nameof(fraction));
+        // Keep whole ticks out of floating point, even beyond the exact integer range of double.
+        double units = Fraction + fraction * ActiveScale;
+        int steps = (int)units / 100;
+        return (checked(Tick + steps), (units - steps * 100) / 100);
+    }
+
     public int Advance()
     {
-        int units = Fraction + (FrozenTicks > 0 ? 0 : ScalePercent);
+        int units = Fraction + ActiveScale;
         int steps = units / 100;
         // Check both sums before publishing either one.
         (Tick, UnscaledTick) = (checked(Tick + steps), checked(UnscaledTick + 1));

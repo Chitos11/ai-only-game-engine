@@ -3,14 +3,14 @@ using System.Text.Json.Serialization;
 namespace Engine.Core;
 
 /// <summary>Store this value in a writable field. Queries are relative to a caller-supplied tick.</summary>
-public struct TickTimer
+public readonly struct TickTimer
 {
-    public long StartTick { get; private set; }
-    public long Duration { get; private set; }
-    public bool Repeat { get; private set; }
-    public long? PausedAt { get; private set; }
-    public long Consumed { get; private set; }
-    [JsonIgnore] public readonly bool Started => Duration != 0;
+    public long StartTick { get; }
+    public long Duration { get; }
+    public bool Repeat { get; }
+    public long? PausedAt { get; }
+    public long Consumed { get; }
+    [JsonIgnore] public bool Started => Duration != 0;
 
     [JsonConstructor]
     public TickTimer(long startTick, long duration, bool repeat = false, long? pausedAt = null, long consumed = 0)
@@ -34,55 +34,59 @@ public struct TickTimer
         return (long)decimal.Round(seconds * tickRate, MidpointRounding.AwayFromZero);
     }
 
-    public void Start(long now, long duration, bool repeat = false)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(duration);
-        this = new(now, duration, repeat);
-    }
-
-    public void Restart(long now) => Start(now, Duration, Repeat);
-
-    public void Pause(long now)
-    {
-        ArgumentOutOfRangeException.ThrowIfLessThan(now, StartTick);
-        if (Started && !PausedAt.HasValue)
-            this = new(StartTick, Duration, Repeat, now, Consumed);
-    }
-
-    public void Resume(long now)
-    {
-        if (PausedAt is not long pause) return;
-        ArgumentOutOfRangeException.ThrowIfLessThan(now, pause);
-        this = new(checked(StartTick + (now - pause)), Duration, Repeat, null, Consumed);
-    }
-
-    private readonly long Elapsed(long now)
+    internal long Elapsed(long now)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(now);
         return Math.Max(0, (PausedAt ?? now) - StartTick);
     }
 
-    private readonly long Phase(long now)
+    private long Phase(long now)
     {
         long elapsed = Elapsed(now);
         return Repeat ? elapsed % Duration : Math.Min(elapsed, Duration);
     }
 
-    public readonly bool IsFinished(long now) => Started && !Repeat && Elapsed(now) >= Duration;
-    public readonly long Remaining(long now) => Duration - Phase(now);
-    public readonly double Progress(long now) => Started ? (double)Phase(now) / Duration : 0;
+    public bool IsFinished(long now) => Started && !Repeat && Elapsed(now) >= Duration;
+    public long Remaining(long now) => Duration - Phase(now);
+    public double Progress(long now) => Started ? (double)Phase(now) / Duration : 0;
+}
+
+/// <summary>Require writable storage so calls on a property or a returned copy cannot lose changes.</summary>
+public static class TickTimerExtensions
+{
+    public static void Start(this ref TickTimer timer, long now, long duration, bool repeat = false)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(duration);
+        timer = new(now, duration, repeat);
+    }
+
+    public static void Restart(this ref TickTimer timer, long now) => timer.Start(now, timer.Duration, timer.Repeat);
+
+    public static void Pause(this ref TickTimer timer, long now)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(now, timer.StartTick);
+        if (timer.Started && !timer.PausedAt.HasValue)
+            timer = new(timer.StartTick, timer.Duration, timer.Repeat, now, timer.Consumed);
+    }
+
+    public static void Resume(this ref TickTimer timer, long now)
+    {
+        if (timer.PausedAt is not long pause) return;
+        ArgumentOutOfRangeException.ThrowIfLessThan(now, pause);
+        timer = new(checked(timer.StartTick + (now - pause)), timer.Duration, timer.Repeat, null, timer.Consumed);
+    }
 
     /// <summary>Claim all completions since the previous call. Never form a potentially overflowing next deadline.</summary>
-    public long Consume(long now)
+    public static long Consume(this ref TickTimer timer, long now)
     {
-        if (!Started) return 0;
-        long periods = Elapsed(now) / Duration;
-        if (!Repeat) periods = Math.Min(periods, 1);
-        if (periods <= Consumed) return 0;
-        long count = periods - Consumed;
-        Consumed = periods;
+        if (!timer.Started) return 0;
+        long periods = timer.Elapsed(now) / timer.Duration;
+        if (!timer.Repeat) periods = Math.Min(periods, 1);
+        if (periods <= timer.Consumed) return 0;
+        long count = periods - timer.Consumed;
+        timer = new(timer.StartTick, timer.Duration, timer.Repeat, timer.PausedAt, periods);
         return count;
     }
 
-    public bool JustFinished(long now) => Consume(now) != 0;
+    public static bool JustFinished(this ref TickTimer timer, long now) => timer.Consume(now) != 0;
 }
