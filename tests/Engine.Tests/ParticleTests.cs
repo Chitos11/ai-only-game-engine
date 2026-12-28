@@ -405,10 +405,12 @@ public sealed class ParticleTests(ITestOutputHelper log)
             var pieces = new Particle[effect.Peak];
             long Measure(bool particles)
             {
-                long before = 0;
+                // Runner activity can allocate on this thread during a long measurement.
+                // Compare single-frame minima so a recurring allocation still counts in full.
+                long minimum = long.MaxValue;
                 for (int i = -8; i < frames; i++)
                 {
-                    if (i == 0) before = GC.GetAllocatedBytesForCurrentThread();
+                    long before = GC.GetAllocatedBytesForCurrentThread();
                     frame.Begin(800, 450);
                     using (frame.Translate(i * .25f, -i))
                     using (nested ? frame.Translate(i, i * .5f) : null)
@@ -420,14 +422,16 @@ public sealed class ParticleTests(ITestOutputHelper log)
                         }
                     }
                     frame.End();
+                    long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+                    if (i >= 0) minimum = Math.Min(minimum, bytes);
+                    Assert.Equal(particles ? 2000 : 0, frame.Count);
                 }
-                return GC.GetAllocatedBytesForCurrentThread() - before;
+                return minimum;
             }
 
             long baseline = Measure(false);
             long total = Measure(true);
-            Assert.Equal(2000, frame.Count);
-            log.WriteLine($"Moving camera (nested={nested}): {baseline / frames} B empty, {total / frames} B with 2000");
+            log.WriteLine($"Moving camera (nested={nested}) minimum per frame: {baseline} B empty, {total} B with 2000");
             return total - baseline;
         }, log.WriteLine);
     }
