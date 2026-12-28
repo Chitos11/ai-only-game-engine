@@ -239,7 +239,8 @@ public sealed class TimingTests(ITestOutputHelper log)
     {
         var original = new TimeGame();
         var restored = new TimeGame();
-        var reference = new GameTime();
+        // Use total active hundredths as an independent reference, without carrying a remainder.
+        int total = 0;
         int[] speeds = [30, 100, 250, 0, 30, 30, 250];
         var snapshots = new byte[1000][];
         var expected = new (int Steps, string Hash)[snapshots.Length];
@@ -247,11 +248,15 @@ public sealed class TimingTests(ITestOutputHelper log)
         {
             snapshots[i] = original.SaveSnapshot();
             int speed = speeds[i % speeds.Length];
-            reference.ScalePercent = speed;
-            if (i % 71 == 19) reference.Freeze(4);
+            int before = total / 100;
+            int phase = i % 71;
+            if (phase is < 19 or > 22) total += speed;
             original.Step(speed);
-            Assert.Equal(reference.Advance(), original.Steps);
-            Assert.Equal(reference.Tick, original.Clock.Tick);
+            Assert.Equal(total / 100 - before, original.Steps);
+            Assert.Equal(total / 100, original.Clock.Tick);
+            Assert.Equal(total % 100, original.Clock.Fraction);
+            Assert.Equal(i + 1, original.Clock.UnscaledTick);
+            Assert.Equal(phase is >= 19 and <= 22 ? 22 - phase : 0, original.Clock.FrozenTicks);
             expected[i] = (original.Steps, original.StateHash());
         }
 
