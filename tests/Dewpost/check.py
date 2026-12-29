@@ -1,0 +1,162 @@
+"""CLI, data and SDL integration tests. All saves and recordings are temporary."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+
+def write(path, value):
+    path.write_text(json.dumps(value) + "\n", encoding="utf-8")
+    return path
+
+
+def check_names(data, route):
+    stations = {t["id"]: t["label"] for t in route["trays"]}
+    for language in ("ko", "en"):
+        strings = json.loads((data / "languages" / (language + ".json")).read_bytes())["strings"]
+        names = set()
+        for coat in route["coats"]:
+            title = strings[coat["label"]]
+            assert strings[stations[coat["tray"]]] in title, (language, coat["id"], title)
+            assert title not in names, (language, title)
+            names.add(title)
+
+
+def check(root, temp, seed, *, windows=True):
+    data = root / "data"
+    binary = root / "bin/Release/net10.0/Dewpost.dll"
+    home = temp / "save"
+    home.mkdir()
+    here = Path(__file__).resolve().parent
+
+    def run(*args, fails=False):
+        process = subprocess.run(["dotnet", binary, *args], cwd=root, text=True,
+                                 encoding="utf-8", capture_output=True, timeout=360,
+                                 env=dict(os.environ, DEWPOST_HOME=str(home)))
+        if (process.returncode == 0) == fails:
+            raise AssertionError((args, process.returncode, process.stdout[:640], process.stderr[:640]))
+        return json.loads(process.stderr if fails else process.stdout)
+
+    def replay(name, *inputs):
+        return write(temp / (name + ".json"), [
+            {"ticks": 1, "input": dict(press=x) if isinstance(x, str) else x}
+            for x in inputs])
+
+    scene = json.loads((data / "level.json").read_bytes())
+    check_names(data, scene["resources"]["dew.route"])
+    run("validate")
+    assert run("verify", "--cases", data / "cases.json")["failed"] == 0
+    print("Progression, audio and offline verify cases passed", flush=True)
+    for duration in (-1, 0, 1, 28799, 28800, 2880000):
+        order = dict(away=duration, ticket=3)
+        state = run("run", "--replay", replay("elapsed", order, order))["state"]
+        assert state["coins"] == state["gift"] == min(max(0, duration), 28800)
+    for kind, field, value, error in [
+            ("trays", "id", "funnel", "trays[1].id"),
+            ("coats", "tray", "ghost", "coats[1].tray"),
+            ("coats", "cost", -1, "coats[1].cost"),
+            ("trays", "cost", 0, "trays[1].cost"),
+            ("coats", "level", 101, "coats[1].level"),
+            ("goals", "target", 99999999999, "goals[1].target"),
+            ("trays", "label", "no-such-entry", "trays[1].label")]:
+        mutated = json.loads((data / "level.json").read_bytes())
+        mutated["resources"]["dew.route"][kind][1][field] = value
+        failure = run("validate", "--scene", write(temp / "level.json", mutated), fails=True)
+        message = json.dumps(failure)
+        assert "level.json" in message and error in message, message[:600]
+        if field == "label":
+            assert "languages/" in message and "no-such-entry" in message
+    print("Seven invalid data reports passed", flush=True)
+
+    limit = 9_000_000_000_000_000
+    def stock(size, count):
+        return dict(load=dict(coins=limit, voyage=limit, lifetime=limit,
+                              full=True, stamps=98, levels=[80]*size, owned=[True]*count))
+    late = stock(12, 24)
+    sale = replay("sale", late, "max")
+    plans = replay("plans", late, "plans")
+    profiles = [
+        ("early", replay("ten", "ten"), "trays/buy-11/buy"),
+        ("sealed", replay("sealed", "plans"), "coats/coat-23/coat"),
+        ("sale", sale, "trays/buy-11/buy"),
+        ("plans", plans, "coats/coat-23/coat"),
+        ("depart", replay("depart", late, "map", "sail"), None),
+        ("gift", replay("gift", dict(away=90000)), None),
+        ("settings", replay("settings", late, "settings"), None),
+        ("results", data / "finish.json", None),
+    ]
+    for size in ("1280x720", "720x1280"):
+        for name, path, target in profiles:
+            args = ["--size", size, "--replay", path]
+            if target:
+                args += ["--reveal", target]
+            overflow = run("ui", *args, "--language", "all", "--overflow", "true")
+            assert overflow["matched"] == 0, (name, size, overflow["elements"][:2])
+            if size == ("1280x720" if name in ("early", "plans", "settings", "results") else "720x1280"):
+                img = temp / (name + ".png")
+                render = run("render", *args, "--language", "ko" if name in
+                             ("early", "plans", "gift", "settings") else "en", "--out", img)
+                assert img.stat().st_size > 1000 and not any(render.get(key) for key in
+                    ("warnings", "truncatedLines", "missingCodePoints", "skippedText", "missingFonts"))
+        print("UI passed", size, flush=True)
+
+    route = scene["resources"]["dew.route"]
+    while len(route["trays"]) < 200:
+        key = "extra-" + str(len(route["trays"]))
+        route["trays"].append(dict(route["trays"][0], id=key))
+    while len(route["coats"]) < 200:
+        i = len(route["coats"])
+        route["coats"].append(dict(route["coats"][0], id="more-" + str(i), tray=route["trays"][i]["id"]))
+    custom = write(temp / "large.json", scene)
+    expanded = stock(200, 200)
+    for name, args, initial, nt, nc in [("normal", [], late, 12, 24),
+                                        ("large", ["--scene", custom], expanded, 200, 200)]:
+        for tab, lst, row, count in [("stations", "trays", "buy", nt), ("plans", "coats", "coat", nc)]:
+            path = replay("test", initial, tab)
+            target = f"{lst}/{row}-{count-1}/{row}"
+            ui = run("ui", *args, "--replay", path, "--reveal", target, "--name", target)
+            assert ui["elements"][0]["visible"] and next(
+                x["total"] for x in ui["lists"] if x["name"] == lst) == count
+            perf = run("perf", *args, "--replay", path, "--from", "101", "--ticks", "1100")
+            assert perf["step"]["count"] == 1000 and perf["draw"]["count"] == 100
+            costs = {key: perf[key] for key in ("step", "draw")}
+            print("perf", name, tab, json.dumps(costs), flush=True)
+
+    if not windows:
+        return
+    save = home / "post.json"
+
+    def drive(script, name):
+        tape = temp / (name + ".json")
+        result = run("play", "--drive", script, "--vsync", "false", "--record", tape)
+        assert run("snapshot", "--replay", tape)["hash"] == result["hash"]
+        print(name, result["tick"], result["hash"], flush=True)
+        return result["state"], json.loads(tape.read_bytes())["inputs"]
+
+    for style in ("keyboard", "pad", "mouse"):
+        shutil.copyfile(seed, save)
+        state, _ = drive(here / (style + ".json"), style)
+        assert state["orders"] == 10 and state["improvements"] == state["stamps"] == 1
+        assert state["english"] and state["full"] and state["volume"] == 4
+
+    # The next session loads exactly the preceding progress. Backdate only its
+    # settlement timestamp to leave more than eight hours between real launches.
+    for index in range(3):
+        doc = json.loads(save.read_bytes())
+        previous = doc["data"]["progress"]
+        doc["data"]["savedAt"] = 1
+        write(save, doc)
+        state, tape = drive(here / "resume.json", "resume" + str(index))
+        assert tape[0]["input"]["load"] == previous and tape[0]["input"]["away"] > 28800
+        assert state["coins"] == previous["coins"] + 57605 + (previous["carry"] + 8) // 10
+        assert state["volume"] == 4 and state["stamps"] == 1
+        assert state["page"] == 0 and state["seconds"] == 0
+    print("Verified three window restarts and three control methods", flush=True)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as directory:
+        check(Path(sys.argv[1]).resolve(), Path(directory), Path(sys.argv[2]).resolve())

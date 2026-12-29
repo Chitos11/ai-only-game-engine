@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "steps": [
+    {"ticks":1,"expect":{"page":5,"gift":57600,"seconds":28800,"volume":4,"stamps":1}},
+    {"down":["Enter"],"ticks":1,"expect":{"page":0}},
+    {"up":["Enter"],"ticks":1},
+    {"focus":false,"ticks":60,"tick":3},
+    {"focus":true,"down":["Enter"],"ticks":1,"tick":4,"expect":{"page":0}}
+  ]
+}

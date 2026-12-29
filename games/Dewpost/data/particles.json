@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "effects": {
+    "droplets": {
+      "count": 13, "life": 6, "angle": [198, 336], "speed": [3, 6],
+      "gravity": 1.4, "startSize": [3, 7], "endSize": 1,
+      "startColor": "#b1fff9ff", "endColor": "#60d8e900"
+    },
+    "stars": {
+      "count": 24, "life": 9, "angle": [0, 360], "speed": [1, 4],
+      "gravity": 0.16, "rotation": [0,90], "spin": [-22,22],
+      "startSize": [4, 8], "endSize": 1,
+      "startColor": "#ffe391ff", "endColor": "#ff976900"
+    }
+  }
+}

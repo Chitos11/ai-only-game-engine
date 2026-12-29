@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "steps": [
+    {"resize":{"width":720,"height":900},"ticks":1,"expect":{"page":0,"goal":1}},
+    {"pointer":{"x":245,"y":309,"button":"down"},"ticks":1},
+    {"pointer":{"x":245,"y":309,"button":"up"},"ticks":1,"expect":{"batch":10}},
+    {"pointer":{"x":510,"y":391,"button":"down"},"ticks":1},
+    {"pointer":{"x":510,"y":391,"button":"up"},"ticks":1,"expect":{"orders":10}},
+    {"pointer":{"x":560,"y":480,"wheel":-18},"ticks":1},
+    {"pointer":{"x":560,"y":480,"wheel":18},"ticks":1},
+    {"pointer":{"x":262,"y":240,"button":"down"},"ticks":1},
+    {"pointer":{"x":262,"y":240,"button":"up"},"ticks":1,"expect":{"page":1}},
+    {"pointer":{"x":513,"y":384,"button":"down"},"ticks":1},
+    {"pointer":{"x":513,"y":384,"button":"up"},"ticks":1,"expect":{"improvements":1}},
+    {"pointer":{"x":560,"y":480,"wheel":-36},"ticks":1},
+    {"pointer":{"x":560,"y":480,"wheel":36},"ticks":1},
+    {"pointer":{"x":612,"y":242,"button":"down"},"ticks":1},
+    {"pointer":{"x":612,"y":242,"button":"up"},"ticks":1,"expect":{"page":3}},
+    {"pointer":{"x":310,"y":368,"button":"down"},"ticks":1},
+    {"pointer":{"x":310,"y":368,"button":"up"},"ticks":1,"expect":{"volume":4}},
+    {"pointer":{"x":315,"y":480,"button":"down"},"ticks":1},
+    {"pointer":{"x":315,"y":480,"button":"up"},"ticks":1,"expect":{"english":true}},
+    {"pointer":{"x":315,"y":605,"button":"down"},"ticks":1},
+    {"pointer":{"x":315,"y":605,"button":"up"},"ticks":1,"expect":{"full":true}},
+    {"pointer":{"x":440,"y":241,"button":"down"},"ticks":1},
+    {"pointer":{"x":440,"y":241,"button":"up"},"ticks":1,"expect":{"page":2}},
+    {"pointer":{"x":399,"y":660,"button":"down"},"ticks":1},
+    {"pointer":{"x":399,"y":660,"button":"up"},"ticks":1,"expect":{"page":4}},
+    {"pointer":{"x":392,"y":534,"button":"down"},"ticks":1},
+    {"pointer":{"x":392,"y":534,"button":"up"},"ticks":1,"expect":{"stamps":1,"page":0}}
+  ]
+}

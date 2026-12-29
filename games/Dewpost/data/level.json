@@ -1,0 +1,70 @@
+{
+  "format": 1,
+  "resources": {
+    "dew.route": {
+      "trays": [
+        { "id": "funnel", "label": "station-funnel", "cost": 30, "rate": 1 },
+        { "id": "gutter", "label": "station-gutter", "cost": 120, "rate": 3 },
+        { "id": "net", "label": "station-net", "cost": 480, "rate": 9 },
+        { "id": "pump", "label": "station-pump", "cost": 1920, "rate": 27 },
+        { "id": "mill", "label": "station-mill", "cost": 7680, "rate": 81 },
+        { "id": "brook", "label": "station-brook", "cost": 30720, "rate": 243 },
+        { "id": "cloud", "label": "station-cloud", "cost": 122880, "rate": 729 },
+        { "id": "moon", "label": "station-moon", "cost": 491520, "rate": 2187 },
+        { "id": "ship", "label": "station-ship", "cost": 1966080, "rate": 6561 },
+        { "id": "dock", "label": "station-dock", "cost": 7864320, "rate": 19683 },
+        { "id": "well", "label": "station-well", "cost": 31457280, "rate": 59049 },
+        { "id": "beacon", "label": "station-beacon", "cost": 125829120, "rate": 177147 }
+      ],
+      "increase": 15,
+      "maxLevel": 100,
+      "baseRate": 1,
+      "tap": 5,
+      "coats": [
+        { "id": "funnel-0", "label": "coat-0", "tray": "funnel", "level": 5, "cost": 210, "factor": 2, "requires": null },
+        { "id": "funnel-1", "label": "coat-1", "tray": "funnel", "level": 15, "cost": 1200, "factor": 2, "requires": "funnel-0" },
+        { "id": "gutter-0", "label": "coat-2", "tray": "gutter", "level": 5, "cost": 840, "factor": 2, "requires": null },
+        { "id": "gutter-1", "label": "coat-3", "tray": "gutter", "level": 15, "cost": 4800, "factor": 2, "requires": "gutter-0" },
+        { "id": "net-0", "label": "coat-4", "tray": "net", "level": 5, "cost": 3360, "factor": 2, "requires": null },
+        { "id": "net-1", "label": "coat-5", "tray": "net", "level": 15, "cost": 19200, "factor": 2, "requires": "net-0" },
+        { "id": "pump-0", "label": "coat-6", "tray": "pump", "level": 5, "cost": 13440, "factor": 2, "requires": null },
+        { "id": "pump-1", "label": "coat-7", "tray": "pump", "level": 15, "cost": 76800, "factor": 2, "requires": "pump-0" },
+        { "id": "mill-0", "label": "coat-8", "tray": "mill", "level": 5, "cost": 53760, "factor": 2, "requires": null },
+        { "id": "mill-1", "label": "coat-9", "tray": "mill", "level": 15, "cost": 307200, "factor": 2, "requires": "mill-0" },
+        { "id": "brook-0", "label": "coat-10", "tray": "brook", "level": 5, "cost": 215040, "factor": 2, "requires": null },
+        { "id": "brook-1", "label": "coat-11", "tray": "brook", "level": 15, "cost": 1228800, "factor": 2, "requires": "brook-0" },
+        { "id": "cloud-0", "label": "coat-12", "tray": "cloud", "level": 5, "cost": 860160, "factor": 2, "requires": null },
+        { "id": "cloud-1", "label": "coat-13", "tray": "cloud", "level": 15, "cost": 4915200, "factor": 2, "requires": "cloud-0" },
+        { "id": "moon-0", "label": "coat-14", "tray": "moon", "level": 5, "cost": 3440640, "factor": 2, "requires": null },
+        { "id": "moon-1", "label": "coat-15", "tray": "moon", "level": 15, "cost": 19660800, "factor": 2, "requires": "moon-0" },
+        { "id": "ship-0", "label": "coat-16", "tray": "ship", "level": 5, "cost": 13762560, "factor": 2, "requires": null },
+        { "id": "ship-1", "label": "coat-17", "tray": "ship", "level": 15, "cost": 78643200, "factor": 2, "requires": "ship-0" },
+        { "id": "dock-0", "label": "coat-18", "tray": "dock", "level": 5, "cost": 55050240, "factor": 2, "requires": null },
+        { "id": "dock-1", "label": "coat-19", "tray": "dock", "level": 15, "cost": 314572800, "factor": 2, "requires": "dock-0" },
+        { "id": "well-0", "label": "coat-20", "tray": "well", "level": 5, "cost": 220200960, "factor": 2, "requires": null },
+        { "id": "well-1", "label": "coat-21", "tray": "well", "level": 15, "cost": 1258291200, "factor": 2, "requires": "well-0" },
+        { "id": "beacon-0", "label": "coat-22", "tray": "beacon", "level": 5, "cost": 880803840, "factor": 2, "requires": null },
+        { "id": "beacon-1", "label": "coat-23", "tray": "beacon", "level": 15, "cost": 5033164800, "factor": 2, "requires": "beacon-0" }
+      ],
+      "fare": 2300000,
+      "stampBonus": 1,
+      "stampLimit": 99,
+      "goals": [
+        { "id": "mile-0", "label": "goal-0", "metric": "lifetime", "target": 30 },
+        { "id": "mile-1", "label": "goal-1", "metric": "orders", "target": 1 },
+        { "id": "mile-2", "label": "goal-2", "metric": "orders", "target": 5 },
+        { "id": "mile-3", "label": "goal-3", "metric": "improvements", "target": 1 },
+        { "id": "mile-4", "label": "goal-4", "metric": "frontier", "target": 4 },
+        { "id": "mile-5", "label": "goal-5", "metric": "lifetime", "target": 2300000 },
+        { "id": "mile-6", "label": "goal-6", "metric": "stamps", "target": 1 },
+        { "id": "mile-7", "label": "goal-7", "metric": "stamps", "target": 3 },
+        { "id": "mile-8", "label": "goal-8", "metric": "frontier", "target": 9 },
+        { "id": "mile-9", "label": "goal-9", "metric": "frontier", "target": 12 },
+        { "id": "mile-10", "label": "goal-10", "metric": "lifetime", "target": 15000000000 }
+      ],
+      "departureLabel": "departure"
+    },
+    "dew.day": {}
+  },
+  "entities": []
+}

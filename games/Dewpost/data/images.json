@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "images": {
+    "sky": { "file": "sky.png" },
+    "airship": { "file": "airship.png" },
+    "station": { "file": "station.png" }
+  }
+}

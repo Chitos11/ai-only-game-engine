@@ -1,0 +1,109 @@
+[
+  { "name": "departure", "replay": "data/first.json", "checks": "data/first-checks.json" },
+  { "name": "ending", "replay": "data/finish.json", "checks": "data/finish-checks.json" },
+  {
+    "name": "notifications",
+    "inputs": [
+      {
+        "ticks": 1,
+        "input": {
+          "away": 3,
+          "load": {
+            "coins": 2300000,
+            "voyage": 2300000,
+            "lifetime": 2300000,
+            "levels": [0,0,0,0,0,0,0,0,0,0,0,0],
+            "owned": [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false]
+          }
+        }
+      },
+      { "ticks": 1, "input": { "press": "back" } },
+      { "ticks": 1, "input": { "press": "buy-0" } },
+      { "ticks": 1, "input": { "press": "buy-0" } },
+      { "ticks": 1, "input": { "press": "map" } },
+      { "ticks": 1, "input": { "press": "sail" } },
+      { "ticks": 1, "input": { "press": "launch" } }
+    ],
+    "checks": [
+      { "tick": 0, "music": "lanterns" },
+      {
+        "tick": 1,
+        "sound": [
+          { "name": "parcel", "count": 1 },
+          { "name": "goal", "count": 1 }
+        ]
+      },
+      { "tick": 3, "sound": [ { "name": "buy", "count": 1 } ] },
+      { "tick": 4, "sound": [ { "name": "buy", "count": 1 } ] },
+      {
+        "tick": 7,
+        "expect": {
+          "stamps": 1
+        },
+        "sound": [
+          { "name": "launch", "count": 1 }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "negative",
+    "inputs": [
+      { "ticks": 2, "input": { "away": -1, "ticket": 12 } }
+    ],
+    "checks": [
+      { "tick": 1, "expect": { "coins": 0, "seconds": 0, "gift": 0, "page": 0 } },
+      { "tick": 2, "expect": { "coins": 0, "seconds": 0, "gift": 0, "page": 0 } }
+    ]
+  },
+  {
+    "name": "away0",
+    "inputs": [
+      { "ticks": 2, "input": { "away": 0, "ticket": 12 } }
+    ],
+    "checks": [
+      { "tick": 1, "expect": { "coins": 0, "seconds": 0, "gift": 0, "page": 0 } },
+      { "tick": 2, "expect": { "coins": 0, "seconds": 0, "gift": 0, "page": 0 } }
+    ]
+  },
+  {
+    "name": "away1",
+    "inputs": [
+      { "ticks": 2, "input": { "away": 1, "ticket": 12 } }
+    ],
+    "checks": [
+      { "tick": 1, "expect": { "coins": 1, "seconds": 1, "gift": 1, "page": 5 } },
+      { "tick": 2, "expect": { "coins": 1, "seconds": 1, "gift": 1, "page": 5 } }
+    ]
+  },
+  {
+    "name": "away28799",
+    "inputs": [
+      { "ticks": 2, "input": { "away": 28799, "ticket": 12 } }
+    ],
+    "checks": [
+      { "tick": 1, "expect": { "coins": 28799, "seconds": 28799, "gift": 28799, "page": 5 } },
+      { "tick": 2, "expect": { "coins": 28799, "seconds": 28799, "gift": 28799, "page": 5 } }
+    ]
+  },
+  {
+    "name": "away28800",
+    "inputs": [
+      { "ticks": 2, "input": { "away": 28800, "ticket": 12 } }
+    ],
+    "checks": [
+      { "tick": 1, "expect": { "coins": 28800, "seconds": 28800, "gift": 28800, "page": 5 } },
+      { "tick": 2, "expect": { "coins": 28800, "seconds": 28800, "gift": 28800, "page": 5 } }
+    ]
+  },
+  {
+    "name": "away2880000",
+    "inputs": [
+      { "ticks": 2, "input": { "away": 2880000, "ticket": 12 } }
+    ],
+    "checks": [
+      { "tick": 1, "expect": { "coins": 28800, "seconds": 28800, "gift": 28800, "page": 5 } },
+      { "tick": 2, "expect": { "coins": 28800, "seconds": 28800, "gift": 28800, "page": 5 } }
+    ]
+  }
+]

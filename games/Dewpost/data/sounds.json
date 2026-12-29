@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "sounds": {
+    "buy": { "file": "buy.wav", "volume": 0.43 },
+    "goal": { "file": "goal.wav", "volume": 0.6 },
+    "launch": { "file": "launch.wav", "volume": 0.8 },
+    "parcel": { "file": "parcel.wav", "volume": 0.62 }
+  },
+  "music": {
+    "lanterns": { "file": "lanterns.wav", "volume": 0.62, "loop": true, "fadeMs": 180 }
+  }
+}

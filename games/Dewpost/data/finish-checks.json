@@ -1,0 +1,5 @@
+[
+  { "tick": 20596, "expect": { "stamps": 3 } },
+  { "tick": 42141, "expect": { "frontier": 12, "goal": 10 } },
+  { "tick": 46859, "expect": { "page": 6, "goal": 11, "continued": false } }
+]

@@ -1,0 +1,4 @@
+[
+  { "tick": 11869, "expect": { "page": 4, "stamps": 0 } },
+  { "tick": 11870, "expect": { "page": 0, "stamps": 1, "coins": 0, "goal": 7 } }
+]

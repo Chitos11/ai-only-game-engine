@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "buttons": {
+    "up": ["Up", "Pad.Up"], "down": ["Down", "Pad.Down"],
+    "left": ["Left", "Pad.Left"], "right": ["Right", "Pad.Right"],
+    "confirm": ["Enter", "Pad.A"], "restart": ["R"], "close": ["Escape", "Pad.Back"]
+  },
+  "axes": {}
+}
