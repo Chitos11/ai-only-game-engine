@@ -30,7 +30,7 @@ internal sealed class SdlControls(ControlState state)
         return map;
     }
 
-    static readonly (GamepadButton Code, string Name)[] Buttons =
+    internal static readonly (GamepadButton Code, string Name)[] Buttons =
     [
         (GamepadButton.South, "Pad.A"), (GamepadButton.East, "Pad.B"),
         (GamepadButton.West, "Pad.X"), (GamepadButton.North, "Pad.Y"),

@@ -129,6 +129,11 @@ internal sealed partial class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TIn
 
     PointF? Pointer(PointF? point = null)
     {
+        if (drive != null && point == null)
+        {
+            point = drive.Mouse;
+            if (point == null) return null;
+        }
         if (Expansion == null)
             return point is { } p ? Surface.Pointer(p, canvas) : Surface.Pointer(canvas);
         if (point == null)
@@ -139,11 +144,25 @@ internal sealed partial class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TIn
         return presented?.Pointer(point.Value, presentedLogical);
     }
 
+    // A script may click in the new logical canvas in the very same step as a resize.
+    // Interactive clicks still refer to the last frame actually presented to the player.
+    void RefreshDrivenView()
+    {
+        if (drive == null || Expansion == null) return;
+        if (!Surface.TryFit(frame, Expansion, out presentedLogical))
+            throw new InvalidOperationException("Cannot fit the driven window to the canvas.");
+        presented = frame.View;
+        if (Ui == null) return;
+        Ui.View = presented;
+        Ui.Refresh(Game);
+    }
+
     bool Events()
     {
         SyncEditor();
         while (PollEvent(out var ev))
         {
+            if (drive != null && !SdlDrive.Accept(ev)) continue;
             switch ((EventType)ev.Type)
             {
                 case EventType.Quit:
@@ -162,6 +181,7 @@ internal sealed partial class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TIn
                 case EventType.WindowResized:
                 case EventType.WindowPixelSizeChanged:
                     if (Expansion != null) Ui?.Layout.CancelHold();
+                    RefreshDrivenView();
                     break;
                 case EventType.WindowRestored:
                 case EventType.WindowMaximized: minimized = false; SyncEditor(); break;
@@ -185,7 +205,9 @@ internal sealed partial class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TIn
                     }
                     switch (input.Key(ev.Key))
                     {
-                        case WindowAction.Close: return false;
+                        case WindowAction.Close:
+                            drive?.Close(Game.Tick);
+                            return false;
                         case WindowAction.Fullscreen: Surface.ToggleFullscreen(); break;
                     }
                     break;
@@ -249,14 +271,16 @@ internal sealed partial class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TIn
     {
         session ??= start(initial, tape, name => audio?.Play(name));
         Ui?.Actions.Validate(input.State);
-        Ui?.Refresh(Game);
+        if (drive != null && Expansion != null) RefreshDrivenView();
+        else Ui?.Refresh(Game);
         if (audio != null) audio.Mixer.Levels = session.Levels;
         SyncAudio();
         watch.Restart();
         while (Volatile.Read(ref stopping) == 0)
         {
             long startFrame = Stopwatch.GetTimestamp();
-            TimeSpan elapsed = NextFrame();
+            if (drive != null && !drive.Begin(Game.Tick)) return;
+            TimeSpan elapsed = drive == null ? NextFrame() : TimeSpan.Zero;
             if (!Events()) return;
             SyncAudio();
             bool redraw = false;
@@ -297,7 +321,7 @@ internal sealed partial class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TIn
             if ((!focused && !redraw) || minimized)
             {
                 audio?.Pump();
-                Delay(16);
+                if (drive == null) Delay(16);
                 watch.Restart();
                 continue;
             }
@@ -305,7 +329,12 @@ internal sealed partial class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TIn
             bool resized = false;
             if (Expansion != null)
             {
-                if (!Surface.TryFit(frame, Expansion, out logical)) { Delay(4); continue; }
+                if (!Surface.TryFit(frame, Expansion, out logical))
+                {
+                    if (drive != null) throw new InvalidOperationException("Empty driven window.");
+                    Delay(4);
+                    continue;
+                }
                 resized = presented != frame.View || logical != presentedLogical;
                 if (Ui != null)
                 {
@@ -314,12 +343,16 @@ internal sealed partial class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TIn
                     Ui.View = frame.View;
                 }
             }
-            int steps = clock.AdvanceFrame(elapsed);
+            int steps = drive?.Ticks ?? clock.AdvanceFrame(elapsed);
             for (int i = 0; i < steps; i++)
             {
                 if (Volatile.Read(ref stopping) != 0) return;
-                input.Update(pads.Current);
-                if (input.State.Pressed("close")) return;
+                input.Update(drive?.Pad ?? pads.Current);
+                if (input.State.Pressed("close"))
+                {
+                    drive?.Close(Game.Tick);
+                    return;
+                }
                 if (input.State.Pressed("restart"))
                 {
                     input.State.ClearEdges();
@@ -329,6 +362,7 @@ internal sealed partial class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TIn
                     SyncEditor();
                     session.Restart();
                     SyncAudio();
+                    if (drive != null) continue;
                     break;
                 }
                 session.Pointer?.Invoke(Pointer());
@@ -364,7 +398,7 @@ internal sealed partial class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TIn
             presentedLogical = logical;
             UpdateInputArea();
             if (capture != null) Captured?.Invoke(capture);
-            if (syncRequested && Vsync)
+            if (drive == null && syncRequested && Vsync)
             {
                 var mode = GetCurrentDisplayMode(GetDisplayForWindow(Surface.Handle));
                 var rate = mode?.RefreshRate ?? 0;
@@ -377,6 +411,7 @@ internal sealed partial class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TIn
     public void Dispose()
     {
         if (editor != null) StopTextInput(Surface.Handle);
+        drive?.Dispose();
         audio?.Dispose();
         pads?.Dispose();
         Surface.Dispose();

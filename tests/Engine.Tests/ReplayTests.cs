@@ -162,4 +162,27 @@ public class ReplayTests
             Assert.True(a.Finished && b.Finished);
         }
     }
+
+    [Theory]
+    [InlineData("""{"ticks":3}""", "input")]
+    [InlineData("""{"input":1}""", "ticks")]
+    [InlineData("""{"ticks":0,"input":1}""", "ticks")]
+    [InlineData("""{"ticks":1.2,"input":1}""", "ticks")]
+    [InlineData("""{"ticks":"2","input":1}""", "ticks")]
+    [InlineData("""{"ticks":2,"input":1,"typo":3}""", "typo")]
+    [InlineData("""{"ticks":2,"input":false}""", "input")]
+    public void SegmentErrorsShowIndexFieldAndRuleInBothFormats(string segment, string field)
+    {
+        var doc = JsonNode.Parse(Valid)!;
+        doc["inputs"]!.AsArray().Add(JsonNode.Parse(segment));
+        foreach (var (json, path) in new[] { (doc, "$.inputs[1]."), (doc["inputs"]!, "$[1].") })
+        {
+            using var data = new MemoryStream(Encoding.UTF8.GetBytes(json.ToJsonString()));
+            string error = Assert.Throws<InvalidDataException>(() => Replay<int>.Read(data)).Message;
+            Assert.Contains(path + field, error);
+            Assert.DoesNotContain("System.", error);
+            Assert.DoesNotContain("Engine.", error);
+            Assert.Contains("segment 2", error);
+        }
+    }
 }

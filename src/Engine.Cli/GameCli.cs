@@ -230,7 +230,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             ["validate"] = ["--scene", "--replay"],
             ["assets"] = ["--scene", "--kind", "--name", "--entity", "--unused", "--from", "--limit"],
             ["scene"] = ["--scene", "--prefab", "--entity", "--from", "--limit"],
-            ["perf"] = ["--scene", "--replay", "--ticks"],
+            ["perf"] = ["--scene", "--replay", "--ticks", "--from"],
             ["run"] = ["--scene", "--replay", "--ticks", "--entity"]
         };
         ComponentRegistry? registry = null;
@@ -288,6 +288,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             commands["render"] = [.. renderFlags, "--renderer"];
         foreach (var (name, flags) in commands.ToArray())
             if (flags.Contains("--scene") || name == "images") commands[name] = [.. flags, "--data"];
+        if (Window?.Name == "sdl")
+            commands["play"] = [.. commands["play"], "--drive"];
         if (Window?.Name == "sdl" && LoadSceneText != null)
             commands["play"] = [.. commands["play"], "--watch"];
         foreach (var (name, flags) in commands.ToArray())
@@ -379,6 +381,11 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 diagnostics.View = expansion.Fit(RenderCommand.Size(options.GetValueOrDefault("--size"), expansion.Basis, command));
         }
         bool watch = false;
+        if (options.ContainsKey("--drive"))
+        {
+            if (options.ContainsKey("--watch")) throw new ArgumentException("--drive cannot be combined with --watch.");
+            if (!UsePortable(command, options)) throw new ArgumentException("--drive requires the SDL window.");
+        }
         if (options.TryGetValue("--watch", out var value))
         {
             const string example = "Try play --renderer sdl --scene data/level.json --watch true.";
@@ -401,9 +408,10 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 scene = SceneType == null ? registry?.DescribeScene() : GameJson.Schema(SceneType),
                 replay = Replay<TInput>.Schema(), checks = Checks.Schema(Sounds?.Names),
                 cases = VerificationCase<TInput>.Schema(LoadWithSeed != null, Sounds?.Names) };
-            if (!CanDraw && Controls == null && Sounds == null && Images == null && Particles == null && LoadSceneText == null)
+            if (Window?.Name != "sdl" && !CanDraw && Controls == null && Sounds == null && Images == null && Particles == null && LoadSceneText == null)
                 return description;
             var result = JsonObject.Create(GameJson.ToElement(description))!;
+            if (Window?.Name == "sdl") result["drive"] = WindowDrive.Schema();
             if (LoadSceneText != null) result["sceneList"] = SceneList.Schema();
             if (CanDraw) result["frame"] = FrameQuery.Description;
             if (commands.ContainsKey("render")) result["fonts"] = GameJson.Schema(Render!.Fonts!);
@@ -728,9 +736,16 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             var target = options.GetValueOrDefault("--record");
             if (target != null && !string.Equals(Path.GetExtension(target), ".json", StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("--record requires a new .json file.");
+            var script = options.TryGetValue("--drive", out string? drive) ? WindowDrive.Read(drive) : null;
             CheckFirstFrame(game);
             using var pending = target == null ? null : new PendingFile(target, "--record");
             using var window = interactive ? OpenWindow(game, sync, diagnostics) : null;
+            if (script != null)
+            {
+                if (window is not IDrivenWindow<TGame> driven)
+                    throw new ArgumentException("This window does not support --drive.");
+                driven.Drive(script, current => GameJson.ToElement(Inspect(current, null)));
+            }
             if (ui != null || Expansion != null)
             {
                 if (window is not IUiWindow<TGame, TInput> host)
@@ -795,7 +810,11 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             return index < replay.Length ? replay[index].Input : default;
         }
         if (perf != null)
-            return perf.Measure<TGame, TInput>(game, NextInput, ticks, draw, diagnostics);
+        {
+            if (!long.TryParse(options.GetValueOrDefault("--from", "0"), NumberStyles.None, CultureInfo.InvariantCulture, out long from))
+                throw new ArgumentException("--from must be a non-negative integer.");
+            return perf.Measure<TGame, TInput>(game, NextInput, ticks, from, draw, diagnostics);
+        }
         if (command is "trace" or "diff")
         {
             var selection = before?.Header.Selection ?? TraceSelection.Parse(options, ticks);

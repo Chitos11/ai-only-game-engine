@@ -49,10 +49,10 @@ public sealed record Replay<TInput>(Segment<TInput>[] Inputs, ReplayMetadata? Me
     /// <summary>Read a complete JSON document, leaving the caller's stream open.</summary>
     public static Replay<TInput> Read(Stream stream)
     {
+        using var json = ParseDocument(stream);
+        var root = json.RootElement;
         try
         {
-            using var json = ParseDocument(stream);
-            var root = json.RootElement;
             if (root.ValueKind == JsonValueKind.Array)
                 return new Replay<TInput>(GameJson.FromElement<Segment<TInput>[]>(root)!).Validate();
             if (root.ValueKind != JsonValueKind.Object)
@@ -70,12 +70,40 @@ public sealed record Replay<TInput>(Segment<TInput>[] Inputs, ReplayMetadata? Me
             };
             return new Replay<TInput>(doc.Inputs, metadata).Validate();
         }
-        catch (JsonException ex) { throw new InvalidDataException(ex.Message, ex); }
+        catch (JsonException ex) { throw Explain(root, ex); }
+    }
+
+    private static string Field(string array, int index, string field, string reason) =>
+        $"Replay segment {index + 1} at {array}[{index}]{field}: {reason}";
+
+    // Keep the serializer as the authority for accepted inputs. Add context only on failure.
+    private static InvalidDataException Explain(JsonElement root, JsonException error)
+    {
+        string prefix = root.ValueKind == JsonValueKind.Array ? "$" : "$.inputs";
+        string path = error.Path ?? "";
+        int end = path.IndexOf(']');
+        if (!path.StartsWith(prefix + "[", StringComparison.Ordinal) || end <= prefix.Length + 1 ||
+            !int.TryParse(path.AsSpan(prefix.Length + 1, end - prefix.Length - 1), out int index))
+            return new($"Invalid replay field at {error.Path ?? "$"}. See describe replay.", error);
+
+        var item = (prefix == "$" ? root : root.GetProperty("inputs"))[index];
+        InvalidDataException Invalid(string field, string reason) => new(Field(prefix, index, field, reason), error);
+        if (item.ValueKind != JsonValueKind.Object) return Invalid("", "Expected an object with ticks and input.");
+        foreach (var key in item.EnumerateObject())
+            if (key.Name is not ("ticks" or "input"))
+                return Invalid("." + key.Name, "Unknown field. Use ticks and input.");
+        if (!item.TryGetProperty("ticks", out var ticks) || ticks.ValueKind != JsonValueKind.Number ||
+            !ticks.TryGetInt32(out int count) || count <= 0)
+            return Invalid(".ticks", "Expected a positive integer up to 2147483647.");
+        if (!item.TryGetProperty("input", out _)) return Invalid(".input", "Provide the input for this segment.");
+        string suffix = path[(end + 1)..];
+        return Invalid(suffix.Length == 0 ? ".input" : suffix, "Expected a value matching the game's input schema. See describe input.");
     }
 
     private static JsonDocument ParseDocument(Stream stream)
     {
         try { return JsonDocument.Parse(stream, new JsonDocumentOptions { AllowDuplicateProperties = false }); }
+        catch (JsonException ex) { throw new InvalidDataException(ex.Message, ex); }
         // Checking duplicate property names unescapes them before deserialization. An unmatched
         // surrogate here throws InvalidOperationException instead of JsonException.
         catch (InvalidOperationException ex) { throw new InvalidDataException(ex.Message, ex); }
@@ -94,8 +122,11 @@ public sealed record Replay<TInput>(Segment<TInput>[] Inputs, ReplayMetadata? Me
 
     private Replay<TInput> Validate()
     {
-        if (Inputs == null || Inputs.Any(s => s.Ticks <= 0))
-            throw new InvalidDataException("Every replay segment must have positive ticks.");
+        if (Inputs == null) throw new InvalidDataException("Expected an inputs array.");
+        for (int i = 0; i < Inputs.Length; i++)
+            if (Inputs[i].Ticks <= 0)
+                throw new InvalidDataException(Field(Metadata == null ? "$" : "$.inputs", i, ".ticks",
+                    "Expected a positive integer up to 2147483647."));
         if (Metadata is not { } m) return this;
         if (string.IsNullOrWhiteSpace(m.EngineVersion) || string.IsNullOrWhiteSpace(m.GameVersion))
             throw new InvalidDataException("Expected engineVersion and gameVersion.");

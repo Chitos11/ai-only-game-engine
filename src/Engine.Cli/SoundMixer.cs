@@ -34,7 +34,11 @@ internal sealed class MusicStream : IDisposable
         try
         {
             Fill(); // Prime before publishing to the callback. No mixer lock held here.
-            if (realtime) Completion = Task.Run(Produce);
+            // Keep decoder IO and the entire refill loop off both the device thread and the pool.
+            // Completion includes the finally block: a decoder slot is not free until disposal.
+            if (realtime)
+                Completion = Task.Factory.StartNew(Produce, CancellationToken.None,
+                    TaskCreationOptions.LongRunning, TaskScheduler.Default);
         }
         catch { reader.Dispose(); throw; }
     }
@@ -51,12 +55,12 @@ internal sealed class MusicStream : IDisposable
         return true;
     }
 
-    private async Task Produce()
+    private void Produce()
     {
         try
         {
             while (!stopped && !finished)
-                if (!Fill()) await Task.Delay(5).ConfigureAwait(false);
+                if (!Fill()) Thread.Sleep(5);
         }
         catch (Exception error) when (error is not OutOfMemoryException) { failed = finished = true; }
         finally { reader.Dispose(); }

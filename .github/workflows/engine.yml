@@ -40,6 +40,7 @@ jobs:
         shell: bash
         run: |
           dotnet build tests/GpuProbe -c Release
+          dotnet run --project tests/GpuProbe -c Release --no-build -- workers
           if [ "$RUNNER_OS" = Linux ]; then
             export SDL_VIDEO_DRIVER=x11
             xvfb-run -a bash -ec '
@@ -489,8 +490,10 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then
             export SDL_VIDEO_DRIVER=x11
             xvfb-run -a python3 -B -X utf8 tests/Bellwake/ci.py artifacts/bellwake/ticks.txt
+            xvfb-run -a python3 -B -X utf8 tests/check_drive.py src/Engine.Tool/bin/Release/net10.0/engine.dll
           else
             python -B -X utf8 tests/Bellwake/ci.py artifacts/bellwake/ticks.txt
+            python -B -X utf8 tests/check_drive.py src/Engine.Tool/bin/Release/net10.0/engine.dll
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

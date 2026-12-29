@@ -429,4 +429,18 @@ public sealed class LanguageTests(ITestOutputHelper log) : IDisposable
         show = true;
         Assert.Contains("'y'", Run(profile, 2, "ui").GetProperty("error").GetString());
     }
+
+    [Theory]
+    [InlineData(null, "ko")]
+    [InlineData("en", "en")]
+    public void InitialLanguageSurvivesLanguageChanges(string? requested, string initial)
+    {
+        Write("ko", """{"strings":{"title":"제목"}}""");
+        Write("en", """{"strings":{"title":"Title"}}""");
+        using var session = new UiSession<Demo, Input>(Profile()) { Language = requested };
+        var ui = session.Layout;
+        ui.ChangeLanguage(initial == "ko" ? "en" : "ko");
+        Assert.NotEqual(initial, ui.Language);
+        Assert.Equal(initial, ui.InitialLanguage);
+    }
 }

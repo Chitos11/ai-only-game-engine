@@ -16,6 +16,8 @@ Use the .NET 10 SDK. Each sample or generated game targets one framework per bui
 
 ### Interactive window
 
+Use [`play --drive FILE`](drive.md) to test mapped keyboard, pointer, text and virtual pad input on a desktop. The same guide shows how to replay settings across restarts.
+
 On a Linux or Windows x64 desktop run `dotnet run --project samples/Relay -- play --record round.json`.
 SDL is the default. Use `--help` to list commands. Without a display use
 `render --out frame.png`. The SDL window needs Vulkan on Linux or D3D12 on Windows.
@@ -148,13 +150,15 @@ The generator runs on `net10.0` everywhere. It carries desktop assemblies as tem
 
 ## Measure CPU cost
 
-Run `perf [--scene FILE] [--replay FILE] [--ticks N]` on either platform. To profile SUNPOST, run this command from the repository root.
+Run `perf [--scene FILE] [--replay FILE] [--ticks N] [--from TICK]` on either platform. To profile SUNPOST, run this command from the repository root.
 
 ```sh
 dotnet run --project samples/Sunpost -c Release -- perf --replay samples/Sunpost/data/win.json
 ```
 
 As with `run`, the default length is the replay length, or zero without a replay. Inputs after the recording are neutral. Use at most 10,000 ticks per pass. For longer recordings select a prefix with `--ticks`. A finished game stops early.
+
+Add `--from 51 --ticks 100` to run 100 ticks and sample steps 51 through 100. Snapshot and draw still use multiples of ten and the final tick. `from` is the inclusive start (zero by default) and `to` is the actual final tick. A negative start or a start beyond the final tick is an error.
 
 The first pass warms up the same replay, including all sampled frames. If there are fewer than 700 samples, the engine repeats the last snapshot and optional draw without stepping. It stops starting extra samples at 700 total or after two seconds of extra work, whichever comes first. One sample can run past the time budget. The engine then reloads the game and replay with fresh counters. Only this second pass contributes to the statistics.
 
@@ -166,7 +170,7 @@ The single JSON line includes the final `tick`, entity count, state `hash`, OS, 
 
 Failures use the same diagnostic format as `run`. Check stderr for scene locations, option errors and the failing update tick. Error messages and stack traces can contain paths. Redact them before sharing.
 
-Each metric gives the sample `count`, `medianUs`, nearest-rank `p95Us`, `maxUs` (elapsed microseconds) and `allocatedBytes` (mean managed bytes allocated on the calling thread). Empty metrics use zeros. Allocations are usually more stable than timings. Scheduling, JIT compilation and garbage collection affect elapsed time. These measurements have no timing thresholds and are independent of `verify`.
+Each metric gives the sample `count`, arithmetic `meanUs`, `medianUs`, nearest-rank `p95Us`, `maxUs` (elapsed microseconds) and `allocatedBytes` (mean managed bytes allocated on the calling thread). Empty metrics use zeros. Allocations are usually more stable than timings. Scheduling, JIT compilation and garbage collection affect elapsed time. These measurements have no timing thresholds and are independent of `verify`.
 
 ## Query input
 

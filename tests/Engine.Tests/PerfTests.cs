@@ -273,4 +273,31 @@ public class PerfTests
         var corrupt = Game(draw: (game, frame) => { frame.Begin(10, 10); game.World.SetResource(999); });
         Assert.Equal("frame", (string?)Call(corrupt, 3, "perf", "--ticks", "1")["phase"]);
     }
+
+    [Fact]
+    public void FromIncludesThatTickAndPreservesTheFullReplayHash()
+    {
+        var draws = new List<long>();
+        var cli = Game(draw: (game, frame) => { draws.Add(game.Tick); frame.Begin(8, 8); });
+        var all = Call(cli, 0, "perf", "--ticks", "50");
+        draws.Clear();
+        var row = Call(cli, 0, "perf", "--from", "20", "--ticks", "50");
+        Assert.Equal(20, (int)row["from"]!);
+        Assert.Equal(23, (int)row["to"]!);
+        Assert.Equal((string?)all["hash"], (string?)row["hash"]);
+        Assert.Equal(4, (int)row["step"]!["count"]!);
+        Assert.All(draws, tick => Assert.True(tick == 20 || tick == 23));
+        foreach (string group in new[] { "snapshot", "draw" })
+        {
+            var sample = row[group]!;
+            Assert.Equal(2, (int)sample["count"]!);
+            Assert.Equal((double)sample["medianUs"]!, (double)sample["meanUs"]!, 7);
+        }
+        var last = Call(cli, 0, "perf", "--ticks", "23", "--from", "23");
+        Assert.Equal(1, (int)last["step"]!["count"]!);
+        Assert.Equal((double)last["step"]!["maxUs"]!, (double)last["step"]!["meanUs"]!);
+        Assert.Equal(0d, (double)Call(cli, 0, "perf", "--ticks", "0")["step"]!["meanUs"]!);
+        foreach (var from in new[] { "-1", "1.5", "24", "51" })
+            Assert.Contains("--from", Call(cli, 2, "perf", "--ticks", "50", "--from", from)["error"]!.ToString());
+    }
 }

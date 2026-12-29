@@ -1,6 +1,5 @@
-"""Build and exercise a throwaway copy. Inject events only at the SDL boundary."""
+"""Only the live scene editor needs a test build. Drive the unmodified game for all play tests."""
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -23,13 +22,16 @@ if "--build-only" in sys.argv:
     sys.exit()
 
 for device in ["edit", "restart", "keyboard", "pad"]:
-    args = ["dotnet", "bin/Release/net10.0/GpuProbe.dll", "play", "--vsync", "false"]
     if device == "edit":
-        args.extend(["--scene", "data/level.json", "--start-scene", "quay", "--watch", "true"])
+        args = ["dotnet", "bin/Release/net10.0/GpuProbe.dll", "play", "--vsync", "false",
+                "--scene", "data/level.json", "--start-scene", "quay", "--watch", "true"]
+        cwd = window
     else:
-        args.extend(["--record", device + ".json"])
-    result = subprocess.run(args, cwd=window, env=dict(os.environ, BELLWAKE_DEVICE=device),
-                            capture_output=True, encoding="utf-8", timeout=480)
+        script = Path(__file__).resolve().with_name(device + ".json")
+        args = ["dotnet", "bin/Release/net10.0/Bellwake.dll", "play", "--vsync", "false",
+                "--drive", script, "--record", window / (device + ".json")]
+        cwd = project
+    result = subprocess.run(args, cwd=cwd, capture_output=True, encoding="utf-8", timeout=480)
     if result.returncode:
         raise AssertionError((device, result.stdout[-900:], result.stderr[-1100:]))
     data = json.loads(result.stdout)
@@ -49,7 +51,7 @@ for device in ["edit", "restart", "keyboard", "pad"]:
             layout = json.loads(menu)
             assert layout["language"] == "en" and layout["elements"][0]["text"].endswith(" 0%"), layout
         else:
-            assert data["finished"] and data["state"]["won"]
+            assert data["finished"] and data["state"]["won"] and data["state"]["defeated"] == 43
         replay = subprocess.check_output(["dotnet", "bin/Release/net10.0/Bellwake.dll", "snapshot",
                                           "--replay", window / (device + ".json")], cwd=project)
         assert json.loads(replay)["hash"] == data["hash"]

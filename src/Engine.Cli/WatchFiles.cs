@@ -192,10 +192,14 @@ internal sealed class WatchFiles
 
     public WatchRevision Initial()
     {
-        var initial = Task.Run(Read).GetAwaiter().GetResult();
+        var initial = Read();
         if (initial.Error != null) throw initial.Error;
         return consumed = previous = initial;
     }
+
+    // Reads are synchronous, potentially blocking IO. Never queue them behind the game's pool work.
+    private Task<WatchRevision> Scan() =>
+        Task.Factory.StartNew(Read, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
     // At most one scan in flight. Between scans an idle frame does no work.
     public WatchRevision? Poll(long now)
@@ -203,7 +207,7 @@ internal sealed class WatchFiles
         if (read == null)
         {
             if (now < next) return null;
-            read = Task.Run(Read);
+            read = Scan();
         }
         if (!read.IsCompleted) return null;
         var latest = read.GetAwaiter().GetResult();
@@ -215,7 +219,7 @@ internal sealed class WatchFiles
         return consumed = latest;
     }
 
-    public void Confirm() => read = Task.Run(Read);
+    public void Confirm() => read = Scan();
 
     public bool? Confirmed(WatchRevision candidate)
     {

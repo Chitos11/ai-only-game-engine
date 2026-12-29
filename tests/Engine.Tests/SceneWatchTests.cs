@@ -381,8 +381,7 @@ public class SceneWatchTests(ITestOutputHelper log) : IDisposable
         Assert.Equal(game.StateHash(), CourierGame.Resume(edited, game.Save(watch.Recording), out _).StateHash());
     }
 
-    // WatchFiles queues each read on the thread pool. Yield the test worker
-    // between polls so reads can finish even when all other workers are busy.
+    // Yield between polls while the file reader and the game advance independently.
     internal static async Task PumpUntilOutput(StringWriter output, Action pump)
     {
         var timeout = Stopwatch.StartNew();

@@ -15,13 +15,14 @@ def record(apps, out):
         if not (row["tick"] == final["tick"] == snapshot["tick"] and row["hash"] == snapshot["hash"]
                 and row["optimized"] and row["finished"] == final["finished"]):
             raise ValueError(f"{name} changed during perf")
-        fields = {"count", "medianUs", "p95Us", "maxUs", "allocatedBytes"}
+        fields = {"count", "meanUs", "medianUs", "p95Us", "maxUs", "allocatedBytes"}
         counts = {}
         for key in ("step", "snapshot", "draw"):
             metric = row[key]
             count = row["tick"] if key == "step" else (row["tick"] + 9) // 10
             if (metric.keys() != fields or metric["count"] != count
                     or not all(math.isfinite(x) and x >= 0 for x in metric.values())
+                    or metric["meanUs"] > metric["maxUs"] + 1e-8
                     or not metric["medianUs"] <= metric["p95Us"] <= metric["maxUs"]):
                 raise ValueError(f"{name}: invalid {key} statistics")
             counts[key] = count

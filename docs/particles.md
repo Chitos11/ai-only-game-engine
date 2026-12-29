@@ -2,6 +2,8 @@
 
 Use a saved event to draw a burst or a continuous emitter at any game time. The game does not simulate or serialize individual pieces. Collisions, damage and other gameplay still belong to entities.
 
+For a moving camera, pass the absolute canvas position `emitter.Position - camera` to `Draw`. See the [working camera example](drive.md#replay-settings-across-a-restart).
+
 ## A runner with a torch
 
 Generate a starter from the repository root.

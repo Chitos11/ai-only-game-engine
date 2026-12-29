@@ -43,6 +43,8 @@ public sealed partial class UiLayout
 {
     internal Languages? Translations { get; private set; }
     internal bool AllLanguages { get; private set; }
+    /// <summary>Language selected by --language or the profile, before any in-game changes.</summary>
+    public string? InitialLanguage { get; private set; }
     public string? Language => Translations?.Current;
 
     internal IEnumerable<UiElement> Definitions => names.Values.Concat(Lists.SelectMany(l => l.Template.Values));
@@ -62,6 +64,7 @@ public sealed partial class UiLayout
         Translations.Validate();
         AllLanguages = language == "all";
         if (language != null && !AllLanguages) Translations.Select(language);
+        InitialLanguage = Language;
         foreach (var item in Definitions) item.Translations = Translations;
     }
 

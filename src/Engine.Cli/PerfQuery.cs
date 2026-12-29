@@ -13,7 +13,7 @@ internal sealed class PerfQuery(Frame2D frame, bool warmup)
     private const int Interval = 10;
     private const int WarmupSamples = 700;
     private static readonly TimeSpan ExtraWarmup = TimeSpan.FromSeconds(2);
-    public const string Description = "Headless CPU measurements after a warmup replay. Up to 10000 steps. " +
+    public const string Description = "Headless CPU measurements after a warmup replay. Up to 10000 steps. --from is the first measured tick (inclusive); earlier steps still run. " +
         "Short runs repeat the final warmup sample until 700 samples or 2 seconds of extra work. " +
         "Every 10 ticks and at the end, measure snapshot plus hash and optional DrawFrame recording (no GPU). " +
         "Times in microseconds and mean managed bytes allocated on the current thread.";
@@ -44,6 +44,7 @@ internal sealed class PerfQuery(Frame2D frame, bool warmup)
             return new
             {
                 count,
+                meanUs = count == 0 ? 0 : _durations.Average() * 1_000_000d / Stopwatch.Frequency,
                 medianUs = (Us((count - 1) / 2) + Us(count / 2)) / 2,
                 p95Us = Us((95 * count + 99) / 100 - 1),
                 maxUs = Us(count - 1),
@@ -52,11 +53,12 @@ internal sealed class PerfQuery(Frame2D frame, bool warmup)
         }
     }
 
-    public object Measure<TGame, TInput>(TGame game, Func<TInput> nextInput, long ticks,
+    public object Measure<TGame, TInput>(TGame game, Func<TInput> nextInput, long ticks, long from,
         Action<TGame, Frame2D>? draw, ReplayDiagnostics diagnostics)
         where TGame : Simulation<TInput> where TInput : struct
     {
         if (ticks > Limit) throw new ArgumentException($"perf requires at most {Limit} ticks.");
+        if (from > ticks) throw new ArgumentException("--from must not exceed the last tick.");
         var steps = new Samples();
         var snapshots = new Samples();
         var draws = new Samples();
@@ -88,6 +90,8 @@ internal sealed class PerfQuery(Frame2D frame, bool warmup)
             if (draw != null) FrameQuery.Record<TGame, TInput>(game, Record, hash, frame);
         }
 
+        // Preserve the original input timeline and ten-tick sample grid.
+        while (game.Tick + 1 < from && !game.Finished) game.Step(nextInput());
         while (game.Tick < ticks && !game.Finished)
         {
             var input = nextInput();
@@ -96,6 +100,7 @@ internal sealed class PerfQuery(Frame2D frame, bool warmup)
             steps.Stop();
             if (game.Tick % Interval == 0) Sample();
         }
+        if (game.Tick < from) throw new ArgumentException("--from is past the end of the game.");
         if (game.Tick == 0 || game.Tick % Interval != 0) Sample();
         if (warmup)
         {
@@ -114,7 +119,7 @@ internal sealed class PerfQuery(Frame2D frame, bool warmup)
         bool optimized = Optimized(engine) && Optimized(game.GetType().Assembly);
         var result = new Dictionary<string, object?>
         {
-            ["ok"] = true, ["tick"] = game.Tick, ["finished"] = game.Finished,
+            ["ok"] = true, ["from"] = from, ["to"] = game.Tick, ["tick"] = game.Tick, ["finished"] = game.Finished,
             ["entities"] = game.World.Entities.Count, ["hash"] = hash,
             ["os"] = OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsLinux() ? "Linux" :
                 OperatingSystem.IsMacOS() ? "macOS" : Environment.OSVersion.Platform.ToString(),

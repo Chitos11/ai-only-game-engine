@@ -1,5 +1,7 @@
 # A shop in Korean, English and Japanese
 
+Use `UiLayout.InitialLanguage` to read the starting language even after `ChangeLanguage`. See [replaying a world-backed language switch](drive.md#replay-settings-across-a-restart).
+
 Create the starter with `dotnet engine.dll new --template starter --name Market --out Market`.
 In Market, remove `Program.Windows.cs`, keep the game, level and fonts, and write these files in UTF-8.
 The first button changes the language. The second sends one normal game input.
