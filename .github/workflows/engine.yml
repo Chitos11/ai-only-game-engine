@@ -369,6 +369,7 @@ jobs:
             suite: check_engine.py
             tests: Engine.test_links
           - group: order
+            timeout: 25
             suite: check_engine.py
             tests: Engine.test_order
           - group: memo
