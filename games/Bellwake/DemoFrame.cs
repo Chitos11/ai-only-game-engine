@@ -20,7 +20,10 @@ internal static class DemoFrame
         frame.Begin(Size.Width, Size.Height);
         var b = game.State;
         if (game.Room.Number == 0 || game.Finished)
+        {
             frame.SpriteRegion("title", new(0, 0, 960, 600));
+            frame.Rectangle(new(0, 408, 960, 192), Ink);
+        }
         else Arena(game, frame);
         if (b.Paused || b.Choosing)
         {

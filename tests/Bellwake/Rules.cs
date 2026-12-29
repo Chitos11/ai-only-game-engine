@@ -24,6 +24,7 @@ internal static partial class Probe
     {
         Combat();
         Audio();
+        RestartSettings();
         var room = Load(0, "quay");
         foreach (var f in room.Foes) f.Unit.Hp = 0;
         room.Step(default);
@@ -115,6 +116,35 @@ internal static partial class Probe
         g.Step(new(Navigate: -1, Confirm: true));
         Check(!g.State.Paused && g.Run.Hp == g.Run.Max, "restart");
         Console.WriteLine("timers, line of sight, walls, pathfinding, trade, options passed");
+    }
+
+    static void RestartSettings()
+    {
+        var game = Load();
+        var session = Program.CreateSession(game, new(), _ => { });
+        void Feed(Input input) => session.Step(default!, input);
+        Feed(new(Pause: true));
+        Feed(new(Navigate: -1, Confirm: true));
+        Feed(new(Navigate: -1, Confirm: true));
+        Check(session.Levels!.Master == 1 && game.Run.Language == 1, "changed options");
+        session.Restart();
+        Check(session.Levels.Master == 1, "restart at full volume");
+        Check(session.Current().StateHash() == Load().StateHash(), "canonical tick zero");
+        Feed(default);
+        Check(session.Current().Run.Language == 1 && session.Levels.Master == 1, "first tick settings");
+        Feed(new(Pause: true));
+        Feed(new(Navigate: 1));
+        Feed(new(Navigate: 1, Confirm: true));
+        Check(session.Levels.Master == 0, "mute after restart");
+        session.Restart();
+        session.Restart();
+        Check(session.Levels.Master == 0, "mute through repeated restart");
+        Feed(new(Confirm: true));
+        Check(session.Current().Run.Language == 1 && session.Levels.Master == 0, "carry into first room");
+        var copy = Load();
+        copy.RestoreSnapshot(session.Current().SaveSnapshot());
+        var resumed = Program.CreateSession(copy, null, _ => { });
+        Check(resumed.Levels!.Master == 0 && resumed.Current().Run.Language == 1, "restored settings");
     }
 
     static void Audio()

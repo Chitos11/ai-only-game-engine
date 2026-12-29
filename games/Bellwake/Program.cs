@@ -34,25 +34,33 @@ internal static partial class Program
         for (int i = 0; i < Clips.Length; i++) if ((bits & (1 << i)) != 0) emit(Clips[i]);
     }
 
-    internal static PlaySession<Demo, Input> CreateSession(Demo game, Recording<Input>? tape, Action<string> play)
+    internal static PlaySession<Demo, Input> CreateSession(Demo game, Recording<Input>? tape,
+        Action<string> play, Hud? hud = null)
     {
+        hud ??= new Hud();
         var audio = Sounds.Start(game);
         var levels = new AudioLevels { Master = game.Run.Volume / 4f };
         void Step(ControlState actions, Input input)
         {
             if (game.Finished) return;
+            // Preserve tick zero. The first real input also restores the
+            // player's choices in a fresh replay, without adding a tick.
+            if (hud.PendingRestart is { } settings)
+            {
+                input = input with { StartOptions = settings };
+                hud.PendingRestart = null;
+            }
             tape?.Append(input);
-            int language = game.Run.Language;
             game.Step(input);
-            if (language != game.Run.Language) Hud.Switch();
             levels.Master = game.Run.Volume / 4f;
             foreach (string effect in audio.Collect()) play(effect);
         }
         void Restart()
         {
+            hud.PendingRestart ??= new(game.Run.Volume, game.Run.Language);
             game = game.Restart();
             audio = Sounds.Start(game);
-            levels.Master = game.Run.Volume / 4f;
+            levels.Master = hud.PendingRestart.Value.Volume / 4f;
             tape?.Clear();
         }
         return new(() => game, Step, Restart, DemoFrame.Draw)
@@ -62,21 +70,24 @@ internal static partial class Program
             Replace = (next, inputs) =>
             {
                 audio = Sounds.Start(next);
-                levels.Master = next.Run.Volume / 4f;
+                if (next.Tick != 0) hud.PendingRestart = null;
+                levels.Master = (hud.PendingRestart?.Volume ?? next.Run.Volume) / 4f;
                 (game, tape) = (next, inputs);
             }
         };
     }
 
     [STAThread]
-    static int Main(string[] args) => new GameCli<Demo, Input>
+    static int Main(string[] args) => Run(args, new Hud());
+
+    static int Run(string[] args, Hud hud) => new GameCli<Demo, Input>
     {
         DefaultScene = Data("level"),
         Controls = Controls,
         Images = Images,
         Sounds = Sounds,
         Particles = DemoFrame.Effects,
-        Ui = new(Data("ui"), DemoFrame.Size, Hud.Bind, (_, input) => input)
+        Ui = new(Data("ui"), DemoFrame.Size, hud.Bind, (_, input) => input)
             { Languages = new("ko"), DrawElement = Hud.Paint },
         RegisterComponents = Demo.RegisterComponents,
         Load = file => new Demo(File.ReadAllText(file)),
@@ -88,6 +99,7 @@ internal static partial class Program
             e => e.Has<Brain>() ? e.Get<Brain>().Walk : default),
         Render = Offscreen.Command(),
         DrawFrame = DemoFrame.Draw,
-        Window = SdlWindow.Command<Demo, Input>("Bellwake", DemoFrame.Size, Controls, CreateSession, Sounds.Load, images: Images)
+        Window = SdlWindow.Command<Demo, Input>("Bellwake", DemoFrame.Size, Controls,
+            (game, tape, play) => CreateSession(game, tape, play, hud), Sounds.Load, images: Images)
     }.RunApp(args);
 }

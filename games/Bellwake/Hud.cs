@@ -3,21 +3,27 @@ using Engine.Cli;
 using Engine.Rendering;
 using Starter;
 
-internal static class Hud
+internal sealed class Hud
 {
-    static UiLayout? screen;
+    UiLayout? screen;
+    string? initialLanguage;
+    public PlayerOptions? PendingRestart { get; set; }
     static readonly Color Cream = Color.FromArgb(255, 245, 212);
     static readonly Color Blue = Color.FromArgb(91, 245, 220);
     static readonly Color Gold = Color.FromArgb(255, 196, 83);
 
-    public static void Switch()
+    public void Bind(Demo g, UiLayout ui)
     {
-        if (screen is { } ui) ui.ChangeLanguage(ui.Language == "ko" ? "en" : "ko");
-    }
-
-    public static void Bind(Demo g, UiLayout ui)
-    {
-        screen = ui;
+        if (screen != ui)
+        {
+            screen = ui;
+            initialLanguage = ui.Language;
+        }
+        // Reconstruct from the starting locale and the snapshot, even when
+        // rendering a replay directly at the tick of a language change.
+        bool alternate = (PendingRestart?.Language ?? g.Run.Language) == 1;
+        string language = ((initialLanguage == "en") ^ alternate) ? "en" : "ko";
+        if (ui.Language != language) ui.ChangeLanguage(language);
         string T(string key) => ui.Translate(key);
         var run = g.Run;
         var b = g.State;
@@ -42,7 +48,8 @@ internal static class Hud
         Text("boss", T(g.Foes.Any(f => f.Unit.Enraged) ? "boss2" : "boss1"), play && g.Room.Number == 4 && !b.Open);
         Text("menu", T(b.Choosing ? "choose" : "paused"), menu);
         Text("nav", T("nav"), menu);
-        string[] options = [T("resume"), T("again"), T("volume") + $"    {run.Volume * 25}%", T("lang")];
+        int volume = PendingRestart?.Volume ?? run.Volume;
+        string[] options = [T("resume"), T("again"), T("volume") + $"    {volume * 25}%", T("lang")];
         for (int i = 0; i < options.Length; i++)
         {
             string value = options[i];

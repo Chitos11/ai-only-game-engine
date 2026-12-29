@@ -5,8 +5,9 @@ using System.Numerics;
 
 namespace Starter;
 
+internal readonly record struct PlayerOptions(int Volume, int Language);
 internal readonly record struct Input(int X = 0, int Y = 0, bool Attack = false, bool Roll = false,
-    bool Confirm = false, bool Pause = false, int Navigate = 0);
+    bool Confirm = false, bool Pause = false, int Navigate = 0, PlayerOptions? StartOptions = null);
 
 internal sealed record Room([property: ComponentRange(0, 5)] int Number,
     [property: SceneReference] string Exit, string[] Rows);
@@ -108,6 +109,24 @@ internal sealed partial class Demo : Simulation<Input>
         registry.RegisterResource<Battle>("bell.battle", runtimeOnly: true);
     }
 
+    // The candidate world is read-only until the scene passes validation.
+    // The collision space gets its tiles later, in Bind.
+    static bool Fits(Room room, Vector2 center, float radius)
+    {
+        if (center.X < radius || center.X > Columns * Cell - radius ||
+            center.Y < radius || center.Y > Rows * Cell - radius) return false;
+        for (int y = 0; y < Rows; y++)
+        for (int x = 0; x < Columns; x++)
+        {
+            if (room.Rows[y][x] != '#') continue;
+            var corner = new Vector2(x * Cell, y * Cell);
+            var nearest = Vector2.Clamp(center, corner, corner + new Vector2(Cell));
+            // A circle tangent to a wall or corner is a valid spawn.
+            if (Vector2.DistanceSquared(center, nearest) < radius * radius) return false;
+        }
+        return true;
+    }
+
     public Demo(string scene, long seed = 0) : base(30)
     {
         source = scene;
@@ -137,18 +156,17 @@ internal sealed partial class Demo : Simulation<Input>
                 if (e.Has<Foe>() && (e.Get<Foe>().Kind is not ("claw" or "eye" or "ram" or "bell") ||
                     !e.Has<CollisionBody2D>()))
                     errors.EntityError(e.Id, "bell.foe", "Use claw, eye, ram or bell with a collision body.");
-                if (e.Has<Foe>())
-                {
-                    var next = e.Get<Foe>().Echo;
-                    if (next.X < 0 || next.X >= Columns * Cell || next.Y < 0 || next.Y >= Rows * Cell ||
-                        room.Rows[(int)next.Y / Cell][(int)next.X / Cell] == '#')
-                        errors.EntityError(e.Id, "bell.foe", "echo must be on a free tile.");
-                }
                 if (!e.Has<CollisionBody2D>()) continue;
-                var p = e.Get<CollisionBody2D>().Center;
-                if (p.X < 0 || p.X >= Columns * Cell || p.Y < 0 || p.Y >= Rows * Cell ||
-                    room.Rows[(int)p.Y / Cell][(int)p.X / Cell] == '#')
-                    errors.EntityError(e.Id, "engine.collision", "center is inside a wall or outside the room.");
+                var body = e.Get<CollisionBody2D>();
+                if (body.Radius is not float radius)
+                {
+                    errors.EntityError(e.Id, "engine.collision", "Bellwake requires a circle. Use radius instead of size.", "size");
+                    continue;
+                }
+                if (!Fits(room, body.Center, radius))
+                    errors.EntityError(e.Id, "engine.collision", "The starting circle must clear all walls.", "center");
+                if (e.Has<Foe>() && !Fits(room, e.Get<Foe>().Echo, radius))
+                    errors.EntityError(e.Id, "bell.foe", "The second wave circle must clear all walls.", "echo");
             }
         });
         World.AddResource(new RandomStreams(seed));

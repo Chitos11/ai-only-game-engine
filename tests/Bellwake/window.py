@@ -22,7 +22,7 @@ subprocess.run(["dotnet", "build", "-c", "Release", "-p:AssemblyName=GpuProbe", 
 if "--build-only" in sys.argv:
     sys.exit()
 
-for device in ["edit", "keyboard", "pad"]:
+for device in ["edit", "restart", "keyboard", "pad"]:
     args = ["dotnet", "bin/Release/net10.0/GpuProbe.dll", "play", "--vsync", "false"]
     if device == "edit":
         args.extend(["--scene", "data/level.json", "--start-scene", "quay", "--watch", "true"])
@@ -41,7 +41,15 @@ for device in ["edit", "keyboard", "pad"]:
         assert failures[0]["path"].endswith(".speed"), events
         assert events[-1]["ok"] and events[-1]["replayed"] and data["tick"] == 3, events
     else:
-        assert data["finished"] and data["state"]["won"]
+        if device == "restart":
+            assert data["state"]["paused"] and data["state"]["volume"] == 0 and data["state"]["language"] == 1
+            replay = window / "restart.json"
+            menu = subprocess.check_output(["dotnet", "bin/Release/net10.0/Bellwake.dll", "ui",
+                                            "--replay", replay, "--name", "option2"], cwd=project)
+            layout = json.loads(menu)
+            assert layout["language"] == "en" and layout["elements"][0]["text"].endswith(" 0%"), layout
+        else:
+            assert data["finished"] and data["state"]["won"]
         replay = subprocess.check_output(["dotnet", "bin/Release/net10.0/Bellwake.dll", "snapshot",
                                           "--replay", window / (device + ".json")], cwd=project)
         assert json.loads(replay)["hash"] == data["hash"]

@@ -18,6 +18,11 @@ internal sealed partial class Demo
 
     protected override void Update(Input input)
     {
+        if (Tick == 0 && input.StartOptions is { } settings)
+        {
+            Run.Volume = Math.Clamp(settings.Volume, 0, 4);
+            Run.Language = settings.Language & 1;
+        }
         var b = State;
         b.Sounds = 0;
         bool title = Room.Number == 0;
@@ -135,7 +140,7 @@ internal sealed partial class Demo
                     RequestScene("quay");
                     break;
                 case 2: Run.Volume = (Run.Volume + 1) % 5; break;
-                case 3: Run.Language = Run.Language == 1 ? 2 : 1; break;
+                case 3: Run.Language ^= 1; break;
             }
             return;
         }

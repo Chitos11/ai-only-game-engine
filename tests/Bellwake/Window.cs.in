@@ -22,6 +22,7 @@ internal static class WindowCheck
             var host = (SdlWindow<Demo, Input>)command.Open(game, sync, warn);
             var mode = Environment.GetEnvironmentVariable("BELLWAKE_DEVICE");
             if (mode == "edit") Watch(host);
+            else if (mode == "restart") Restart(host);
             else Drive(host, mode == "pad");
             return host;
         } };
@@ -68,6 +69,34 @@ internal static class WindowCheck
                 host.Game.Space.Raycast(new(340, 65), new(0, 60), "wall") != null)
                 EventOf(EventType.Quit);
             return TimeSpan.Zero;
+        };
+    }
+
+    static void Restart(SdlWindow<Demo, Input> host)
+    {
+        Keycode[] presses = [Keycode.P, Keycode.W, Keycode.Return, Keycode.W,
+            Keycode.Return, Keycode.Return, Keycode.R, Keycode.P];
+        int frame = -1;
+        host.NextFrame = () =>
+        {
+            EventOf(EventType.WindowFocusGained);
+            if (frame < 0) { frame++; return TimeSpan.Zero; }
+            var g = host.Game;
+            if (frame == 12 || frame == 16)
+            {
+                if (!g.State.Paused || g.Run.Language != 1 || g.Run.Volume != 0)
+                    throw new Exception($"options at frame {frame}: {g.State.Paused} {g.Run.Language} {g.Run.Volume}");
+                if (frame == 16)
+                {
+                    if (g.Tick >= 12) throw new Exception("R did not restart");
+                    EventOf(EventType.Quit);
+                    return TimeSpan.Zero;
+                }
+            }
+            var key = presses[frame / 2];
+            bool down = frame++ % 2 == 0;
+            Send(new Event { Key = new() { Type = down ? EventType.KeyDown : EventType.KeyUp, Key = key, Down = down } });
+            return TimeSpan.FromTicks(333334);
         };
     }
 

@@ -62,6 +62,71 @@ def check_scene(folder):
     assert error["scene"] == "quay" and error["path"] == "$.prefabs['claw'].components['bell.foe'].speed"
 
 
+def check_bodies(folder):
+    level = folder / "placement"
+    shutil.copytree(project / "data", level)
+    file = level / "quay.json"
+    original = file.read_text(encoding="utf-8")
+    mismatches = []
+    for name, field, x, valid in [
+        ("hero", "center", 41, False), ("hero", "center", 53, True),
+        ("claw0", "echo", 41, False), ("claw0", "echo", 53, True),
+        ("claw0", "center", 41, False), ("claw0", "center", 53, True),
+        ("hero", "size", 0, False), ("claw0", "size", 0, False),
+        ("hero", "center", 311, False), ("hero", "center", 310, True),
+    ]:
+        chart = json.loads(original)
+        entity = next(e for e in chart["entities"] if e["id"] == name)
+        if field == "size":
+            source = chart["prefabs"]["claw"] if name == "claw0" else entity
+            body = source["components"]["engine.collision"]
+            del body["radius"]
+            body["size"] = {"x": 26, "y": 26}
+        else:
+            component = "bell.foe" if field == "echo" else "engine.collision"
+            entity["components"][component][field] = {"x": x, "y": 231 if x >= 310 else 60}
+        file.write_text(json.dumps(chart), encoding="utf-8")
+        result = subprocess.run(["dotnet", app, "validate", "--scene", level / "level.json"],
+                                cwd=project, capture_output=True, encoding="utf-8")
+        if result.returncode != (0 if valid else 2):
+            mismatches.append((name, field, x, result.returncode))
+        elif not valid:
+            errors = json.loads(result.stderr)["errors"]
+            if field == "size" and name == "claw0":
+                # Shared properties point to their prefab, not each instance.
+                assert any(e["scene"] == "quay" and
+                           e["path"] == "$.prefabs['claw'].components['engine.collision'].size"
+                           for e in errors), errors
+            else:
+                assert any(e["scene"] == "quay" and e.get("entity") == name
+                           and e["path"].endswith("." + field) for e in errors), errors
+    assert not mismatches, mismatches
+
+
+def check_language():
+    for start, changed, text in [("ko", "en", "Language"), ("en", "ko", "언어")]:
+        args = ["--replay", "data/menu.json", "--language", start, "--name", "option3"]
+        assert cli("ui", *args, "--ticks", "5")["language"] == start
+        menu = cli("ui", *args, "--ticks", "6")
+        assert menu["language"] == changed and text in menu["elements"][0]["text"], menu
+
+
+def check_backdrop():
+    for replay, tick, label in [("win", 0, "subtitle"), ("win", 3723, "finish"), ("loss", 508, "finish")]:
+        frame = cli("frame", "--detail", "true", "--ticks", str(tick), "--replay", f"data/{replay}.json")
+        commands = frame["commands"]
+        text = next(c for c in commands if c["name"] == label)
+        area = text["bounds"]
+
+        def covers(box):
+            return (box["x"] <= area["x"] and box["y"] <= area["y"]
+                    and box["x"] + box["width"] >= area["x"] + area["width"]
+                    and box["y"] + box["height"] >= area["y"] + area["height"])
+
+        assert any(c["kind"] == "rectangle" and covers(c["bounds"]) and c["color"].startswith("#FF")
+                   for c in commands[1:text["index"]]), f"pattern visible behind {label}"
+
+
 def check_cases(folder):
     cases = cli("verify", "--cases", "data/cases.json")
     assert cases["failed"] == 0 and {c["name"] for c in cases["results"]} == {"win", "loss", "shell", "pause"}
@@ -100,9 +165,12 @@ if __name__ == "__main__":
     check_hud()
     check_title()
     check_controls()
+    check_language()
+    check_backdrop()
     with tempfile.TemporaryDirectory() as directory:
         temp = Path(directory)
         check_scene(temp)
+        check_bodies(temp)
         check_cases(temp)
         output = Path(sys.argv[2]).resolve() if len(sys.argv) == 3 else temp
         if output != temp:
