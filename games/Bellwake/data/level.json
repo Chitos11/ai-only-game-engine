@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "start": "title",
+  "scenes": {
+    "title": "title.json",
+    "quay": "quay.json",
+    "reef": "reef.json",
+    "vault": "vault.json",
+    "belfry": "belfry.json",
+    "result": "result.json"
+  }
+}

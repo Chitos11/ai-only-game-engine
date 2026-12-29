@@ -1,0 +1,44 @@
+[
+  {
+    "ticks": 1,
+    "input": {
+      "confirm": true
+    }
+  },
+  {
+    "ticks": 1,
+    "input": {}
+  },
+  {
+    "ticks": 1,
+    "input": {
+      "pause": true
+    }
+  },
+  {
+    "ticks": 1,
+    "input": {
+      "navigate": 1
+    }
+  },
+  {
+    "ticks": 1,
+    "input": {
+      "navigate": 1,
+      "confirm": true
+    }
+  },
+  {
+    "ticks": 1,
+    "input": {
+      "navigate": 1,
+      "confirm": true
+    }
+  },
+  {
+    "ticks": 1,
+    "input": {
+      "pause": true
+    }
+  }
+]

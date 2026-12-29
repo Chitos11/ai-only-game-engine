@@ -1,0 +1,51 @@
+{
+  "format": 1,
+  "sounds": {
+    "swing": {
+      "file": "audio/swing.wav",
+      "volume": 0.57
+    },
+    "hurt": {
+      "file": "audio/hurt.wav",
+      "volume": 0.57
+    },
+    "roll": {
+      "file": "audio/roll.wav",
+      "volume": 0.57
+    },
+    "drop": {
+      "file": "audio/drop.wav",
+      "volume": 0.57
+    },
+    "gate": {
+      "file": "audio/gate.wav",
+      "volume": 0.57
+    },
+    "roar": {
+      "file": "audio/roar.wav",
+      "volume": 0.57
+    },
+    "bolt": {
+      "file": "audio/bolt.wav",
+      "volume": 0.57
+    },
+    "clang": {
+      "file": "audio/clang.wav",
+      "volume": 0.57
+    }
+  },
+  "music": {
+    "current": {
+      "file": "audio/current.wav",
+      "volume": 0.49,
+      "loop": true,
+      "fadeMs": 240
+    },
+    "depths": {
+      "file": "audio/depths.wav",
+      "volume": 0.49,
+      "loop": true,
+      "fadeMs": 240
+    }
+  }
+}

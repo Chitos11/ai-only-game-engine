@@ -1,0 +1,176 @@
+[
+  {
+    "tick": 0,
+    "scene": "title",
+    "music": null
+  },
+  {
+    "tick": 1,
+    "scene": "quay",
+    "music": "current"
+  },
+  {
+    "tick": 29,
+    "sound": [
+      {
+        "name": "swing",
+        "count": 0
+      }
+    ]
+  },
+  {
+    "tick": 30,
+    "sound": [
+      {
+        "name": "swing",
+        "count": 1
+      }
+    ]
+  },
+  {
+    "tick": 36,
+    "sound": [
+      {
+        "name": "hurt",
+        "count": 0
+      }
+    ]
+  },
+  {
+    "tick": 37,
+    "sound": [
+      {
+        "name": "hurt",
+        "count": 1
+      }
+    ]
+  },
+  {
+    "tick": 119,
+    "sound": [
+      {
+        "name": "roll",
+        "count": 0
+      }
+    ]
+  },
+  {
+    "tick": 120,
+    "sound": [
+      {
+        "name": "roll",
+        "count": 1
+      }
+    ]
+  },
+  {
+    "tick": 151,
+    "sound": [
+      {
+        "name": "bolt",
+        "count": 0
+      }
+    ]
+  },
+  {
+    "tick": 152,
+    "sound": [
+      {
+        "name": "bolt",
+        "count": 1
+      }
+    ]
+  },
+  {
+    "tick": 327,
+    "sound": [
+      {
+        "name": "drop",
+        "count": 0
+      }
+    ]
+  },
+  {
+    "tick": 328,
+    "sound": [
+      {
+        "name": "drop",
+        "count": 1
+      }
+    ]
+  },
+  {
+    "tick": 419,
+    "sound": [
+      {
+        "name": "roar",
+        "count": 0
+      }
+    ]
+  },
+  {
+    "tick": 420,
+    "sound": [
+      {
+        "name": "roar",
+        "count": 1
+      }
+    ]
+  },
+  {
+    "tick": 824,
+    "sound": [
+      {
+        "name": "gate",
+        "count": 0
+      }
+    ]
+  },
+  {
+    "tick": 825,
+    "sound": [
+      {
+        "name": "gate",
+        "count": 1
+      }
+    ]
+  },
+  {
+    "tick": 883,
+    "expect": {
+      "choosing": true,
+      "open": true
+    }
+  },
+  {
+    "tick": 886,
+    "scene": "reef"
+  },
+  {
+    "tick": 2003,
+    "scene": "vault"
+  },
+  {
+    "tick": 3045,
+    "scene": "belfry",
+    "music": "depths",
+    "expect": {
+      "phase": 1
+    }
+  },
+  {
+    "tick": 3387,
+    "expect": {
+      "phase": 2
+    }
+  },
+  {
+    "tick": 3723,
+    "scene": "result",
+    "music": null,
+    "expect": {
+      "won": true,
+      "defeated": 43
+    }
+  }
+]

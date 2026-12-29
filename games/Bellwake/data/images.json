@@ -1,0 +1,92 @@
+{
+  "format": 1,
+  "images": {
+    "keeper0": {
+      "file": "art/keeper0.png"
+    },
+    "claw0": {
+      "file": "art/claw0.png"
+    },
+    "eye0": {
+      "file": "art/eye0.png"
+    },
+    "ram0": {
+      "file": "art/ram0.png"
+    },
+    "bell0": {
+      "file": "art/bell0.png"
+    },
+    "angry0": {
+      "file": "art/angry0.png"
+    },
+    "keeper1": {
+      "file": "art/keeper1.png"
+    },
+    "claw1": {
+      "file": "art/claw1.png"
+    },
+    "eye1": {
+      "file": "art/eye1.png"
+    },
+    "ram1": {
+      "file": "art/ram1.png"
+    },
+    "bell1": {
+      "file": "art/bell1.png"
+    },
+    "angry1": {
+      "file": "art/angry1.png"
+    },
+    "heart": {
+      "file": "art/heart.png"
+    },
+    "shot": {
+      "file": "art/shot.png"
+    },
+    "shade": {
+      "file": "art/shade.png"
+    },
+    "slash": {
+      "file": "art/slash.png"
+    },
+    "danger": {
+      "file": "art/danger.png"
+    },
+    "halo": {
+      "file": "art/halo.png"
+    },
+    "shut": {
+      "file": "art/shut.png"
+    },
+    "open": {
+      "file": "art/open.png"
+    },
+    "floor1": {
+      "file": "art/floor1.png"
+    },
+    "block1": {
+      "file": "art/block1.png"
+    },
+    "floor2": {
+      "file": "art/floor2.png"
+    },
+    "block2": {
+      "file": "art/block2.png"
+    },
+    "floor3": {
+      "file": "art/floor3.png"
+    },
+    "block3": {
+      "file": "art/block3.png"
+    },
+    "floor4": {
+      "file": "art/floor4.png"
+    },
+    "block4": {
+      "file": "art/block4.png"
+    },
+    "title": {
+      "file": "art/title.png"
+    }
+  }
+}

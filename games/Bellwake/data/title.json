@@ -1,0 +1,81 @@
+{
+  "format": 1,
+  "resources": {
+    "engine.layers": {
+      "layers": [
+        {
+          "name": "hero",
+          "blocks": [
+            "wall"
+          ],
+          "touches": []
+        },
+        {
+          "name": "foe",
+          "blocks": [
+            "wall"
+          ],
+          "touches": []
+        },
+        {
+          "name": "wall",
+          "blocks": [],
+          "touches": [],
+          "tiles": true
+        }
+      ]
+    },
+    "bell.room": {
+      "number": 0,
+      "exit": "quay",
+      "rows": [
+        "####################",
+        "#..................#",
+        "#..................#",
+        "#..................#",
+        "#..................#",
+        "#..................#",
+        "#..................#",
+        "#..................#",
+        "#..................#",
+        "#..................#",
+        "#..................#",
+        "####################"
+      ]
+    },
+    "bell.rules": {
+      "health": 22,
+      "power": 2,
+      "speed": 148,
+      "reach": 78,
+      "interval": 14,
+      "roll": 8,
+      "grace": 31,
+      "drop": 30,
+      "heal": 2,
+      "boltSpeed": 190,
+      "edge": 1,
+      "wave": 24,
+      "tempo": 3,
+      "shell": 5,
+      "tide": 3,
+      "spark": 4
+    }
+  },
+  "prefabs": {},
+  "entities": [
+    {
+      "id": "hero",
+      "components": {
+        "engine.collision": {
+          "center": {
+            "x": 420,
+            "y": 420
+          },
+          "radius": 13,
+          "layer": "hero"
+        }
+      }
+    }
+  ]
+}

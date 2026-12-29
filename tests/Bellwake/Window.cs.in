@@ -1,0 +1,186 @@
+// This file is only compiled into the disposable SDL test build.
+using Engine.Cli;
+using Engine.Core;
+using Engine.Gpu;
+using Starter;
+using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
+using static SDL3.SDL;
+
+internal static class WindowCheck
+{
+    static void Send(Event ev)
+    {
+        if (!PushEvent(ref ev)) throw new InvalidOperationException(GetError());
+    }
+
+    static void EventOf(EventType type) => Send(new Event { Type = (uint)type });
+
+    public static WindowCommand<Demo, Input> Connect(WindowCommand<Demo, Input> command) =>
+        command with { Open = (game, sync, warn) =>
+        {
+            var host = (SdlWindow<Demo, Input>)command.Open(game, sync, warn);
+            var mode = Environment.GetEnvironmentVariable("BELLWAKE_DEVICE");
+            if (mode == "edit") Watch(host);
+            else Drive(host, mode == "pad");
+            return host;
+        } };
+
+    public sealed class Diagnostics : TextWriter
+    {
+        public override System.Text.Encoding Encoding => Console.Error.Encoding;
+        public bool Rejected { get; private set; }
+        public override void WriteLine(string? line)
+        {
+            Console.Error.WriteLine(line);
+            if (line?.Contains("\"ok\":false") == true) Rejected = true;
+        }
+    }
+    public static readonly Diagnostics Log = new();
+
+    static void Watch(SdlWindow<Demo, Input> host)
+    {
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        var path = Path.Combine("data", "quay.json");
+        var tree = JsonNode.Parse(File.ReadAllText(path))!;
+        bool changed = false, invalid = false;
+        host.NextFrame = () =>
+        {
+            if (timer.Elapsed.TotalSeconds > 50) throw new Exception("Live edit never applied");
+            EventOf(EventType.WindowFocusGained);
+            if (host.Game.Tick < 3) return TimeSpan.FromTicks(333334);
+            if (!invalid)
+            {
+                invalid = true;
+                tree["prefabs"]!["claw"]!["components"]!["bell.foe"]!["speed"] = 0;
+                File.WriteAllText(path, tree.ToJsonString());
+            }
+            else if (Log.Rejected && !changed)
+            {
+                if (host.Game.Foes[0].Spec.Speed != 82 || host.Game.Tick != 3)
+                    throw new Exception("Invalid speed replaced the game");
+                changed = true;
+                tree["prefabs"]!["claw"]!["components"]!["bell.foe"]!["speed"] = 97;
+                tree["resources"]!["bell.room"]!["rows"]![2] = "#.......#..........#";
+                File.WriteAllText(path, tree.ToJsonString());
+            }
+            if (changed && host.Game.Foes[0].Spec.Speed == 97 && host.Game.Room.Rows[2][8] == '#' &&
+                host.Game.Space.Raycast(new(340, 65), new(0, 60), "wall") != null)
+                EventOf(EventType.Quit);
+            return TimeSpan.Zero;
+        };
+    }
+
+    static void Drive(SdlWindow<Demo, Input> host, bool pad)
+    {
+        var tape = Replay<Input>.Read("data/win.json").Inputs
+            .SelectMany(s => Enumerable.Repeat(s.Input, s.Ticks)).ToArray();
+        int i = 0, frame = 0, focus = 0, menu = 0;
+        long suspended = 0;
+        nint stick = 0;
+        uint id = 0;
+        Input last = default;
+        var dt = TimeSpan.FromTicks(333334);
+        void Button(bool now, bool was, Keycode key, GamepadButton button)
+        {
+            if (now == was) return;
+            if (pad)
+            {
+                if (!SetJoystickVirtualButton(stick, (int)button, now)) throw new Exception(GetError());
+            }
+            else Send(new Event { Key = new() { Type = now ? EventType.KeyDown : EventType.KeyUp, Key = key, Down = now } });
+        }
+        void Push(Input next)
+        {
+            Button(next.Y < 0, last.Y < 0, Keycode.W, GamepadButton.DPadUp);
+            Button(next.Y > 0, last.Y > 0, Keycode.S, GamepadButton.DPadDown);
+            Button(next.X < 0, last.X < 0, Keycode.A, GamepadButton.DPadLeft);
+            Button(next.X > 0, last.X > 0, Keycode.D, GamepadButton.DPadRight);
+            Button(next.Attack, last.Attack, Keycode.J, GamepadButton.West);
+            Button(next.Roll, last.Roll, Keycode.Space, GamepadButton.East);
+            Button(next.Pause, last.Pause, Keycode.P, GamepadButton.Start);
+            Button(next.Confirm, last.Confirm, Keycode.Return, GamepadButton.South);
+            if (pad) UpdateJoysticks();
+            last = next;
+        }
+        host.NextFrame = () =>
+        {
+            var g = host.Game;
+            if (++frame > tape.Length + 120) throw new Exception($"timeout {g.Tick} {g.Scene}");
+            if (frame == 1)
+            {
+                if (!SetWindowSize(host.Surface.Handle, 480, 300)) throw new Exception(GetError());
+                if (pad)
+                {
+                    var desc = new VirtualJoystickDesc
+                    {
+                        Version = (uint)Marshal.SizeOf<VirtualJoystickDesc>(), Type = JoystickType.Gamepad,
+                        NAxes = 6, NButtons = 15, AxisMask = 63, ButtonMask = 32767
+                    };
+                    id = AttachVirtualJoystick(in desc);
+                    stick = OpenJoystick(id);
+                    if (stick == 0) throw new Exception(GetError());
+                    UpdateJoysticks();
+                }
+                return TimeSpan.Zero;
+            }
+            if (i == 22 && focus < 3)
+            {
+                if (focus++ == 0)
+                {
+                    suspended = g.Tick;
+                    EventOf(EventType.WindowFocusLost);
+                    EventOf(EventType.WindowMinimized);
+                    return dt;
+                }
+                if (g.Tick != suspended) throw new Exception("Advanced while hidden");
+                if (focus == 2) return dt;
+                EventOf(EventType.WindowRestored);
+                EventOf(EventType.WindowFocusGained);
+                last = default;
+                return TimeSpan.Zero;
+            }
+            EventOf(EventType.WindowFocusGained);
+            if (menu < 12)
+            {
+                Push(menu++ switch
+                {
+                    0 or 10 => new(Pause:true),
+                    2 or 6 => new(Y:-1),
+                    4 or 8 => new(Confirm:true),
+                    _ => default
+                });
+                return dt;
+            }
+            if (i == 0 && (g.State.Paused || g.Run.Language != 1 || g.Run.Volume != 4))
+                throw new Exception($"menu input {g.Tick} {g.Run.Language} {g.Run.Volume} {g.State.Paused}");
+            if (g.Finished)
+            {
+                if (!g.Run.Won || g.Run.Defeated != 43) throw new Exception("did not clear the tower");
+                if (pad)
+                {
+                    CloseJoystick(stick);
+                    if (!DetachVirtualJoystick(id)) throw new Exception(GetError());
+                }
+                EventOf(EventType.Quit);
+                return TimeSpan.Zero;
+            }
+            if (i == tape.Length) throw new Exception($"input ended at {g.Tick}, {g.Scene}, {g.Run.Hp}");
+            var next = tape[i];
+            if (g.State.Choosing && next.Navigate != 0)
+            {
+                if (last.Y != 0) { Push(default); return dt; }
+                next = next with { Y = next.Navigate };
+            }
+            Push(next);
+            // Advance only identical held inputs together. Stop exactly at
+            // focus loss and give every menu/button edge its own SDL frame.
+            int count = 1;
+            if (!g.State.Choosing && !next.Confirm && !next.Roll)
+                while (count < 5 && i + count < tape.Length && i + count != 22 &&
+                    tape[i + count] == next) count++;
+            i += count;
+            return dt * count;
+        };
+    }
+}

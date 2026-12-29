@@ -1,0 +1,73 @@
+[
+  {
+    "name": "win",
+    "replay": "data/win.json",
+    "checks": "data/checks.json"
+  },
+  {
+    "name": "shell",
+    "replay": "data/shell.json",
+    "checks": [
+      {
+        "tick": 885,
+        "scene": "reef",
+        "expect": {
+          "max": 27
+        }
+      },
+      {
+        "tick": 4722,
+        "scene": "result",
+        "expect": {
+          "won": true,
+          "max": 32
+        }
+      }
+    ]
+  },
+  {
+    "name": "loss",
+    "replay": "data/loss.json",
+    "checks": [
+      {
+        "tick": 508,
+        "scene": "result",
+        "expect": {
+          "won": false,
+          "hp": 0
+        }
+      }
+    ]
+  },
+  {
+    "name": "pause",
+    "replay": "data/menu.json",
+    "checks": [
+      {
+        "tick": 3,
+        "expect": {
+          "paused": true
+        }
+      },
+      {
+        "tick": 5,
+        "expect": {
+          "volume": 4,
+          "paused": true
+        }
+      },
+      {
+        "tick": 6,
+        "expect": {
+          "language": 1
+        }
+      },
+      {
+        "tick": 7,
+        "expect": {
+          "paused": false
+        }
+      }
+    ]
+  }
+]

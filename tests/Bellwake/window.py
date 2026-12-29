@@ -1,0 +1,48 @@
+"""Build and exercise a throwaway copy. Inject events only at the SDL boundary."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+project = Path(sys.argv[1]).resolve()
+window = project.parent / "Live"
+shutil.copytree(project, window, ignore=shutil.ignore_patterns("obj", "bin"))
+program = window / "Program.cs"
+text = program.read_text(encoding="utf-8")
+marker = "Window = SdlWindow.Command"
+assert text.count(marker) == 1 and text.count("images: Images)") == 1
+program.write_text(text.replace(marker, "Window = WindowCheck.Connect(SdlWindow.Command")
+                   .replace("images: Images)", "images: Images))")
+                   .replace(".RunApp(args)", ".RunApp(args, error: WindowCheck.Log)"), encoding="utf-8")
+shutil.copyfile(Path(__file__).with_name("Window.cs.in"), window / "Window.cs")
+subprocess.run(["dotnet", "build", "-c", "Release", "-p:AssemblyName=GpuProbe", "-p:EngineHeadless=true"],
+               cwd=window, check=True)
+if "--build-only" in sys.argv:
+    sys.exit()
+
+for device in ["edit", "keyboard", "pad"]:
+    args = ["dotnet", "bin/Release/net10.0/GpuProbe.dll", "play", "--vsync", "false"]
+    if device == "edit":
+        args.extend(["--scene", "data/level.json", "--start-scene", "quay", "--watch", "true"])
+    else:
+        args.extend(["--record", device + ".json"])
+    result = subprocess.run(args, cwd=window, env=dict(os.environ, BELLWAKE_DEVICE=device),
+                            capture_output=True, encoding="utf-8", timeout=480)
+    if result.returncode:
+        raise AssertionError((device, result.stdout[-900:], result.stderr[-1100:]))
+    data = json.loads(result.stdout)
+    assert data["ok"] and data["device"] and data["driver"]
+    if device == "edit":
+        events = [json.loads(s) for s in result.stderr.splitlines() if s.startswith("{")]
+        failures = [e for e in events if not e["ok"]]
+        assert len(failures) == 1 and failures[0]["file"] == "quay.json", events
+        assert failures[0]["path"].endswith(".speed"), events
+        assert events[-1]["ok"] and events[-1]["replayed"] and data["tick"] == 3, events
+    else:
+        assert data["finished"] and data["state"]["won"]
+        replay = subprocess.check_output(["dotnet", "bin/Release/net10.0/Bellwake.dll", "snapshot",
+                                          "--replay", window / (device + ".json")], cwd=project)
+        assert json.loads(replay)["hash"] == data["hash"]
+    print(device, data["tick"], "SDL passed", flush=True)

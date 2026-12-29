@@ -1,0 +1,50 @@
+{
+  "format": 1,
+  "buttons": {
+    "left": [
+      "A",
+      "Left",
+      "Pad.Left"
+    ],
+    "right": [
+      "D",
+      "Right",
+      "Pad.Right"
+    ],
+    "up": [
+      "W",
+      "Up",
+      "Pad.Up"
+    ],
+    "down": [
+      "S",
+      "Down",
+      "Pad.Down"
+    ],
+    "attack": [
+      "J",
+      "Pad.X"
+    ],
+    "roll": [
+      "Space",
+      "Pad.B"
+    ],
+    "confirm": [
+      "Enter",
+      "Pad.A"
+    ],
+    "pause": [
+      "P",
+      "Pad.Start"
+    ],
+    "restart": [
+      "R",
+      "Pad.Y"
+    ],
+    "close": [
+      "Escape",
+      "Pad.Back"
+    ]
+  },
+  "axes": {}
+}

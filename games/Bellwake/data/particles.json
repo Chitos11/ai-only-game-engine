@@ -1,0 +1,101 @@
+{
+  "format": 1,
+  "effects": {
+    "hit": {
+      "count": 12,
+      "life": [
+        7,
+        14
+      ],
+      "angle": [
+        0,
+        360
+      ],
+      "speed": [
+        2,
+        7
+      ],
+      "gravity": 0.08,
+      "drag": 0.06,
+      "rotation": [
+        0,
+        70
+      ],
+      "spin": [
+        -10,
+        10
+      ],
+      "startSize": [
+        4,
+        9
+      ],
+      "endSize": 1,
+      "startColor": "#ffeb8aff",
+      "endColor": "#ff5c2d00"
+    },
+    "foam": {
+      "count": 12,
+      "life": [
+        7,
+        14
+      ],
+      "angle": [
+        0,
+        360
+      ],
+      "speed": [
+        2,
+        7
+      ],
+      "gravity": 0.08,
+      "drag": 0.06,
+      "rotation": [
+        0,
+        70
+      ],
+      "spin": [
+        -10,
+        10
+      ],
+      "startSize": [
+        4,
+        9
+      ],
+      "endSize": 1,
+      "startColor": "#bdfbffff",
+      "endColor": "#10a5ff00"
+    },
+    "heal": {
+      "count": 12,
+      "life": [
+        7,
+        14
+      ],
+      "angle": [
+        0,
+        360
+      ],
+      "speed": [
+        2,
+        7
+      ],
+      "gravity": 0.08,
+      "drag": 0.06,
+      "rotation": [
+        0,
+        70
+      ],
+      "spin": [
+        -10,
+        10
+      ],
+      "startSize": [
+        4,
+        9
+      ],
+      "endSize": 1,
+      "startColor": "#fff1e2ff",
+      "endColor": "#ff6e7a00"
+    }
+  }
+}

@@ -4,6 +4,8 @@ A modular C# game engine for AI agents. Build and test 2D and basic 3D games on 
 
 [Agent guide](AGENTS.md) · [Hybrid API](docs/hybrid.md) · [Issue guide](docs/REPORTING.md) · [Report an issue](https://github.com/Chitos11/ai-only-game-engine/issues/new?template=agent-report.yml) · [MIT license](LICENSE)
 
+[Bellwake](games/Bellwake/README.md) is a complete top-down action game built on the standalone starter. Fight through three rooms, choose relics and face the Tollkeeper. The guide includes keyboard and gamepad controls and two winning replays.
+
 ## Create a standalone game
 
 Use the .NET 10 SDK on Windows or Linux. The generator puts the engine DLLs, source, scenes, replay checks and reporting guide into a new folder. Keep the entire source folder, including `Directory.Build.props` and `lib/windows`, when moving between systems.
@@ -64,6 +66,8 @@ For a 2D game, append `--modules action2d` to use physics on both systems and GP
 재현한 버그에는 회귀 테스트를 추가한다. 기존 API와 동작을 유지하는 작은 수정은 검증 후 반영한다. 설계 변경이나 호환성에 영향을 주는 수정은 PR로 검토한다. [검토 대기열 사용법](docs/issue-review.md)
 
 Windows와 Linux에서 같은 명령으로 **RELAY**, **SUNPOST**, **SKYWAY**를 검증한다. AI는 JSON으로 입력을 재현하고 한 틱의 상태를 조회해 코드를 수정한 뒤, 같은 기록으로 결과를 비교한다.
+
+[Bellwake](games/Bellwake/README.md)는 독립 실행형 starter로 만든 탑다운 액션 게임이다. 세 방에서 유물을 고르고 종지기에 도전한다. 실행 방법과 키보드·게임패드 조작법, 두 가지 승리 기록을 확인할 수 있다.
 
 ## 바로 실행
 
