@@ -224,6 +224,56 @@ public sealed class CollisionSeamTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RaysStartingOnBoxFacesAndCornersOnlyHitAnEnteringFace(bool tile)
+    {
+        var world = new World();
+        var space = CollisionTests.Space(world, tile);
+        if (tile) space.RegisterTiles("wall", [new(-1, -1, 2, 2)]);
+        else world.Spawn("box").Add(new CollisionBody2D(default, "wall", new(2)));
+
+        void Enters(Vector2 start, Vector2 delta, Vector2 normal)
+        {
+            var hit = space.Raycast(start, delta)!.Value;
+            Assert.Equal(0, hit.Fraction);
+            Assert.Equal(start, hit.Point);
+            Assert.Equal(normal, hit.Normal);
+        }
+
+        foreach (var n in new[] { Vector2.UnitX, Vector2.UnitY, -Vector2.UnitX, -Vector2.UnitY })
+        {
+            var tangent = new Vector2(-n.Y, n.X);
+            Assert.Null(space.Raycast(n, 3 * n));
+            Assert.Null(space.Raycast(n, n + tangent));
+            Assert.Null(space.Raycast(n, tangent));
+            Assert.Null(space.Raycast(n, -tangent));
+            Enters(n, -n, n);
+            Enters(n, tangent - n, n);
+
+            var corner = n + tangent;
+            Assert.Null(space.Raycast(corner, corner));
+            Assert.Null(space.Raycast(corner, n));
+            Assert.Null(space.Raycast(corner, tangent));
+            // Starting along one face can enter the other at its endpoint.
+            Enters(corner, -n, n);
+            Enters(corner, -tangent, tangent);
+            Enters(corner, -corner, new(corner.X, 0));
+
+            var graze = space.Raycast(n + 2 * tangent, -4 * tangent)!.Value;
+            Assert.Equal(.25f, graze.Fraction);
+            Assert.Equal(corner, graze.Point);
+            Assert.Equal(tangent, graze.Normal);
+
+            var incoming = tangent - 4 * n;
+            var impact = space.Raycast(3 * n, incoming)!.Value;
+            Assert.Equal(n, impact.Normal);
+            Assert.Equal(n + .5f * tangent, impact.Point);
+            Assert.Null(space.Raycast(impact.Point, Vector2.Reflect(incoming, impact.Normal)));
+        }
+    }
+
     [Fact]
     public void GridIncludesContactsOutsideTheUsualNeighborCellsAndKeepsTieOrder()
     {

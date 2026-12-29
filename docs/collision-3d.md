@@ -186,6 +186,7 @@ Use `--exclude` to ignore the shooter. Omit `--layer` to search all layers.
 | X then Y, positive Y down | X then Y then Z, negative Y down, positive Z front. `Depth` identifies the Z blocker. |
 | `CastCircle`, `OverlapCircle` | `CastSphere`, `OverlapSphere` |
 | `--ray x,y,dx,dy` | `--ray x,y,z,dx,dy,dz` |
+| A ray starting on a box face hits at fraction zero only when it enters a face, returning that face's normal. | A ray starting on the surface hits at fraction zero in any direction, with a zero normal. |
 
 Register each space once with the component registry. Load its layer resource
 from a scene or use `CollisionSpace3D.Create(world, layers)` for a new

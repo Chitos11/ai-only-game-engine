@@ -106,13 +106,15 @@ internal readonly record struct CollisionShape(Rect2D Core, float Radius, Vector
         if (ray && origin.X > left && origin.X < right && origin.Y > top && origin.Y < bottom) return 0;
         if (delta == default) return double.PositiveInfinity;
         double enter = double.NegativeInfinity, exit = double.PositiveInfinity;
-        double rayStart = 0, rayEnd = 1;
+        double rayStart = 0, rayEnd = 1, entryMargin = 0;
         bool horizontal = false;
         if (!Clip(origin.X, delta.X, left, right, Error(true), moving.Error(true), true) ||
             !Clip(origin.Y, delta.Y, top, bottom, Error(false), moving.Error(false), false)) return double.PositiveInfinity;
         if (ray)
         {
-            if (rayStart > rayEnd) return double.PositiveInfinity;
+            // A ray leaving or following a face can have an exit at zero
+            // but an entry behind it. Only forgive rounding on the entry axis.
+            if (rayStart > rayEnd || enter < -entryMargin) return double.PositiveInfinity;
             enter = Math.Clamp(enter, 0, 1);
         }
         else if (enter < 0 || enter > 1 || enter >= exit) return double.PositiveInfinity;
@@ -131,13 +133,18 @@ internal readonly record struct CollisionShape(Rect2D Core, float Radius, Vector
             }
             double near = ((speed > 0 ? min : max) - p) / speed;
             double far = ((speed > 0 ? max : min) - p) / speed;
-            if (near > enter) { enter = near; horizontal = alongX; }
+            double margin = ray ? error / Math.Abs(speed) : 0;
+            if (near > enter)
+            {
+                enter = near;
+                horizontal = alongX;
+                entryMargin = margin;
+            }
             exit = Math.Min(exit, far);
             if (ray)
             {
                 // Relax only the test for crossing a rounded seam. Keep
                 // the unexpanded entry time for distances and ties.
-                double margin = error / Math.Abs(speed);
                 rayStart = Math.Max(rayStart, near - margin);
                 rayEnd = Math.Min(rayEnd, far + margin);
             }

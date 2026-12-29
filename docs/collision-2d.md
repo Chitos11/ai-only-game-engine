@@ -167,8 +167,11 @@ Omit the `Collision` hook in games that do not offer this command.
   returns fraction zero, the starting center and a zero normal. A stationary
   cast tests only the interior. Box and circle casts ignore paths that
   merely graze a surface. Moving into a surface from its boundary gives
-  fraction zero and the surface normal. Rays include grazing hits so a
-  line of sight cannot pass through a seam between walls.
+  fraction zero and the surface normal. A ray starting on a box face
+  misses that box when it points away or travels along the face. At a
+  corner it can still enter the other face at fraction zero. A ray from
+  outside counts a grazing hit so a line of sight cannot pass through a
+  seam between walls.
   `OverlapBox` and `OverlapCircle` take a
   `Span<CollisionTarget2D>` in place of the delta and require strict
   overlap. They write what fits and return the total count. All five calls
