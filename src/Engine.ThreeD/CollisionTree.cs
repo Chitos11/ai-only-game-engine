@@ -166,10 +166,10 @@ public sealed partial class CollisionSpace3D
             }
         }
 
-        public List<Entry> Find(CollisionShape shape, Vector3 delta = default, Entry? after = null)
+        public List<Entry> Find(CollisionShape shape, Vector3 delta = default, Entry? after = null, Vector3 padding = default)
         {
             result.Clear();
-            Vector3 origin = shape.Center, end = origin + delta, extent = shape.Extent;
+            Vector3 origin = shape.Center, end = origin + delta, extent = shape.Extent + padding;
             var min = Lower(Vector3.Min(origin, end), extent);
             var max = Upper(Vector3.Max(origin, end), extent);
             bool diagonal = delta.X != 0 && delta.Y != 0 || delta.Z != 0 && (delta.X != 0 || delta.Y != 0);

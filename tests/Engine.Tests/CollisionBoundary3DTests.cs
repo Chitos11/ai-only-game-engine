@@ -260,4 +260,43 @@ public sealed class CollisionBoundary3DTests
         public IndexGame() : base(60) => CollisionSpace3D.Register(Components);
         protected override void Update(int input) { }
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RestoreBeforeSlidingAcrossEightDifferentSlabs(bool sphere)
+    {
+        float[] heights = [100, .1f, 50, .3f, 5, .4f, 19, .2f];
+        var floor = heights.Select((h, i) =>
+            new Box3D(new(i - 3.5f, .2f - h / 2, 0), new(1, h, 4))).ToArray();
+        var a = new IndexGame();
+        var before = Space(a.World, true);
+        before.RegisterTiles("wall", floor);
+        var p = sphere ? new CollisionBody3D(new(-3.5f, 2, 0), "player", radius: .25f)
+            : new CollisionBody3D(new(-3.5f, 2, 0), "player", new(.5f));
+        a.World.Spawn("p").Add(p);
+        p.Velocity = new(0, -3, 0);
+        Assert.Equal(Contact3D.Down, before.Move("p", 1).Blocked);
+        before.StepContacts(0);
+        var b = new IndexGame();
+        b.RestoreSnapshot(a.SaveSnapshot());
+        var after = CollisionSpace3D.For(b.World);
+        after.RegisterTiles("wall", floor);
+        var restored = b.World.Find("p").Get<CollisionBody3D>();
+        for (int tick = 1; tick <= 224; tick++)
+        {
+            // Cross the seam without a normal sweep that could reset height.
+            p.Velocity = restored.Velocity = new(tick <= 112 ? .0625f : -.0625f, 0, 0);
+            var move = before.Move("p", 1);
+            Assert.Equal(Contact3D.None, move.Blocked);
+            Assert.False(move.StartedOverlapping);
+            Assert.Equal(move, after.Move("p", 1));
+            before.StepContacts(tick);
+            after.StepContacts(tick);
+            Assert.Contains(before.Events.ToArray(), e => e.Phase != TouchPhase3D.Exit);
+            Assert.Equal(before.Events.ToArray(), after.Events.ToArray());
+            Assert.Equal(a.StateHash(), b.StateHash());
+        }
+        Assert.Equal(-3.5f, p.Center.X);
+    }
 }

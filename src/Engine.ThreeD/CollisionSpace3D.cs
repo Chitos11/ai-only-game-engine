@@ -154,6 +154,64 @@ public sealed partial class CollisionSpace3D
         history.Moves[id] = new(entry.Id.Order, result);
         return result;
 
+        bool Blocks(Entry wall) =>
+            wall != entry && wall.Enabled && (blocks & GetRule(wall.Layer).Bit) != 0;
+
+        // This margin belongs only to the current tangential sweep. Rebuild it
+        // from touching faces so a restore or a teleport needs no cached support.
+        FaceErrors Support(CollisionShape shape, int axis)
+        {
+            Vector3 lower = default, upper = default;
+            foreach (var wall in tree.Find(shape))
+            {
+                if (!Blocks(wall) || wall.Shape.Radius != 0) continue;
+                NarrowPhaseTests++;
+                var slab = wall.Shape;
+                for (int i = 0; i < 3; i++)
+                {
+                    if (i == axis || !shape.OnFace(slab, i)) continue;
+                    float error = (float)CollisionShape.Roundoff(slab.Center[i], slab.Extent[i]);
+                    if (shape.Center[i] < slab.Center[i]) upper[i] = Math.Max(upper[i], error);
+                    else lower[i] = Math.Max(lower[i], error);
+                }
+            }
+            return new(lower, upper);
+        }
+
+        // Crossing onto a thinner slab can leave the body inside it (or
+        // hanging above it) by more than that slab's own precision. Align
+        // now, even if the normal axis has already moved this tick.
+        Vector3 Settle(CollisionShape shape, FaceErrors support, List<Entry> candidates)
+        {
+            Vector3 center = shape.Center;
+            for (int i = 0; i < 3; i++)
+            {
+                if (support.Padding[i] == 0) continue;
+                float? lower = null, upper = null;
+                bool adjust = false;
+                foreach (var wall in candidates)
+                {
+                    if (!Blocks(wall) || wall.Shape.Radius != 0) continue;
+                    NarrowPhaseTests++;
+                    var slab = wall.Shape;
+                    bool positive = center[i] < slab.Center[i];
+                    float margin = positive ? support.Upper[i] : support.Lower[i];
+                    if (margin == 0 || !shape.OnFace(slab, i, margin)) continue;
+                    float at = shape.FaceStop(slab, i, positive);
+                    if (positive) upper = Math.Min(upper ?? at, at);
+                    else lower = Math.Max(lower ?? at, at);
+                    adjust |= !shape.OnFace(slab, i);
+                }
+                if (!adjust) continue;
+                if (lower is float lo && upper is float hi)
+                {
+                    if (lo <= hi) center[i] = Math.Clamp(center[i], lo, hi);
+                }
+                else center[i] = lower ?? upper ?? center[i];
+            }
+            return center;
+        }
+
         CollisionTarget3D? Sweep(int axis)
         {
             float amount = delta[axis];
@@ -167,20 +225,47 @@ public sealed partial class CollisionSpace3D
             {
                 Vector3 path = default;
                 path[axis] = amount;
-                foreach (var wall in tree.Find(shape, path))
+                var support = amount == 0 ? default : Support(shape, axis);
+                var candidates = tree.Find(shape, path, padding: support.Padding);
+                foreach (var wall in candidates)
                 {
-                    if (wall == entry || !wall.Enabled || (blocks & GetRule(wall.Layer).Bit) == 0) continue;
+                    if (!Blocks(wall)) continue;
                     NarrowPhaseTests++;
                     var obstacle = wall.Shape;
                     if (original.Intersects(obstacle)) { inside = true; continue; }
-                    if (amount == 0 || !shape.Stop(obstacle, axis, amount > 0, end, out float at)) continue;
+                    if (amount == 0 || !shape.Stop(obstacle, axis, amount > 0, end,
+                        support.For(shape, obstacle), out float at)) continue;
                     if (nearest == null || at != end) nearest = wall.Target;
                     end = at;
+                }
+                if (support.Padding != default)
+                {
+                    center[axis] = end;
+                    center = Settle(shape with { Center = center }, support, candidates);
                 }
             }
             center[axis] = end;
             body.Center = center;
             return nearest;
+        }
+    }
+
+    // Keep the two sides separate. A thick floor cannot increase the
+    // allowance for a ceiling or for the curved surface of another sphere.
+    private readonly record struct FaceErrors(Vector3 Lower, Vector3 Upper)
+    {
+        public Vector3 Padding => Vector3.Max(Lower, Upper);
+
+        public Vector3 For(CollisionShape body, CollisionShape wall)
+        {
+            if (wall.Radius != 0) return default;
+            Vector3 error = default;
+            for (int i = 0; i < 3; i++)
+            {
+                float allowance = body.Center[i] < wall.Center[i] ? Upper[i] : Lower[i];
+                if (allowance > 0 && body.NearPlane(wall, i, allowance)) error[i] = allowance;
+            }
+            return error;
         }
     }
 

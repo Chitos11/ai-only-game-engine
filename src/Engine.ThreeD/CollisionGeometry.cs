@@ -18,70 +18,92 @@ internal readonly record struct CollisionShape(Vector3 Center, Vector3 Size, flo
     public static double Roundoff(float center, float extent) =>
         (Math.Abs((double)center) + extent) / (1 << 23) + float.Epsilon;
 
-    private double Gap(CollisionShape other, int axis)
+    private double RawGap(CollisionShape other, int axis) =>
+        Math.Abs((double)Center[axis] - other.Center[axis]) - Half(other, axis);
+
+    private double Error(CollisionShape other, int axis) =>
+        Roundoff(Center[axis], Extent[axis]) + Roundoff(other.Center[axis], other.Extent[axis]);
+
+    private double Gap(CollisionShape other, int axis, double extra = 0)
     {
-        double gap = Math.Abs((double)Center[axis] - other.Center[axis]) - Half(other, axis);
+        double gap = RawGap(other, axis);
         if (Size == default && other.Size == default) return gap;
         double r = (double)Radius + other.Radius;
-        double error = Roundoff(Center[axis], Extent[axis]) + Roundoff(other.Center[axis], other.Extent[axis]);
-        // Treat a shared flat face as contact, not a shallow penetration.
-        return Math.Abs(gap - r) <= error ? r : gap;
+        return Math.Abs(gap - r) <= Error(other, axis) + extra ? r : gap;
     }
 
     public bool Intersects(CollisionShape other, bool inclusive = false)
     {
-        double x = Gap(other, 0), y = Gap(other, 1), z = Gap(other, 2);
         double r = (double)Radius + other.Radius;
         if (r == 0)
         {
-            if (!inclusive) return x < 0 && y < 0 && z < 0;
-            if (x <= 0 && y <= 0 && z <= 0) return true;
+            double x = Gap(other, 0), y = Gap(other, 1), z = Gap(other, 2);
+            return inclusive ? x <= 0 && y <= 0 && z <= 0 : x < 0 && y < 0 && z < 0;
         }
-        else
+        // Bound the distance to the whole rounded feature. Snapping just a
+        // single face misses edges, vertices and sphere/sphere contacts.
+        double sum = 0;
+        for (int i = 0; i < 3; i++)
         {
-            double distance = SquarePositive(x) + SquarePositive(y) + SquarePositive(z);
-            if (!inclusive) return distance < r * r;
-            if (distance <= r * r) return true;
+            double error = Error(other, i);
+            sum += SquarePositive(RawGap(other, i) + (inclusive ? -error : error));
         }
-        // The nearest representable, non-penetrating stop may be just outside.
-        // Accept only that position for contact, never for a strict overlap.
-        return AtBoundary(other) || other.AtBoundary(this);
+        return inclusive ? sum <= r * r : sum < r * r;
     }
 
     private static double SquarePositive(double x) => x <= 0 ? 0 : x * x;
 
-    private bool AtBoundary(CollisionShape other)
+    public bool NearPlane(CollisionShape slab, int axis, double extra) => Gap(slab, axis, extra) == Radius;
+
+    // The center of a resting body was rounded against the *old* slab.
+    // Recover that slab's contribution from the geometry at this sweep.
+    public bool OnFace(CollisionShape wall, int axis, double extra = 0)
     {
-        for (int axis = 0; axis < 3; axis++)
-            if (Stop(other, axis, Center[axis] < other.Center[axis], Center[axis], out _)) return true;
-        return false;
+        if (wall.Radius != 0 || !NearPlane(wall, axis, extra)) return false;
+        double b = RawGap(wall, (axis + 1) % 3), c = RawGap(wall, (axis + 2) % 3);
+        if (Radius == 0) return b < 0 && c < 0;
+        // A sphere may already clip the new edge just before its center
+        // projects onto the face.
+        return b <= 0 && c <= 0 || extra > 0 && Intersects(wall);
     }
 
-    public bool Stop(CollisionShape wall, int axis, bool positive, float end, out float at)
+    public float FaceStop(CollisionShape wall, int axis, bool positive) =>
+        Outside(wall.Center[axis], Half(wall, axis) + Radius, positive);
+
+    private static float Outside(float center, double reach, bool positive)
+    {
+        double boundary = center + (positive ? -reach : reach);
+        float at = (float)boundary;
+        if (positive && at > boundary) return MathF.BitDecrement(at);
+        if (!positive && at < boundary) return MathF.BitIncrement(at);
+        return at;
+    }
+
+    public bool Stop(CollisionShape wall, int axis, bool positive, float end, Vector3 support, out float at)
     {
         at = 0;
-        double b = Gap(wall, (axis + 1) % 3), c = Gap(wall, (axis + 2) % 3);
+        int j = (axis + 1) % 3, k = (axis + 2) % 3;
         double reach = Half(wall, axis), r = (double)Radius + wall.Radius;
         if (r == 0)
         {
-            if (b >= 0 || c >= 0) return false;
+            if (Gap(wall, j, support[j]) >= 0 || Gap(wall, k, support[k]) >= 0) return false;
         }
         else
         {
-            double perpendicular = SquarePositive(b) + SquarePositive(c);
-            if (perpendicular >= r * r) return false;
-            reach += Math.Sqrt(r * r - perpendicular);
+            double b = RawGap(wall, j), c = RawGap(wall, k);
+            // A parallel sweep along a rounded edge is a slide if the
+            // perpendicular cross section vanishes within rounding error.
+            if (SquarePositive(b + Error(wall, j) + support[j]) +
+                SquarePositive(c + Error(wall, k) + support[k]) >= r * r) return false;
+            reach += Math.Sqrt(r * r - (SquarePositive(b) + SquarePositive(c)));
         }
-        double boundary = wall.Center[axis] + (positive ? -reach : reach);
-        at = (float)boundary;
-        if (positive && at > boundary) at = MathF.BitDecrement(at);
-        if (!positive && at < boundary) at = MathF.BitIncrement(at);
+        at = Outside(wall.Center[axis], reach, positive);
         float start = Center[axis];
-        // A neighboring slab can put the starting center just inside this
-        // face. Allow an inward move to settle on the new outward-rounded stop.
+        // A preceding sweep can leave start just beyond the recomputed stop.
+        // Only re-seat a touching body moving toward the obstacle.
         if (positive ? start > at : start < at)
         {
-            if (positive != (start < wall.Center[axis]) || Gap(wall, axis) != r) return false;
+            if (positive != (start < wall.Center[axis]) || Intersects(wall)) return false;
         }
         return positive ? end >= at : end <= at;
     }

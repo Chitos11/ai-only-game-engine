@@ -1,0 +1,135 @@
+using System.Numerics;
+using Engine.Core;
+using Engine.ThreeD;
+using static Engine.Tests.CollisionScene3DTests;
+
+namespace Engine.Tests;
+
+public sealed class CollisionPressure3DTests
+{
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RoundedCornerStopsAllInwardComponents(bool second)
+    {
+        var world = new World();
+        var space = Space(world);
+        var ball = second ? new CollisionBody3D(new(3.4f, 0, -.9f), "player", radius: 1.3f)
+            : new CollisionBody3D(new(-.09f, -3.7997499f, -2.9156881E-08f), "player", radius: 1);
+        var box = second ? new CollisionBody3D(new(2.28f, -2.1508884f, .049999785f), "player", new(.8f, 2.5f, .7f))
+            : new CollisionBody3D(new(.6f, -2.4f, -2.2f), "player", new(.9f, 2.4f, 2.5f));
+        world.Spawn("p").Add(ball);
+        world.Spawn("other").Add(box);
+        var v = second ? new Vector3(-1.1f, -1.5f, 1.5f) : new Vector3(.1f, 3.7f, -1.7f);
+        for (int tick = 0; tick < 32; tick++)
+        {
+            ball.Velocity = v;
+            var move = space.Move("p", .1f);
+            Assert.False(move.StartedOverlapping);
+            Assert.Equal(Vector3.Zero, ball.Velocity);
+            Assert.Equal(0, space.OverlapSphere(ball.Center, ball.Radius!.Value, [], exclude: "p"));
+        }
+        ball.Velocity = -v;
+        Assert.Equal(Contact3D.None, space.Move("p", .1f).Blocked);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void DecimalThreeFourFiveContactsStayOnTheSurface(bool ball, bool otherBall)
+    {
+        var world = new World();
+        var space = Space(world);
+        Vector3 position = ball && otherBall ? new(.3f, .4f, 0) : new(.4f, .5f, 0);
+        var mover = ball ? new CollisionBody3D(position, "player", radius: otherBall ? .2f : .5f)
+            : new CollisionBody3D(position, "player", new(.2f));
+        var wall = otherBall ? new CollisionBody3D(default, "wall", radius: ball ? .3f : .5f)
+            : new CollisionBody3D(default, "wall", new(.2f));
+        world.Spawn("p").Add(mover);
+        world.Spawn("w").Add(wall);
+        space.StepContacts(0);
+        Assert.Equal(TouchPhase3D.Enter, Assert.Single(space.Events.ToArray()).Phase);
+        mover.Velocity = new(-.5f, -.5f, 0);
+        var result = space.Move("p", 1);
+        Assert.False(result.StartedOverlapping);
+        Assert.Equal(Contact3D.Left | Contact3D.Down, result.Blocked);
+        space.StepContacts(1);
+        Assert.Equal(TouchPhase3D.Stay, Assert.Single(space.Events.ToArray()).Phase);
+        mover.Velocity = new(.5f, .5f, 0);
+        Assert.Equal(Contact3D.None, space.Move("p", 1).Blocked);
+    }
+
+    [Theory]
+    [InlineData(0, 32768)]
+    [InlineData(1000, 32768)]
+    [InlineData(60000, 1024)]
+    public void RepeatedPressureDoesNotCreatePenetration(int offset, int scenes)
+    {
+        var random = new Random(78113);
+        float Unit() => random.Next(2, 20) / 10f;
+        Vector3 Point() => new(Unit(), Unit(), Unit());
+        int blocked = 0;
+        for (int i = 0; i < scenes; i++)
+        {
+            var world = new World();
+            var space = Space(world);
+            Vector3 center = new Vector3(offset) + Point() - Vector3.One;
+            var relative = Point() * new Vector3(i % 2 == 0 ? 1 : -1, i % 7 < 3 ? -1 : 1, i % 5 < 3 ? 1 : -1);
+            Vector3 start = center + Vector3.Normalize(relative) * 6;
+            var mover = i % 3 == 0 ? new CollisionBody3D(start, "player", Point())
+                : new CollisionBody3D(start, "player", radius: Unit());
+            var wall = i % 3 == 1 ? new CollisionBody3D(center, "wall", Point())
+                : new CollisionBody3D(center, "wall", radius: Unit());
+            world.Spawn("p").Add(mover);
+            world.Spawn("w").Add(wall);
+            Vector3 velocity = (center - start + (Point() - Vector3.One) * .5f) * Unit();
+            for (int tick = 0; tick < 32; tick++)
+            {
+                mover.Velocity = velocity;
+                var move = space.Move("p", .1f);
+                if (move.Blocked != Contact3D.None) blocked++;
+                if (move.StartedOverlapping || Penetrates(mover, wall))
+                    Assert.Fail($"Scene {i}, tick {tick}, {start}, {velocity}, {mover.Center}, {mover.Size}, " +
+                        $"{mover.Radius}, {wall.Center}, {wall.Size}, {wall.Radius}, {move}");
+            }
+        }
+        Assert.True(blocked > scenes);
+    }
+
+    // Independent geometric check. Penetration depth cannot exceed the
+    // length of the combined coordinate error vector.
+    private static bool Penetrates(CollisionBody3D a, CollisionBody3D b)
+    {
+        double distance = 0, budget = 0;
+        for (int axis = 0; axis < 3; axis++)
+        {
+            double x = a.Center[axis], y = b.Center[axis];
+            double half = ((double)(a.Size ?? default)[axis] + (b.Size ?? default)[axis]) * .5;
+            double scale = Math.Abs(x) + Math.Abs(y) + half + (a.Radius ?? 0) + (b.Radius ?? 0);
+            double error = Math.ScaleB(scale, -23);
+            budget += error * error;
+            double gap = Math.Max(0, Math.Abs(x - y) - half);
+            distance += gap * gap;
+        }
+        double radius = (double)(a.Radius ?? 0) + (b.Radius ?? 0);
+        return radius - Math.Sqrt(distance) > Math.Sqrt(budget);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AThickSupportDoesNotHideASphereOrTheOppositeFace(bool sphere)
+    {
+        var world = new World();
+        var space = Space(world);
+        world.Spawn("floor").Add(new CollisionBody3D(new(0, -50, 0), "wall", new(10, 100, 10)));
+        var obstacle = sphere ? new CollisionBody3D(new(0, -.499999f, 0), "wall", radius: .5f)
+            : new CollisionBody3D(new(0, 1.499999f, 0), "wall", Vector3.One);
+        world.Spawn("obstacle").Add(obstacle);
+        var p = new CollisionBody3D(new(-1, .5f, 0), "player", radius: .5f) { Velocity = Vector3.UnitX };
+        world.Spawn("p").Add(p);
+        Assert.Equal("obstacle", space.Move("p", 1).Horizontal?.Entity);
+        Assert.Equal(0, space.OverlapSphere(p.Center, .5f, [], "wall"));
+    }
+}

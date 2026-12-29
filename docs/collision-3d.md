@@ -214,14 +214,30 @@ To choose a gap or step, work along the axis that separates the two shapes.
 For each shape, take its center coordinate and its extent along that axis
 (half the box size or the sphere radius). Its error bound in world units is
 `(abs(center) + extent) / 8388608 + float.Epsilon`. Add the two bounds.
-Keep the intended gap or step comfortably above that sum at the farthest
-position in the level. For a step, include the moving body's size and center.
+For a ray or a pair of shapes, use that sum on each axis. At a rounded edge,
+vertex or sphere, a strict overlap requires the distance to stay below the
+combined radius even after increasing each axis gap by its error bound.
+Contact includes distances within that uncertainty.
+
+During a slide across a join, the mover's position also depends on the
+supporting slab. For a step, add the largest error bound of the faces
+currently supporting the mover on that side to the bounds of the mover and
+the new slab. This extra allowance applies only to a matching plane during
+that sweep. The space derives it from the current geometry after a restore.
+Keep a deliberate step comfortably above this total, especially where thick
+ground meets a thin platform.
 
 For example, two boxes of width 2 centered at X = 10000 and X = 10002
 share a face. Their combined bound is about 0.002385. Moving the second
 center to 10002.001 opens a gap of just 0.0009765625 after rounding to
 `float`, so the faces still count as touching. At 10002.01 the actual gap
 is 0.009765625, large enough to keep them separate.
+
+For a second example, a floor centered at Y = -9.8 with thickness 20 has
+the same intended top as a plank centered at Y = 0.1 with thickness 0.2.
+A body of height 1 stands at Y = 0.7. Crossing from the floor to the plank
+gives a vertical bound of about `(9.8 + 10 + 0.7 + 0.5 + 0.1 + 0.1) / 8388608`,
+or 0.00000253. A step of 0.001 here blocks the body.
 
 Call `StepContacts` once per increasing tick after movement. A pair touches
 when either layer requests it and the shapes meet, including a shared

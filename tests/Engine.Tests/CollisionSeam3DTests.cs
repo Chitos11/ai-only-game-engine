@@ -151,4 +151,49 @@ public sealed class CollisionSeam3DTests
         space.StepContacts(1);
         Assert.Equal(TouchPhase3D.Stay, Assert.Single(space.Events.ToArray()).Phase);
     }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public void ThickAndThinSlabsKeepSupportInBothDirections(bool sphere, bool tiles)
+    {
+        var random = new Random(2207);
+        for (int i = 0; i < 600; i++)
+        {
+            int turn = i % 3, sign = i / 3 % 2 == 0 ? 1 : -1;
+            Vector3 Rot(float x, float y, float z) => turn switch
+            {
+                0 => new(x, y, z), 1 => new(z, x, y), _ => new(y, z, x)
+            };
+            float surface = i == 0 ? .2f : random.Next(-20, 21) / 10f;
+            float thick = i == 0 ? 20 : i < 13 ? 100 : random.Next(50, 1001) / 10f;
+            float thin = i == 0 ? .2f : random.Next(1, 6) / 10f;
+            Box3D Slab(int side, float size) =>
+                new(Rot(side * 5, (float)(surface - sign * (double)size / 2), 0), Rot(10, size, 10));
+            var world = new World();
+            var space = Walls(world, tiles, Slab(-1, thick), Slab(1, thin));
+            float radius = i == 0 ? .5f : random.Next(1, 21) / 20f;
+            var start = Rot(-1.5f, surface + sign * (radius + .1f), 0);
+            var body = sphere ? new CollisionBody3D(start, "player", radius: radius)
+                : new CollisionBody3D(start, "player", new(radius * 2));
+            world.Spawn("p").Add(body);
+            int normal = (turn + 1) % 3;
+            for (int tick = 1; tick <= 120; tick++)
+            {
+                float along = tick <= 60 ? 3 : -3;
+                body.Velocity = Rot(along, body.Velocity[normal] - sign * .5f, 0);
+                var result = space.Move("p", 1 / 60f);
+                space.StepContacts(tick);
+                bool touching = false;
+                foreach (var e in space.Events) touching |= e.Phase != TouchPhase3D.Exit;
+                if (result.StartedOverlapping || body.Velocity[turn] != along ||
+                    tick > 8 && (!touching || body.Velocity[normal] != 0))
+                    Assert.Fail($"Scene {i}, tick {tick}, {surface}, {thick}/{thin}, {radius}, {body.Center}, {result}");
+                if (tick == 60) Assert.Equal(1.5f, body.Center[turn], 4);
+                if (tick == 120) Assert.Equal(-1.5f, body.Center[turn], 4);
+            }
+        }
+    }
 }
