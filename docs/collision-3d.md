@@ -204,40 +204,38 @@ Use `Teleport(id, center)` for an explicit reposition. It updates the index
 and clears the last move. A disabled body never blocks or participates in
 queries and contacts. Walls can therefore open without leaving the world.
 
-When two boxes share a face, their centers and sizes can round in different
-directions. The collision space treats differences within the rounding error
-of those coordinates and extents as contact. Bodies can slide across the join
-and rays cannot leak through it. Keep intentional steps and gaps larger than
-the local float precision, especially far from the origin.
+Keep deliberate steps and gaps larger than the contact tolerance. Near the
+origin a step of 0.001 blocks a sliding body, but a gap or step smaller than
+0.0001 may be indistinguishable from contact. Farther from the origin, allow
+more space for rounding.
 
-To choose a gap or step, work along the axis that separates the two shapes.
-For each shape, take its center coordinate and its extent along that axis
-(half the box size or the sphere radius). Its error bound in world units is
-`(abs(center) + extent) / 8388608 + float.Epsilon`. Add the two bounds.
-For a ray or a pair of shapes, use that sum on each axis. At a rounded edge,
-vertex or sphere, a strict overlap requires the distance to stay below the
-combined radius even after increasing each axis gap by its error bound.
-Contact includes distances within that uncertainty.
+Work along the axis that separates the shapes. Each shape contributes
+`(abs(center) + extent) / 8388608 + float.Epsilon` in world units, where
+`extent` is half the box size or the sphere radius along that axis. Add the
+two contributions. For flat faces add another `1/32768` per shape, giving a
+total of `roundoffA + roundoffB + 2/32768`. A body can slide across a join
+without being pushed toward the opposite wall of a tight passage. This also
+covers a ball whose leading arc reaches the next tile just before its center
+crosses the join. If gravity presses the ball into the floor, it can still
+slide onto the next tile while its center is over the old face. An oblique
+push into an isolated corner stops at the curved boundary.
 
-During a slide across a join, the mover's position also depends on the
-supporting slab. For a step, add the largest error bound of the faces
-currently supporting the mover on that side to the bounds of the mover and
-the new slab. This extra allowance applies only to a matching plane during
-that sweep. The space derives it from the current geometry after a restore.
-Keep a deliberate step comfortably above this total, especially where thick
-ground meets a thin platform.
+Rays and curved distances use only the rounding bounds. For an edge, vertex
+or pair of spheres, the distance must stay below the combined radius even
+after increasing each axis gap by its rounding bound to count as a strict
+overlap. Rays include rounded boundaries so they cannot leak through a join.
 
 For example, two boxes of width 2 centered at X = 10000 and X = 10002
-share a face. Their combined bound is about 0.002385. Moving the second
-center to 10002.001 opens a gap of just 0.0009765625 after rounding to
-`float`, so the faces still count as touching. At 10002.01 the actual gap
+share a face. Their flat contact tolerance is about 0.002446. Moving the
+second center to 10002.001 opens a gap of just 0.0009765625 after rounding
+to `float`, so the faces still count as touching. At 10002.01 the actual gap
 is 0.009765625, large enough to keep them separate.
 
 For a second example, a floor centered at Y = -9.8 with thickness 20 has
 the same intended top as a plank centered at Y = 0.1 with thickness 0.2.
-A body of height 1 stands at Y = 0.7. Crossing from the floor to the plank
-gives a vertical bound of about `(9.8 + 10 + 0.7 + 0.5 + 0.1 + 0.1) / 8388608`,
-or 0.00000253. A step of 0.001 here blocks the body.
+A body of height 1 stands at Y = 0.7. For the body and plank the vertical
+tolerance is about `(0.7 + 0.5 + 0.1 + 0.1) / 8388608 + 2/32768`, or
+0.0000612. A step of 0.001 here blocks the body.
 
 Call `StepContacts` once per increasing tick after movement. A pair touches
 when either layer requests it and the shapes meet, including a shared

@@ -15,8 +15,13 @@ internal readonly record struct CollisionShape(Vector3 Center, Vector3 Size, flo
     // A face is reconstructed from two independently rounded floats. Bound
     // the error using one float spacing at the scale of these inputs, even
     // when their difference is close to zero. The tree uses the same bound.
-    public static double Roundoff(float center, float extent) =>
+    private static double Roundoff(float center, float extent) =>
         (Math.Abs((double)center) + extent) / (1 << 23) + float.Epsilon;
+
+    // Fixed per shape so that a thick tile and its thin neighbor agree
+    // without moving a sliding body along the normal of either surface.
+    private const double FaceMargin = 1.0 / 32768;
+    public static double FaceBound(float center, float extent) => Roundoff(center, extent) + FaceMargin;
 
     private double RawGap(CollisionShape other, int axis) =>
         Math.Abs((double)Center[axis] - other.Center[axis]) - Half(other, axis);
@@ -24,12 +29,15 @@ internal readonly record struct CollisionShape(Vector3 Center, Vector3 Size, flo
     private double Error(CollisionShape other, int axis) =>
         Roundoff(Center[axis], Extent[axis]) + Roundoff(other.Center[axis], other.Extent[axis]);
 
-    private double Gap(CollisionShape other, int axis, double extra = 0)
+    private bool IsPoint => Size == default && Radius == 0;
+
+    private double Gap(CollisionShape other, int axis)
     {
         double gap = RawGap(other, axis);
         if (Size == default && other.Size == default) return gap;
         double r = (double)Radius + other.Radius;
-        return Math.Abs(gap - r) <= Error(other, axis) + extra ? r : gap;
+        double margin = IsPoint || other.IsPoint ? 0 : 2 * FaceMargin;
+        return Math.Abs(gap - r) <= Error(other, axis) + margin ? r : gap;
     }
 
     public bool Intersects(CollisionShape other, bool inclusive = false)
@@ -40,35 +48,27 @@ internal readonly record struct CollisionShape(Vector3 Center, Vector3 Size, flo
             double x = Gap(other, 0), y = Gap(other, 1), z = Gap(other, 2);
             return inclusive ? x <= 0 && y <= 0 && z <= 0 : x < 0 && y < 0 && z < 0;
         }
-        // Bound the distance to the whole rounded feature. Snapping just a
-        // single face misses edges, vertices and sphere/sphere contacts.
+        // For a ball sliding onto a box, the leading arc can cross the
+        // seam before the center projects onto the new face. A single
+        // separating plane suffices to rule out penetration there.
+        bool box = Size != default || other.Size != default;
         double sum = 0;
         for (int i = 0; i < 3; i++)
         {
             double error = Error(other, i);
-            sum += SquarePositive(RawGap(other, i) + (inclusive ? -error : error));
+            double gap = RawGap(other, i);
+            if (box && gap > 0 && Math.Abs(gap - r) <= error + 2 * FaceMargin)
+            {
+                if (!inclusive) return false;
+                if (RawGap(other, (i + 1) % 3) <= 0 && RawGap(other, (i + 2) % 3) <= 0) return true;
+            }
+            // Curved distances use only the coordinate rounding error.
+            sum += SquarePositive(gap + (inclusive ? -error : error));
         }
         return inclusive ? sum <= r * r : sum < r * r;
     }
 
     private static double SquarePositive(double x) => x <= 0 ? 0 : x * x;
-
-    public bool NearPlane(CollisionShape slab, int axis, double extra) => Gap(slab, axis, extra) == Radius;
-
-    // The center of a resting body was rounded against the *old* slab.
-    // Recover that slab's contribution from the geometry at this sweep.
-    public bool OnFace(CollisionShape wall, int axis, double extra = 0)
-    {
-        if (wall.Radius != 0 || !NearPlane(wall, axis, extra)) return false;
-        double b = RawGap(wall, (axis + 1) % 3), c = RawGap(wall, (axis + 2) % 3);
-        if (Radius == 0) return b < 0 && c < 0;
-        // A sphere may already clip the new edge just before its center
-        // projects onto the face.
-        return b <= 0 && c <= 0 || extra > 0 && Intersects(wall);
-    }
-
-    public float FaceStop(CollisionShape wall, int axis, bool positive) =>
-        Outside(wall.Center[axis], Half(wall, axis) + Radius, positive);
 
     private static float Outside(float center, double reach, bool positive)
     {
@@ -79,22 +79,32 @@ internal readonly record struct CollisionShape(Vector3 Center, Vector3 Size, flo
         return at;
     }
 
-    public bool Stop(CollisionShape wall, int axis, bool positive, float end, Vector3 support, out float at)
+    public bool OnFlatFace(CollisionShape wall, int axis) =>
+        wall.Radius == 0 && Gap(wall, axis) == Radius &&
+        RawGap(wall, (axis + 1) % 3) <= 0 && RawGap(wall, (axis + 2) % 3) <= 0;
+
+    public bool Stop(CollisionShape wall, int axis, bool positive, float end, out float at, out int plane)
     {
+        plane = -1;
         at = 0;
         int j = (axis + 1) % 3, k = (axis + 2) % 3;
         double reach = Half(wall, axis), r = (double)Radius + wall.Radius;
         if (r == 0)
         {
-            if (Gap(wall, j, support[j]) >= 0 || Gap(wall, k, support[k]) >= 0) return false;
+            if (Gap(wall, j) >= 0 || Gap(wall, k) >= 0) return false;
         }
         else
         {
             double b = RawGap(wall, j), c = RawGap(wall, k);
-            // A parallel sweep along a rounded edge is a slide if the
-            // perpendicular cross section vanishes within rounding error.
-            if (SquarePositive(b + Error(wall, j) + support[j]) +
-                SquarePositive(c + Error(wall, k) + support[k]) >= r * r) return false;
+            double y = b + Error(wall, j), z = c + Error(wall, k);
+            if (SquarePositive(y) + SquarePositive(z) >= r * r) return false;
+            // Keep the exact curved stop for an oblique approach. Only a
+            // slide along the matching plane can pass this leading edge.
+            if (wall.Radius == 0)
+            {
+                if (b > 0 && y + 2 * FaceMargin >= r) plane = j;
+                else if (c > 0 && z + 2 * FaceMargin >= r) plane = k;
+            }
             reach += Math.Sqrt(r * r - (SquarePositive(b) + SquarePositive(c)));
         }
         at = Outside(wall.Center[axis], reach, positive);
@@ -113,7 +123,7 @@ internal readonly record struct CollisionShape(Vector3 Center, Vector3 Size, flo
     public double Cast(CollisionShape moving, Vector3 delta, out Vector3 normal)
     {
         normal = default;
-        bool ray = moving.Size == default && moving.Radius == 0;
+        bool ray = moving.IsPoint;
         double r = (double)Radius + moving.Radius;
         if (moving.Intersects(this) || ray && OnSurface(moving, r)) return 0;
         if (delta == default) return double.PositiveInfinity;

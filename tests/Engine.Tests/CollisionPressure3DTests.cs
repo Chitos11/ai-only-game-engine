@@ -117,19 +117,43 @@ public sealed class CollisionPressure3DTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void AThickSupportDoesNotHideASphereOrTheOppositeFace(bool sphere)
+    [InlineData(true, .000001f, true)]
+    [InlineData(false, .000001f, false)]
+    [InlineData(false, .001f, true)]
+    public void AThickSupportDoesNotHideASphereOrTheOppositeFace(bool sphere, float step, bool blocked)
     {
         var world = new World();
         var space = Space(world);
         world.Spawn("floor").Add(new CollisionBody3D(new(0, -50, 0), "wall", new(10, 100, 10)));
-        var obstacle = sphere ? new CollisionBody3D(new(0, -.499999f, 0), "wall", radius: .5f)
-            : new CollisionBody3D(new(0, 1.499999f, 0), "wall", Vector3.One);
+        var obstacle = sphere ? new CollisionBody3D(new(0, -.5f + step, 0), "wall", radius: .5f)
+            : new CollisionBody3D(new(0, 1.5f - step, 0), "wall", Vector3.One);
         world.Spawn("obstacle").Add(obstacle);
         var p = new CollisionBody3D(new(-1, .5f, 0), "player", radius: .5f) { Velocity = Vector3.UnitX };
         world.Spawn("p").Add(p);
-        Assert.Equal("obstacle", space.Move("p", 1).Horizontal?.Entity);
+        var move = space.Move("p", 1);
+        Assert.Equal(blocked ? "obstacle" : null, move.Horizontal?.Entity);
+        if (!blocked) Assert.Equal(0, p.Center.X);
         Assert.Equal(0, space.OverlapSphere(p.Center, .5f, [], "wall"));
+    }
+
+    [Theory]
+    [InlineData(1.25f, -2f, .24998f, 1.25f)]
+    [InlineData(1.7f, -1.004f, -.25f, .2f)]
+    public void AnObliqueApproachStillStopsAtAShallowCorner(float x, float z, float dx, float dz)
+    {
+        var world = new World();
+        var space = Space(world, true);
+        space.RegisterTiles("wall", [new(Vector3.Zero, new(2))]);
+        var ball = new CollisionBody3D(new(x, 0, z), "player", radius: .5f);
+        world.Spawn("p").Add(ball);
+        for (int tick = 0; tick < (dx < 0 ? 32 : 1); tick++)
+        {
+            ball.Velocity = new(dx, 0, dz);
+            var move = space.Move("p", 1);
+            Assert.False(move.StartedOverlapping);
+            Assert.Equal(0, move.Depth?.Tile);
+            Vector3 toEdge = ball.Center - new Vector3(1, 0, -1);
+            Assert.InRange(toEdge.Length(), .499999f, .500001f);
+        }
     }
 }

@@ -53,7 +53,7 @@ public sealed partial class CollisionSpace3D
         {
             for (int i = 0; i < 3; i++)
                 center[i] = MathF.BitDecrement((float)((double)center[i] - extent[i] -
-                    CollisionShape.Roundoff(center[i], extent[i])));
+                    CollisionShape.FaceBound(center[i], extent[i])));
             return center;
         }
 
@@ -61,7 +61,7 @@ public sealed partial class CollisionSpace3D
         {
             for (int i = 0; i < 3; i++)
                 center[i] = MathF.BitIncrement((float)((double)center[i] + extent[i] +
-                    CollisionShape.Roundoff(center[i], extent[i])));
+                    CollisionShape.FaceBound(center[i], extent[i])));
             return center;
         }
 
@@ -166,10 +166,10 @@ public sealed partial class CollisionSpace3D
             }
         }
 
-        public List<Entry> Find(CollisionShape shape, Vector3 delta = default, Entry? after = null, Vector3 padding = default)
+        public List<Entry> Find(CollisionShape shape, Vector3 delta = default, Entry? after = null)
         {
             result.Clear();
-            Vector3 origin = shape.Center, end = origin + delta, extent = shape.Extent + padding;
+            Vector3 origin = shape.Center, end = origin + delta, extent = shape.Extent;
             var min = Lower(Vector3.Min(origin, end), extent);
             var max = Upper(Vector3.Max(origin, end), extent);
             bool diagonal = delta.X != 0 && delta.Y != 0 || delta.Z != 0 && (delta.X != 0 || delta.Y != 0);

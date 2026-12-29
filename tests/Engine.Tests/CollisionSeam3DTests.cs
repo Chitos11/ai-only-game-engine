@@ -196,4 +196,162 @@ public sealed class CollisionSeam3DTests
             }
         }
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CrossingOntoAThinFloorCannotPushTheMoverThroughTheCeiling(bool sphere)
+    {
+        var world = new World();
+        var space = Walls(world, true, new(new(-5, -49.9f, 0), new(10, 100, 10)),
+            new(new(5, .05f, 0), new(10, .1f, 10)), new(new(5, 1.599999f, 0), new(10, 1, 10)));
+        Vector3 start = new(-1.5f, .5999984741210938f, 0);
+        var body = sphere ? new CollisionBody3D(start, "player", radius: .5f) : new(start, "player", Vector3.One);
+        world.Spawn("p").Add(body);
+        body.Velocity = new(3, 0, 0);
+        Assert.Equal(Contact3D.None, space.Move("p", 1).Blocked);
+        Assert.Equal(start + body.Velocity, body.Center);
+        Assert.Equal(0, space.OverlapBox(body.Center, Vector3.One, [], "wall"));
+
+        body.Velocity = new(.1f, 5, 0);
+        var move = space.Move("p", 1);
+        Assert.False(move.StartedOverlapping);
+        Assert.Equal(Contact3D.Up, move.Blocked);
+        Assert.Equal(2, move.Vertical?.Tile);
+        Assert.InRange(body.Center.Y, .59999f, .60001f);
+    }
+
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 0)]
+    [InlineData(false, .000001f)]
+    [InlineData(true, .000001f)]
+    [InlineData(false, .0001f)]
+    [InlineData(true, .0001f)]
+    public void WalkThroughTightTunnelsWithMixedThicknesses(bool sphere, float gap)
+    {
+        var random = new Random(25921);
+        for (int i = 0; i < 1000; i++)
+        {
+            int forward = i % 2 == 0 ? 0 : 2;
+            int side = 2 - forward;
+            Vector3 Axes(float along, float y, float across) => forward == 0
+                ? new(along, y, across) : new(across, y, along);
+            float radius = random.Next(2, 25) / 20f;
+            float height = random.Next(-30, 31) / 10f, width = random.Next(-30, 31) / 10f;
+            var tunnel = new Box3D[8];
+            for (int face = 0; face < 4; face++)
+            {
+                // Each of the four sides alternates between a thick and a thin slab.
+                int thick = random.Next(2);
+                for (int part = 0; part < 2; part++)
+                {
+                    float depth = part == thick ? random.Next(50, 1001) / 10f : random.Next(1, 21) / 10f;
+                    float offset = (face % 2 == 0 ? -1 : 1) * (radius + gap / 2 + depth / 2);
+                    float along = part == 0 ? -5 : 5;
+                    tunnel[2 * face + part] = face < 2
+                        ? new(Axes(along, height + offset, width), Axes(10, depth, 10))
+                        : new(Axes(along, height, width + offset), Axes(10, 10, depth));
+                }
+            }
+            var world = new World();
+            var space = Walls(world, i % 4 < 2, tunnel);
+            var start = Axes(-3, height, width);
+            var body = sphere ? new CollisionBody3D(start, "player", radius: radius)
+                : new(start, "player", new(radius * 2));
+            world.Spawn("p").Add(body);
+            for (int tick = 0; tick < 96; tick++)
+            {
+                body.Velocity = Axes(4, -.5f, tick < 48 ? -.5f : .5f);
+                var move = space.Move("p", 1 / 60f);
+                if (move.StartedOverlapping || body.Velocity != Axes(4, 0, 0) ||
+                    Math.Abs(body.Center.Y - height) > gap / 2 + .00001f ||
+                    Math.Abs(body.Center[side] - width) > gap / 2 + .00001f)
+                    Assert.Fail($"Scene {i}, tick {tick}, {start}, {radius}, {body.Center}, {move}");
+            }
+            Assert.Equal(3.4f, body.Center[forward], 4);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FlatContactIncludesSmallGapsButNotAMillimeter(bool sphere)
+    {
+        var world = new World();
+        var space = Walls(world, true, new Box3D(new(0, -.5f, 0), new(4, 1, 4)));
+        var start = new Vector3(0, .50004f, 0);
+        var body = sphere ? new CollisionBody3D(start, "player", radius: .5f) : new(start, "player", Vector3.One);
+        world.Spawn("p").Add(body);
+        space.StepContacts(0);
+        Assert.Equal(TouchPhase3D.Enter, Assert.Single(space.Events.ToArray()).Phase);
+        space.Teleport("p", new(0, .501f, 0));
+        space.StepContacts(1);
+        Assert.Equal(TouchPhase3D.Exit, Assert.Single(space.Events.ToArray()).Phase);
+        body.Velocity = new(0, -.0005f, 0);
+        Assert.Equal(Contact3D.None, space.Move("p", 1).Blocked);
+    }
+
+    [Fact]
+    public void SphereSlidesOverTheIncomingTileBeforeItsCenterClearsTheJoin()
+    {
+        var world = new World();
+        var space = Walls(world, true, new(new(-1, -.5f, 0), new(2, 1, 2)),
+            new(new(1, -.49997f, 0), new(2, 1, 2)));
+        var ball = new CollisionBody3D(new(-.01f, .5f, 0), "player", radius: .5f);
+        world.Spawn("p").Add(ball);
+        ball.Velocity = new(.009f, 0, 0);
+        Assert.Null(space.CastSphere(ball.Center, .5f, Vector3.UnitX, "wall"));
+        Assert.Equal(Contact3D.None, space.Move("p", 1).Blocked);
+        Assert.True(ball.Center.X < 0);
+        Assert.Equal(0, space.OverlapSphere(ball.Center, .5f, [], "wall"));
+        ball.Velocity = new(.01f, 0, 0);
+        var move = space.Move("p", 1);
+        Assert.False(move.StartedOverlapping);
+        Assert.Equal(Contact3D.None, move.Blocked);
+        Assert.Equal(.5f, ball.Center.Y);
+    }
+
+    [Fact]
+    public void TheFlatFaceAllowanceDoesNotApplyToARoundedEdge()
+    {
+        var world = new World();
+        var space = Walls(world, true, new Box3D(new(-.5f, -.5f, 0), Vector3.One));
+        Vector3 outward = new(.6f, .8f, 0);
+        var ball = new CollisionBody3D(outward * .50001f, "player", radius: .5f);
+        world.Spawn("p").Add(ball);
+        space.StepContacts(0);
+        Assert.True(space.Events.IsEmpty);
+        Assert.Equal(1, space.OverlapSphere(outward * .49999f, .5f, [], "wall"));
+        space.Teleport("p", outward * .5f);
+        for (int tick = 1; tick <= 32; tick++)
+        {
+            ball.Velocity = -outward;
+            var move = space.Move("p", .1f);
+            Assert.False(move.StartedOverlapping);
+            Assert.Equal(Contact3D.Left | Contact3D.Down, move.Blocked);
+            Assert.InRange(ball.Center.Length(), .499999f, .500001f);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GravityDoesNotPinTheBallToAShallowTileEdge(bool alongZ)
+    {
+        Vector3 Axes(float x, float y, float z) => alongZ ? new(z, y, x) : new(x, y, z);
+        var world = new World();
+        var space = Walls(world, true, new(Axes(-1, -.5f, 0), new(2, 1, 2)),
+            new(Axes(1, -.49997f, 0), new(2, 1, 2)));
+        var ball = new CollisionBody3D(Axes(-.01f, .5f, 0), "player", radius: .5f);
+        world.Spawn("p").Add(ball);
+        for (int tick = 0; tick < 20; tick++)
+        {
+            ball.Velocity = Axes(.001f, -.1f, 0);
+            var move = space.Move("p", 1);
+            Assert.False(move.StartedOverlapping);
+            Assert.Equal(Contact3D.Down, move.Blocked);
+        }
+        Assert.Equal(.01f, ball.Center[alongZ ? 2 : 0], 5);
+    }
 }
