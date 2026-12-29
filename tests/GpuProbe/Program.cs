@@ -59,9 +59,10 @@ if (args is ["batch-cost"])
     BatchProbe.Timings();
     return;
 }
-if (args is ["window"])
+if (args is ["window"] or ["drive"])
 {
-    WindowProbe.Run();
+    WindowProbe.Drive();
+    if (args[0] == "window") WindowProbe.Run();
     return;
 }
 if (args is ["render", var directory])

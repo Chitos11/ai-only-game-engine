@@ -88,6 +88,7 @@ internal sealed class SdlControls(ControlState state)
         held.Clear();
         taps.Clear();
         captured.Clear();
+        combined.Clear();
         state.Reset();
     }
 
@@ -100,7 +101,10 @@ internal sealed class SdlControls(ControlState state)
     // Keyboard taps already wait for Update. Retain buttons released before the next tick too.
     public void BufferButtons(nint pad)
     {
-        if (pad != 0) ReadButtons(pad, taps);
+        if (pad == 0) return;
+        // Don't extend a button held at the previous tick through a subsequent release.
+        foreach (var (code, name) in Buttons)
+            if (!combined.Contains(name) && GetGamepadButton(pad, code)) taps.Add(name);
     }
 
     public void Update(nint pad)

@@ -26,6 +26,9 @@ internal sealed class SdlDrive(WindowDrive script, Func<JsonElement> inspect, ni
     // All injected event types have a window ID at the same offset in the SDL union.
     // Never accept ambient keyboard, IME, window-manager or mouse events as script input.
     const uint Source = uint.MaxValue;
+    const string BackgroundEvents = "SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS";
+    string? previousBackground;
+    bool restoreBackground;
     int index = -1, remaining;
     nint joystick, gamepad, text;
     uint device;
@@ -49,6 +52,15 @@ internal sealed class SdlDrive(WindowDrive script, Func<JsonElement> inspect, ni
     void Attach()
     {
         if (joystick != 0) return;
+        // SDL otherwise drops joystick transitions when the desktop gives another app focus.
+        // The script's own focus changes are still handled in Apply.
+        previousBackground = GetHint(BackgroundEvents);
+        if (previousBackground != "1")
+        {
+            if (!SetHintWithPriority(BackgroundEvents, "1", HintPriority.Override))
+                throw new InvalidOperationException("Cannot enable background input for the virtual gamepad.");
+            restoreBackground = true;
+        }
         var desc = new VirtualJoystickDesc
         {
             Version = (uint)Marshal.SizeOf<VirtualJoystickDesc>(), Type = JoystickType.Gamepad,
@@ -117,8 +129,14 @@ internal sealed class SdlDrive(WindowDrive script, Func<JsonElement> inspect, ni
     {
         if (step.Resize is { } size)
         {
-            if (!SetWindowSize(window, size.Width, size.Height) || !SyncWindow(window))
-                throw new InvalidOperationException(GetError());
+            bool resized = SetWindowSize(window, size.Width, size.Height) && SyncWindow(window);
+            // A successfully processed request can still be constrained by the window manager.
+            bool measured = GetWindowSize(window, out int width, out int height);
+            if (!resized || !measured || width != size.Width || height != size.Height)
+            {
+                string actual = measured ? $"{width}x{height}" : "unavailable";
+                throw new InvalidDataException($"Drive step {index + 1} resize: requested {size.Width}x{size.Height}, actual {actual}.");
+            }
             WindowEvent(EventType.WindowResized);
         }
         if (step.Focus is bool nextFocus)
@@ -183,5 +201,11 @@ internal sealed class SdlDrive(WindowDrive script, Func<JsonElement> inspect, ni
         if (gamepad != 0) CloseGamepad(gamepad);
         if (joystick != 0) CloseJoystick(joystick);
         if (device != 0) DetachVirtualJoystick(device);
+        if (restoreBackground)
+        {
+            ResetHint(BackgroundEvents);
+            if (previousBackground != null && GetHint(BackgroundEvents) != previousBackground)
+                SetHint(BackgroundEvents, previousBackground);
+        }
     }
 }

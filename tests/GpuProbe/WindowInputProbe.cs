@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using Engine.Cli;
 using Engine.Controls;
 using Engine.Gpu;
 using static SDL3.SDL;
@@ -10,6 +11,52 @@ using Engine.Windows;
 
 internal static partial class WindowProbe
 {
+    // Exercise the real SDL window and joystick without any changes to the game's code.
+    public static void Drive()
+    {
+        var size = new System.Drawing.Size(640, 400);
+        using var surface = new WindowSurface("Drive", size, false, Console.WriteLine);
+        using var pads = new Gamepads(Console.WriteLine);
+        var window = surface.Handle;
+        var failures = new List<string>();
+        Require(SetWindowMinimumSize(window, 500, 300), "set minimum window size");
+        var resize = new WindowDrive(1, [new(0), new(0, Resize: new(320, 200))]);
+        using (var drive = new SdlDrive(resize, () => default, window, size, () => null))
+        {
+            drive.Begin(0);
+            try
+            {
+                drive.Begin(0);
+                failures.Add("Silently accepted a size smaller than the window minimum");
+            }
+            catch (InvalidDataException e)
+            {
+                GetWindowSize(window, out int w, out int h);
+                Require((w, h) != (320, 200) && e.Message.Contains("step 2") &&
+                    e.Message.Contains("320x200") && e.Message.Contains($"{w}x{h}"), e.Message);
+            }
+        }
+
+        // Remove real OS focus without sending a scripted focus change.
+        Require(HideWindow(window) && SyncWindow(window), "hide driven window");
+        PumpEvents();
+        Require(GetKeyboardFocus() == 0, "expected no SDL keyboard focus");
+        const string hint = "SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS";
+        var before = GetHint(hint);
+        var pad = new WindowDrive(1, [new(1, Down: ["Pad.A"]), new(1, Focus: false)]);
+        using (var drive = new SdlDrive(pad, () => default, window, size, () => null))
+        {
+            drive.Begin(0);
+            if (!GetGamepadButton(drive.Pad, GamepadButton.South))
+                failures.Add("Lost a virtual pad press without OS focus");
+            drive.Begin(1);
+            Require(drive.Ticks == 0 && !GetGamepadButton(drive.Pad, GamepadButton.South), "scripted focus loss");
+        }
+        Require(GetHint(hint) == before, "drive leaked a gamepad hint");
+        Require(failures.Count == 0, string.Join(", ", failures));
+        Console.WriteLine("Drive focus and resize passed");
+    }
+
     static void Controls()
     {
         string path = Path.GetTempFileName();

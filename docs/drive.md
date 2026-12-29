@@ -26,6 +26,8 @@ Use the `drive` schema in `describe` and the names accepted by `input --keys`. F
 3. `pointer` moves to logical game coordinates `x` and `y`. Add `"button":"down"` or `"button":"up"` for the left button, or a signed `wheel` amount (negative scrolls down). `text` sends committed UTF-8 text to a focused field.
 4. Required `ticks` gives the number of input updates, independent of wall time. Zero pumps events without stepping. A restart can reset the game clock and the game may ignore input. Optional `tick` checks the resulting game tick. `expect` checks fields returned by `Inspect` using the comparison rules of `verify`. A mismatch exits with a one-based step number, expected value and actual value. The window closes automatically after the last step.
 
+Use `expect` to check the result. Sending `text` without an active input field or `up` for a key that is already up has no effect.
+
 See [the shop](ui.md), [text entry](text-input.md) and [the complete keyboard run](../tests/Bellwake/keyboard.json) for larger examples.
 
 ## Replay settings across a restart

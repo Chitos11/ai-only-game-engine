@@ -344,10 +344,12 @@ internal sealed partial class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TIn
                 }
             }
             int steps = drive?.Ticks ?? clock.AdvanceFrame(elapsed);
+            var pad = drive?.Pad ?? pads.Current;
+            if (steps == 0 && !redraw) input.BufferButtons(pad);
             for (int i = 0; i < steps; i++)
             {
                 if (Volatile.Read(ref stopping) != 0) return;
-                input.Update(drive?.Pad ?? pads.Current);
+                input.Update(pad);
                 if (input.State.Pressed("close"))
                 {
                     drive?.Close(Game.Tick);

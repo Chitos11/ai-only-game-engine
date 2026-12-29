@@ -21,6 +21,38 @@ subprocess.run(["dotnet", "build", "-c", "Release", "-p:AssemblyName=GpuProbe", 
 if "--build-only" in sys.argv:
     sys.exit()
 
+
+def buttons(label, steps):
+    script = project.parent / f"{label}.drive.json"
+    tape = project.parent / f"{label}.record.json"
+    script.write_text(json.dumps({"format": 1, "steps": steps}), encoding="utf-8")
+    app = ["dotnet", "bin/Release/net10.0/Bellwake.dll"]
+    result = subprocess.check_output([*app, "play", "--vsync", "false", "--drive", script, "--record", tape],
+                                     cwd=project, timeout=90)
+    live = json.loads(result)
+    fresh = json.loads(subprocess.check_output([*app, "snapshot", "--replay", tape], cwd=project, timeout=90))
+    assert live["hash"] == fresh["hash"], label
+    return live
+
+
+def tap(key):
+    return buttons("tap-" + key, [
+        {"down": [key], "ticks": 0}, {"up": [key], "ticks": 0}, {"ticks": 3, "tick": 3}
+    ])
+
+
+keyboard = tap("Enter")
+pad = tap("Pad.A")
+assert keyboard["scene"] == pad["scene"] == "quay", (keyboard["scene"], pad["scene"])
+assert keyboard["hash"] == pad["hash"]
+buttons("held", [
+    {"down": ["Pad.Start"], "ticks": 1, "expect": {"paused": True}},
+    {"ticks": 0}, {"ticks": 2, "expect": {"paused": True}},
+    {"ticks": 0}, {"up": ["Pad.Start"], "ticks": 1, "expect": {"paused": True}},
+    {"down": ["Pad.Start"], "ticks": 1, "expect": {"paused": False}}
+])
+print("Zero-tick taps and held buttons passed", flush=True)
+
 for device in ["edit", "restart", "keyboard", "pad"]:
     if device == "edit":
         args = ["dotnet", "bin/Release/net10.0/GpuProbe.dll", "play", "--vsync", "false",
