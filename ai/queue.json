@@ -2,10 +2,10 @@
   "format": 1,
   "current": {
     "id": "M4-6b",
-    "status": "ready",
-    "round": 1,
+    "status": "changes_requested",
+    "round": 2,
     "task": "ai/tasks/M4-6b.md",
-    "review": null,
+    "review": "ai/reviews/M4-6b.md",
     "branch": "engine/M4-6b",
     "base_commit": "d6a94fc3c26b38011c0428ca692e1ce8825e5704",
     "question": null
