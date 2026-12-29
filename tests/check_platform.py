@@ -331,6 +331,7 @@ PROBES = {"random": 600, "physics": 600, "camera": 600}
 
 
 def trace_cases():
+    yield "yard", 40, True
     yield "particles", 42, True
     yield "patrol", 56, True
     yield "shop", 10, True
@@ -348,7 +349,10 @@ def record(folder):
     build(probe)
     for name, tick, _ in trace_cases():
         target = folder / f"{name}.jsonl"
-        if name == "particles":
+        if name == "yard":
+            from check_pathfinding import record_paths
+            result = record_paths(target)
+        elif name == "particles":
             from check_particles import record_particles
             result = record_particles(target)
         elif name == "patrol":
@@ -384,6 +388,9 @@ def record(folder):
 
 
 def compare(before, after):
+    queries = "yard-queries.jsonl"
+    require((before / queries).read_bytes() == (after / queries).read_bytes(), "Yard path queries differ")
+    print("Yard path queries matched, including partial routes and stored walks")
     particles = "particle-frames.jsonl"
     require((before / particles).read_bytes() == (after / particles).read_bytes(), "Particle frames differ")
     print("Nine detailed particle frames matched, including paused and stopped effects")

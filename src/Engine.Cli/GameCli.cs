@@ -42,6 +42,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     public Action<ComponentRegistry>? RegisterComponents { get; init; }
     /// <summary>Optional headless collision inspection of the game at the selected tick.</summary>
     public Func<TGame, IReadOnlyDictionary<string, string>, object>? Collision { get; init; }
+    /// <summary>Optional headless path and saved walk inspection at the selected tick.</summary>
+    public Func<TGame, IReadOnlyDictionary<string, string>, object>? Pathfinding { get; init; }
     public UiProfile<TGame, TInput>? Ui { get; init; }
     /// <summary>Opt in to an expanding 2D canvas in both drawing callbacks and the CLI.</summary>
     public CanvasExpansion? Expansion { get; init; }
@@ -70,7 +72,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         {
             var result = Execute(args, diagnostics, error);
             string json = diagnostics.Serialize(result);
-            if (args.FirstOrDefault() is "frame" or "input" or "sound" or "perf" or "scene" or "images" or "particles" or "assets" or "collision" or "ui" or "translations" ||
+            if (args.FirstOrDefault() is "frame" or "input" or "sound" or "perf" or "scene" or "images" or "particles" or "assets" or "collision" or "path" or "ui" or "translations" ||
                 args.FirstOrDefault() == "validate" && result is JsonObject body && body.ContainsKey("images")) output.Write(json + "\n");
             else output.WriteLine(json);
             if (args.FirstOrDefault() == "ui" && result is JsonObject page && page["ok"]?.GetValue<bool>() == false)
@@ -262,6 +264,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         if (Ui != null)
             foreach (var name in new[] { "ui", "frame", "render" })
                 if (commands.TryGetValue(name, out var flags)) commands[name] = [.. flags, "--draft", "--text"];
+        if (Pathfinding != null)
+            commands["path"] = ["--scene", "--replay", "--ticks", "--entity", "--goal", "--max-visited", "--ignore", "--from", "--limit"];
         if (Collision != null)
             commands["collision"] = ["--scene", "--replay", "--ticks", "--entity", "--ray", "--layer", "--exclude", "--from", "--limit"];
         if (Controls != null) commands["input"] = ["--keys", "--stick", "--input"];
@@ -621,7 +625,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             var result = RunGame(game, command, options, replay?.Inputs ?? test?.Inputs ?? [], initial, diagnostics, before,
                 test, observations, perf, watch, audio);
             return list != null && result is not UiRejected &&
-                command is "ui" or "run" or "inspect" or "snapshot" or "trace" or "frame" or "scene" or "validate" or "collision"
+                command is "ui" or "run" or "inspect" or "snapshot" or "trace" or "frame" or "scene" or "validate" or "collision" or "path"
                 ? SceneQuery.WithScene(game, command, result) : result;
         }
         catch (Exception ex) when (IsGameError(ex))
@@ -852,6 +856,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         }
         Advance(ticks);
         if (command == "ui") return UiQuery.Read(ui!, game, options, State, NextInput, tape, initial);
+        if (command == "path") return Pathfinding!(game, options);
         if (command == "collision") return Collision!(game, options);
         if (command == "sound") return log!.Result(game.Tick, assetsForLog!.Music.Count > 0, export?.Finish(game.Tick));
         if (command == "frame") return FrameQuery.Read<TGame, TInput>(game, draw!, options, Images?.Load());
