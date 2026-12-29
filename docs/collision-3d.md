@@ -210,6 +210,19 @@ of those coordinates and extents as contact. Bodies can slide across the join
 and rays cannot leak through it. Keep intentional steps and gaps larger than
 the local float precision, especially far from the origin.
 
+To choose a gap or step, work along the axis that separates the two shapes.
+For each shape, take its center coordinate and its extent along that axis
+(half the box size or the sphere radius). Its error bound in world units is
+`(abs(center) + extent) / 8388608 + float.Epsilon`. Add the two bounds.
+Keep the intended gap or step comfortably above that sum at the farthest
+position in the level. For a step, include the moving body's size and center.
+
+For example, two boxes of width 2 centered at X = 10000 and X = 10002
+share a face. Their combined bound is about 0.002385. Moving the second
+center to 10002.001 opens a gap of just 0.0009765625 after rounding to
+`float`, so the faces still count as touching. At 10002.01 the actual gap
+is 0.009765625, large enough to keep them separate.
+
 Call `StepContacts` once per increasing tick after movement. A pair touches
 when either layer requests it and the shapes meet, including a shared
 boundary. Read `Events` before the next step. An old pair exits when a body
