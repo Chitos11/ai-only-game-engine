@@ -256,12 +256,15 @@ to stop pursuing. The yard's original mask allows the two to overlap.
 For a large map, add `public TickTimer Wait, Retry;` to `Guard`. Replace the
 movement code from `var status` through the local `Search` function in
 `Update` with this policy. A brief obstruction gets five ticks to clear.
-An expired wait triggers a new search. A search that hits its budget retries
-after 30 ticks. Both timers survive a save.
+An expired wait triggers a new search. If a search left the guard stopped,
+a change to either door lets it try again. A search that returns `Limit`
+retries after 30 ticks. Both timers survive a save.
 
 ```csharp
+bool terrainChanged = changed && guard.Walk.Status == WalkStatus2D.Blocked &&
+                      guard.Walk.Reason != PathFailure2D.Obstructed;
 if (guard.Walk.Status == WalkStatus2D.Idle || transition.Changed ||
-    !Paths.SameCell(guard.Walk.Goal, goal) ||
+    terrainChanged || !Paths.SameCell(guard.Walk.Goal, goal) ||
     guard.Wait.IsFinished(now) || guard.Retry.IsFinished(now))
 {
     guard.Wait = guard.Retry = default;
@@ -290,7 +293,8 @@ space.Move("guard", DeltaSeconds);
 
 `Limit` means the search ran out of visits. A route may still exist. Only
 settled cells compete for the partial path. Omit `TakeClosest()` to wait in
-place until the retry. Check `Truncated` too when the goal was already known
-to be blocked or outside the grid. For many pursuers, stagger new searches
+place until the retry. With `GoalBlocked` or `Outside`, `Truncated` means the
+search for a fallback stopped early. Leave the retry timer off in both cases.
+Search again when the target or terrain changes. For many pursuers, stagger new searches
 with `(Tick & 7) == (entity.Order & 7)`. Both values survive snapshots.
 Keep following the saved path between search slots.

@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import textwrap
 
 from check_platform import binary, build, cli, require
 
@@ -28,6 +29,42 @@ def check_copies(project):
     errors = re.findall(r"WalkCopies\.cs\((\d+),\d+\).*?\b(?:CS0206|CS1510)\b", result.stdout)
     require(result.returncode != 0 and {int(n) for n in errors} == expected,
             f"Expected six ref errors. {result.stdout[-1500:]}")
+
+
+def check_wait_policy(project, guide, target):
+    # Build the documented replacement in the same temporary starter. Keep the
+    # hero in memory for the whole replay so only a door can prompt a new plan.
+    source = project / "Program.cs"
+    code = source.read_text(encoding="utf-8")
+    section = guide.split("## Waiting and limiting work", 1)[1]
+    policy, = re.findall(r"^`{3}csharp\n(.*?)\n`{3}", section, re.M | re.S)
+    begin = code.index("        var status = guard.Walk.Status;")
+    end = code.index("\n    }\n\n    public object State()", begin)
+    code = code[:begin] + textwrap.indent(policy, "        ") + code[end:]
+    code = code.replace("public TickTimer Memory;", "public TickTimer Memory, Wait, Retry;")
+    code = code.replace("guard.Memory.Start(now, 12);", "guard.Memory.Start(now, 200);")
+    source.write_text(code, encoding="utf-8")
+    build(project, "-p:EngineHeadless=true")
+    replay = project / "data/wait.json"
+    replay.write_text(json.dumps([
+        {"ticks": 1, "input": {}},
+        {"ticks": 20, "input": {"upper": True, "lower": True}},
+        {"ticks": 60, "input": {"upper": True}},
+    ]), encoding="utf-8")
+    trace = cli(binary(project, "Yard", False), "trace", "--replay", replay, "--out", target)
+    rows = [json.loads(line) for line in target.read_bytes().splitlines()[1:-1]]
+    require([r["tick"] for r in rows] == list(range(82)), trace)
+    states = [next(e for e in r["entities"] if e["id"] == "guard")["components"] for r in rows]
+    guards = [s["yard.guard"] for s in states]
+    require(all(g["mode"]["current"] == "Chase" for g in guards[1:]), "Guard forgot the fixed goal")
+    require(all(g["searches"] == 1 for g in guards[1:7]), "Replanned during a brief obstruction")
+    require(all(g["searches"] == 2 and g["walk"]["saved"]["reason"] == "unreachable"
+                for g in guards[7:22]), "Expected one failed search while both doors were closed")
+    require(all(g["searches"] == 3 for g in guards[22:]), "Expected one new search when the lower door reopened")
+    goal = {"x": 55, "y": 15}
+    require(states[27]["engine.collision"]["center"] != goal and
+            all(s["engine.collision"]["center"] == goal for s in states[28:]), "Did not reach the hero on tick 28")
+    print("Yard: waited, unreachable at 7, replanned at 22, reached fixed goal at 28")
 
 
 def exercise_paths(tool, project, target):
@@ -78,6 +115,7 @@ def exercise_paths(tool, project, target):
     output = target.with_name("yard-queries.jsonl")
     output.write_bytes(b"".join(json.dumps(r, sort_keys=True).encode() + b"\n" for r in results))
     check_copies(project)
+    check_wait_policy(project, guide, target.with_name("yard-wait.jsonl"))
     print("Yard: patrol, chase, door detour, no route, recovery, target cells and writable fields passed")
     return trace
 

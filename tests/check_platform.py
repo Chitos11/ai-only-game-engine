@@ -398,7 +398,8 @@ def compare(before, after):
     require((before / layout).read_bytes() == (after / layout).read_bytes(), "Shop button bounds differ")
     print("Shop button bounds matched at four sizes with the dialog open and closed")
     app = binary(Path("samples/Relay"), "Relay")
-    for name, tick, required in trace_cases():
+    # The yard guide records its alternative waiting policy alongside the main replay.
+    for name, tick, required in [*trace_cases(), ("yard-wait", 81, True)]:
         file = f"{name}.jsonl"
         result = cli(app, "diff", "--before", before / file, "--after", after / file, codes=(0, 1))
         require(result["comparedTicks"] == tick + 1 and not result["conditions"], result)
