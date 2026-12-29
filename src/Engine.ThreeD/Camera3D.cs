@@ -40,6 +40,20 @@ public sealed class Camera3D
         return true;
     }
 
+    /// <summary>World ray for a point on the closed [0,width] by [0,height] viewport.</summary>
+    public (Vector3 Origin, Vector3 Direction) ScreenRay(Vector2 pixel, int width, int height)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+        if (!(pixel.X >= 0 && pixel.X <= width && pixel.Y >= 0 && pixel.Y <= height))
+            throw new ArgumentOutOfRangeException(nameof(pixel), "Expected a point inside the viewport.");
+        var projection = Matrix4x4.CreatePerspectiveFieldOfView(FieldOfView, (float)width / height, Near, Far);
+        var viewDirection = new Vector3((2 * pixel.X / width - 1) / projection.M11,
+            (1 - 2 * pixel.Y / height) / projection.M22, -1);
+        var direction = Vector3.TransformNormal(viewDirection, Matrix4x4.Transpose(_view));
+        return (Position, Vector3.Normalize(direction));
+    }
+
     internal static Vector3 Screen(Vector4 p, int width, int height) =>
         new((p.X / p.W + 1) * width * 0.5f, (1 - p.Y / p.W) * height * 0.5f, p.Z / p.W);
 }

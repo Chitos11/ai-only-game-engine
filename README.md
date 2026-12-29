@@ -34,6 +34,8 @@ Both systems support `describe`, `validate`, `run`, `verify`, `inspect`, `snapsh
 
 In games with a window use `dotnet run -- play --record round.json` to save a new v2 recording. Replay it on either system with `dotnet run -- run --replay round.json`. Keep the original scene. The bundled v1 input arrays also work. See [recording and replay](docs/hybrid.md#recording-and-replay) for the file format, compatibility checks and seed support.
 
+Try [3D collision and picking](docs/collision-3d.md) to jump onto a platform, inspect a blocked guard ray and select a door with the camera.
+
 See [top-down pathfinding](docs/pathfinding.md) for a guard that chases the player around walls. Use `path --entity guard --goal 55,15` to inspect its route and see which door blocks it.
 
 For a guard with an attack cooldown and a moving platform, see [timers, state transitions and tweens](docs/gameplay-time.md). The example uses `trace` and `inspect` to explain the timing of each attack.
@@ -160,6 +162,7 @@ $hit = "samples/Relay/data/hit.json"
 - [위에서 내려다보는 게임의 길찾기](docs/pathfinding.md) 예제에서 경비가 벽을 돌아 주인공을 쫓는다. `path --entity guard --goal 55,15`로 남은 길과 막는 문을 확인한다.
 - [타이머, 상태 전환, 트윈](docs/gameplay-time.md) 예제에서 적의 공격 대기와 발판 이동을 저장하고 `trace`와 `inspect`로 공격 시점과 대기 이유를 확인할 수 있다.
 - [2D 파티클](docs/particles.md) 예제에서 연속 타격과 횃불, 발자국에 남는 먼지를 만들고 게임을 실행한 채 모양을 바꿀 수 있다.
+- [3D 충돌과 화면 선택](docs/collision-3d.md) 예제에서 발판에 뛰어오르고, 경비의 시야를 가리는 문을 화면 좌표로 고른다.
 - [2D 충돌과 시야 검사](docs/collision-2d.md) 예제에서 `GameCli.Collision`을 연결하고 `collision --entity ID`로 접촉과 겹침을 확인하는 방법을 볼 수 있다.
 - [에셋 참조와 조회](docs/assets.md) 예제로 씬에 이미지와 소리 이름을 등록하고 `validate`로 오타를 찾는다. `assets --name NAME`으로 사용처를, `assets --entity ID`로 해당 엔티티의 에셋을 확인한다.
 - `describe`로 레벨과 입력의 구조를 JSON Schema로 조회한다. 수치 범위 등 게임 규칙은 `validate`로 확인한다. `verify`는 체크포인트마다 상태(`expect`), [화면](docs/platforms.md#verify-a-frame)(`frame`), [소리](docs/platforms.md#check-sound-requests)(`sound`) 중 하나 이상을 검사한다. 상태 배열은 길이와 순서도 검사한다. 첫 불일치가 발생하면 표준 출력에 틱, 경로, 기대값, 실제값을 기록하고 코드 1로 종료한다.

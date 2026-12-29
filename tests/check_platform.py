@@ -331,6 +331,7 @@ PROBES = {"random": 600, "physics": 600, "camera": 600}
 
 
 def trace_cases():
+    yield "dock", 26, True
     yield "yard", 40, True
     yield "particles", 42, True
     yield "patrol", 56, True
@@ -349,7 +350,10 @@ def record(folder):
     build(probe)
     for name, tick, _ in trace_cases():
         target = folder / f"{name}.jsonl"
-        if name == "yard":
+        if name == "dock":
+            from check_collision3d import record_dock
+            result = record_dock(target)
+        elif name == "yard":
             from check_pathfinding import record_paths
             result = record_paths(target)
         elif name == "particles":
@@ -388,6 +392,9 @@ def record(folder):
 
 
 def compare(before, after):
+    dock = "dock-queries.jsonl"
+    require((before / dock).read_bytes() == (after / dock).read_bytes(), "Dock collision queries differ")
+    print("Dock collision queries matched, including blockers, contacts and filtered rays")
     queries = "yard-queries.jsonl"
     require((before / queries).read_bytes() == (after / queries).read_bytes(), "Yard path queries differ")
     print("Yard path queries matched, including partial routes and stored walks")
