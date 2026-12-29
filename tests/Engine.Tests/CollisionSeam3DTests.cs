@@ -354,4 +354,43 @@ public sealed class CollisionSeam3DTests
         }
         Assert.Equal(.01f, ball.Center[alongZ ? 2 : 0], 5);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BallFollowsRoundedGridLinesAndCrossesFourTileCorners(bool mixed)
+    {
+        const float cell = .7f, top = -.2f, radius = .21f;
+        var random = new Random(1843);
+        for (int i = 0; i < 48; i++)
+        {
+            var floor = new Box3D[16];
+            for (int tile = 0; tile < floor.Length; tile++)
+            {
+                float depth = !mixed ? .4f : tile / 4 % 2 == 0
+                    ? random.Next(50, 1001) / 10f : random.Next(1, 21) / 10f;
+                // Round decimal centers independently. At x = 1.4 the two
+                // adjacent cores can both end just short of the center.
+                float x = (float)((tile % 4 + .5) * .7), z = (float)((tile / 4 + .5) * .7);
+                floor[tile] = new(new(x, top - depth / 2, z), new(cell, depth, cell));
+            }
+            var world = new World();
+            var space = Walls(world, i % 2 == 0, floor);
+            var ball = new CollisionBody3D(default, "player", radius: radius);
+            world.Spawn("p").Add(ball);
+            foreach (var (offset, diagonal) in new[] { (0f, false), (.001f, false), (cell / 4, false), (-1.05f, true) })
+            {
+                space.Teleport("p", new(1.4f + offset, top + radius, .35f));
+                for (int tick = 0; tick < 240; tick++)
+                {
+                    ball.Velocity = new(diagonal ? .525f : 0, -.3f, .525f);
+                    var move = space.Move("p", 1f / 60);
+                    if (move.StartedOverlapping || move.Blocked != Contact3D.Down)
+                        Assert.Fail($"Scene {i} offset {offset} tick {tick} at {ball.Center}: {move}");
+                }
+                Assert.Equal(2.45f, ball.Center.Z, 4);
+                if (diagonal) Assert.Equal(2.45f, ball.Center.X, 4);
+            }
+        }
+    }
 }

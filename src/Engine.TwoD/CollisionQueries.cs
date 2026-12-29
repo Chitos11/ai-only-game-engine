@@ -66,7 +66,7 @@ public sealed partial class CollisionSpace2D
             if (!Include(entry, layer, exclude)) continue;
             NarrowPhaseTests++;
             var obstacle = entry.Shape;
-            double t = obstacle.Cast(center, delta, size / 2, radius, out var normal);
+            double t = obstacle.Cast(shape, delta, out var normal);
             if (t >= nearest) continue;
             nearest = t;
             Vector2 at = new((float)(center.X + t * delta.X), (float)(center.Y + t * delta.Y));

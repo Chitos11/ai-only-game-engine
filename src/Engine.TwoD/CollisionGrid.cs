@@ -14,6 +14,12 @@ public sealed partial class CollisionSpace2D
             public readonly Dictionary<(int, int), List<Entry>> Cells = [];
 
             public int Cell(double coordinate) => (int)Math.Clamp(Math.Floor(coordinate / size), -1e9, 1e9);
+            // The other object's length is less than two cells. Allow
+            // that length twice for a tile's origin and far edge, and
+            // round outward for the stored edge and the cell key.
+            public double Fringe(double edge) =>
+                (Math.Abs(edge) + 4 * size + CollisionShape.FaceMargin) / (1 << 22) + CollisionShape.FaceMargin;
+
             public (int, int) Key(CollisionShape shape) =>
                 (Cell((shape.Left + shape.Right) / 2), Cell((shape.Top + shape.Bottom) / 2));
         }
@@ -80,14 +86,16 @@ public sealed partial class CollisionSpace2D
         public List<Entry> Find(CollisionShape shape, Vector2 delta = default, Entry? after = null)
         {
             result.Clear();
-            double left = shape.Left - shape.Radius + Math.Min(0, delta.X);
-            double top = shape.Top - shape.Radius + Math.Min(0, delta.Y);
-            double right = shape.Right + shape.Radius + Math.Max(0, delta.X);
-            double bottom = shape.Bottom + shape.Radius + Math.Max(0, delta.Y);
+            double rx = shape.Radius + shape.Error(true) + CollisionShape.FaceMargin;
+            double ry = shape.Radius + shape.Error(false) + CollisionShape.FaceMargin;
+            double left = shape.Left - rx + Math.Min(0, delta.X);
+            double top = shape.Top - ry + Math.Min(0, delta.Y);
+            double right = shape.Right + rx + Math.Max(0, delta.X);
+            double bottom = shape.Bottom + ry + Math.Max(0, delta.Y);
             foreach (var level in levels.Values)
             {
-                int x0 = level.Cell(left) - 1, x1 = level.Cell(right) + 1;
-                int y0 = level.Cell(top) - 1, y1 = level.Cell(bottom) + 1;
+                int x0 = level.Cell(left - level.Fringe(left)) - 1, x1 = level.Cell(right + level.Fringe(right)) + 1;
+                int y0 = level.Cell(top - level.Fringe(top)) - 1, y1 = level.Cell(bottom + level.Fringe(bottom)) + 1;
                 // A long ray or huge body can span billions of empty cells.
                 if (((long)x1 - x0 + 1) * ((long)y1 - y0 + 1) > 256)
                 {

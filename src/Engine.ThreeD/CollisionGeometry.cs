@@ -79,9 +79,14 @@ internal readonly record struct CollisionShape(Vector3 Center, Vector3 Size, flo
         return at;
     }
 
-    public bool OnFlatFace(CollisionShape wall, int axis) =>
-        wall.Radius == 0 && Gap(wall, axis) == Radius &&
-        RawGap(wall, (axis + 1) % 3) <= 0 && RawGap(wall, (axis + 2) % 3) <= 0;
+    public bool OnFlatFace(CollisionShape wall, int axis)
+    {
+        if (wall.Radius != 0 || Gap(wall, axis) != Radius) return false;
+        // At a shared edge, both independently rounded faces can end
+        // just short of the projected center.
+        int j = (axis + 1) % 3, k = (axis + 2) % 3;
+        return RawGap(wall, j) <= Error(wall, j) && RawGap(wall, k) <= Error(wall, k);
+    }
 
     public bool Stop(CollisionShape wall, int axis, bool positive, float end, out float at, out int plane)
     {

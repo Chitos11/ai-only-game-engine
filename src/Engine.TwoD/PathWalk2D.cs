@@ -151,17 +151,10 @@ public sealed partial class CollisionSpace2D
             var a = CollisionShape.At(from, Body.Size ?? default, Body.Radius ?? 0);
             var b = CollisionShape.At(to, Body.Size ?? default, Body.Radius ?? 0);
             CollisionTarget2D? hit = null;
-            double left = Math.Min(a.Left, b.Left), right = Math.Max(a.Right, b.Right);
-            double top = Math.Min(a.Top, b.Top), bottom = Math.Max(a.Bottom, b.Bottom);
             foreach (var wall in Nearby ?? space.grid.Find(a, to - from))
             {
                 if (wall == mover || !wall.Enabled || (mask & space.GetRule(wall.Layer).Bit) == 0) continue;
-                var obstacle = wall.Shape;
-                double dx = Math.Max(left - obstacle.Right, obstacle.Left - right);
-                double dy = Math.Max(top - obstacle.Bottom, obstacle.Top - bottom);
-                double radius = (double)a.Radius + obstacle.Radius;
-                if (dx >= radius || dy >= radius) continue;
-                if (dx > 0 && dy > 0 && dx * dx + dy * dy >= radius * radius) continue;
+                if (!a.PathIntersects(b, wall.Shape)) continue;
                 var target = wall.Target;
                 if (hit == null || Earlier(target, hit.Value)) hit = target;
             }

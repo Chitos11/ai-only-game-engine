@@ -152,6 +152,8 @@ public sealed partial class CollisionSpace2D
         history.Moves[id] = new(entry.Id.Order, result);
         return result;
 
+        bool Blocks(Entry wall) => wall != entry && wall.Enabled && (blocks & GetRule(wall.Layer).Bit) != 0;
+
         CollisionTarget2D? Sweep(bool horizontal, float amount)
         {
             if (!horizontal && amount == 0) return null;
@@ -162,15 +164,44 @@ public sealed partial class CollisionSpace2D
             if (entry.Enabled && blocks != 0)
             {
                 var path = horizontal ? new Vector2(amount, 0) : new Vector2(0, amount);
-                foreach (var wall in grid.Find(shape, path))
+                var candidates = grid.Find(shape, path);
+                bool? lower = null, upper = null;
+                foreach (var wall in candidates)
                 {
-                    if (wall == entry || !wall.Enabled || (blocks & GetRule(wall.Layer).Bit) == 0) continue;
+                    if (!Blocks(wall)) continue;
                     NarrowPhaseTests++;
                     var obstacle = wall.Shape;
                     if (original.Intersects(obstacle)) { inside = true; continue; }
-                    if (amount == 0 || !shape.Stop(obstacle, start, end, horizontal, amount > 0, out float at)) continue;
+                    if (amount == 0 || !shape.Stop(obstacle, start, end, horizontal, amount > 0, out float at, out bool lip))
+                        continue;
+                    if (lip && SlidesAlong(obstacle)) continue;
                     if (nearest == null || at != end) nearest = wall.Target;
                     end = at;
+                }
+
+                // Crossing a join under gravity is still a slide if the
+                // circle projects onto a flat face on the same side.
+                bool SlidesAlong(CollisionShape obstacle)
+                {
+                    if ((horizontal ? delta.Y : delta.X) == 0) return true;
+                    if (PositiveSide(obstacle)) return upper ??= OnFace(true);
+                    return lower ??= OnFace(false);
+                }
+
+                bool PositiveSide(CollisionShape wall) => horizontal
+                    ? wall.Top > body.Center.Y : wall.Left > body.Center.X;
+
+                bool OnFace(bool positive)
+                {
+                    foreach (var tile in candidates)
+                    {
+                        if (!Blocks(tile)) continue;
+                        var face = tile.Shape;
+                        if (PositiveSide(face) != positive) continue;
+                        NarrowPhaseTests++;
+                        if (shape.OnFlatFace(face, horizontal)) return true;
+                    }
+                    return false;
                 }
             }
             body.Center = horizontal ? new(end, body.Center.Y) : new(body.Center.X, end);

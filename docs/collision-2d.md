@@ -180,3 +180,42 @@ Omit the `Collision` hook in games that do not offer this command.
   `NarrowPhaseTests` counts detailed shape tests and `GridInsertions` counts
   entries into cells, including moves between cells. Both counters start
   fresh after a restore and have no effect on the state hash.
+
+## Choosing gaps and steps
+
+Keep a deliberate gap or step larger than the contact tolerance. Near the
+origin, a step of 0.001 blocks a sliding box or circle. Gaps and steps
+smaller than 0.0001 may be indistinguishable from contact. Allow more room
+at large coordinates.
+
+Use the axis separating the two shapes. Each shape contributes a rounding
+bound in world units.
+
+* For a body or a query shape use
+  `(abs(center) + extent) / 8388608 + float.Epsilon`. The extent is half
+  the box size on this axis or the radius of the circle.
+* For a terrain rectangle use
+  `(abs(origin) + length) / 8388608 + float.Epsilon`. Here `origin` is
+  `Rect2D.X` or `Rect2D.Y`. The bound includes the full width or height
+  because the far edge is computed from the stored corner plus the length.
+
+For flat contact the tolerance is `roundoffA + roundoffB + 2/32768`, as in
+[3D](collision-3d.md). A body can slide along a floor without being shifted
+toward the opposite wall. A circle moving along a flat face can reach the
+next tile with its leading arc before the center crosses the seam. Pushing
+into an isolated corner at an angle still stops at the arc. Curved distances
+and rays use only rounding uncertainty. A gap that a body treats as contact
+can still admit a ray.
+
+For example, an 8-pixel-high player centered at Y = 476 rests on a floor
+entity centered at Y = 980 with height 1000. Both faces meet at Y = 480.
+The tolerance is about `(476 + 4 + 980 + 500) / 8388608 + 2/32768`, or
+0.000295 pixels. A step of 0.001 pixels here is large enough to block the
+player. A terrain tile starting at Y = 480 with height 1000 contributes
+the same rounding bound as this floor entity.
+
+The walking tests cover cell sizes 0.3–3 with slab thicknesses up to 100,
+and 10–96 pixels with thicknesses up to 1000 pixels. For thicker floors,
+use `RegisterTiles` and give adjacent rectangles the same top coordinate.
+Very thick entities can round to different heights at their shared edge
+even if the intended tops match.
