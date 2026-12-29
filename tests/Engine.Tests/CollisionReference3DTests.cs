@@ -133,4 +133,45 @@ public sealed class CollisionReference3DTests
             }
         }
     }
+
+    [Fact]
+    public void CastSurvivesEntryAtAChangeOfClosestFeature()
+    {
+        var space = Space(new World(), true);
+        space.RegisterTiles("wall", [new(default, new(1.2f, 2.3f, .1f))]);
+        var hit = space.CastSphere(new(.22500002f, -3.3f, -.55f), 1.9f, new(3, 2, 4));
+        Assert.NotNull(hit);
+        Assert.Equal(.125f, hit.Value.Fraction);
+        Assert.InRange(Vector3.Distance(-Vector3.UnitY, hit.Value.Normal), 0, .000001f);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CompareRoundedFeatureTransitionsWithDistanceSearch(bool sphereMoves)
+    {
+        var random = new Random(7801);
+        float F() => random.Next(1, 40) / 10f;
+        for (int i = 0; i < 4096; ++i)
+        {
+            Vector3 half = new(F(), F(), F());
+            float radius = F();
+            // At impact X crosses the box plane. Y alone (face to edge)
+            // or Y and Z (edge to vertex) contribute to the distance.
+            var offset = i % 2 == 0 ? new Vector3(0, -1, 0) : new Vector3(0, -.6f, -.8f);
+            var at = new Vector3(half.X, -half.Y, i % 2 == 0 ? 0 : -half.Z) + offset * radius;
+            var path = new Vector3(i % 4 < 2 ? F() : -F(), 1 + F(), F());
+            var start = at - path * (random.Next(1, 8) / 8f);
+            var sphere = new Shape(start, default, radius);
+            var box = new Shape(default, half, 0);
+            var world = new World();
+            var space = Space(world);
+            world.Spawn("wall").Add((sphereMoves ? box : sphere).Body("wall"));
+            var hit = sphereMoves ? space.CastSphere(start, radius, path) : space.CastBox(default, 2 * half, -path);
+            var expected = sphere.Entry(box, path);
+            Assert.True(double.IsFinite(expected));
+            Assert.NotNull(hit);
+            Assert.InRange(Math.Abs(hit.Value.Fraction - expected), 0, .00001);
+        }
+    }
 }

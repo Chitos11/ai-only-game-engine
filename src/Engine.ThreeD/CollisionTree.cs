@@ -26,7 +26,7 @@ public sealed partial class CollisionSpace3D
                 Height = 1 + Math.Max(a.Height, b.Height);
             }
 
-            // One outward step of the center also covers a rounded stop.
+            // Use conservative bounds for both shared faces and rounded stops.
             public void Fit(CollisionShape shape)
             {
                 Min = Lower(shape.Center, shape.Extent);
@@ -52,14 +52,16 @@ public sealed partial class CollisionSpace3D
         private static Vector3 Lower(Vector3 center, Vector3 extent)
         {
             for (int i = 0; i < 3; i++)
-                center[i] = MathF.BitDecrement(MathF.BitDecrement(center[i]) - extent[i]);
+                center[i] = MathF.BitDecrement((float)((double)center[i] - extent[i] -
+                    CollisionShape.Roundoff(center[i], extent[i])));
             return center;
         }
 
         private static Vector3 Upper(Vector3 center, Vector3 extent)
         {
             for (int i = 0; i < 3; i++)
-                center[i] = MathF.BitIncrement(MathF.BitIncrement(center[i]) + extent[i]);
+                center[i] = MathF.BitIncrement((float)((double)center[i] + extent[i] +
+                    CollisionShape.Roundoff(center[i], extent[i])));
             return center;
         }
 

@@ -204,6 +204,12 @@ Use `Teleport(id, center)` for an explicit reposition. It updates the index
 and clears the last move. A disabled body never blocks or participates in
 queries and contacts. Walls can therefore open without leaving the world.
 
+When two boxes share a face, their centers and sizes can round in different
+directions. The collision space treats differences within the rounding error
+of those coordinates and extents as contact. Bodies can slide across the join
+and rays cannot leak through it. Keep intentional steps and gaps larger than
+the local float precision, especially far from the origin.
+
 Call `StepContacts` once per increasing tick after movement. A pair touches
 when either layer requests it and the shapes meet, including a shared
 boundary. Read `Events` before the next step. An old pair exits when a body
