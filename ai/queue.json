@@ -2,13 +2,13 @@
   "format": 1,
   "current": {
     "id": "M4-6",
-    "status": "needs_user",
-    "round": 3,
+    "status": "changes_requested",
+    "round": 4,
     "task": "ai/tasks/M4-6.md",
     "review": "ai/reviews/M4-6.md",
     "branch": "engine/M4-6",
     "base_commit": "872b7a37b23283c718fa739e555c7eb07eced453",
-    "question": "M4-6이 세 번 반려되었다. 3D 이동의 접촉 여유를 고정된 작은 값으로 단순하게 바꾸는 방법(ai/reviews/M4-6.md의 3회차)으로 한 번 더 진행할지 정해 달라."
+    "question": null
   },
   "next": [],
   "keep_branches": ["engine/M1-2b", "engine/M2-1"],
