@@ -46,6 +46,25 @@ public sealed class Pathfinder2D
         }
     }
 
+    // A free center may still be unreachable. Keep searching until we reach
+    // its distance or exhaust the frontier. Distance one needs no extra probes.
+    private long CloserFreeCell(CollisionSpace2D.PathProbe probe, int goal, long squared)
+    {
+        if (squared == 1) return 0;
+        int radius = (int)Math.Sqrt(squared - 1);
+        int x = goal % Columns, y = goal / Columns;
+        for (int j = Math.Max(0, y - radius); j <= Math.Min(Rows - 1, y + radius); j++)
+        for (int i = Math.Max(0, x - radius); i <= Math.Min(Columns - 1, x + radius); i++)
+        {
+            long dx = x - i, dy = y - j;
+            long distance = dx * dx + dy * dy;
+            if (distance == 0 || distance >= squared) continue;
+            var center = Center(j * Columns + i);
+            if (probe.Blocker(center, center) == null) return distance;
+        }
+        return 0;
+    }
+
     private static void RequireFinite(Vector2 point, string name)
     {
         if (!float.IsFinite(point.X) || !float.IsFinite(point.Y))
@@ -75,12 +94,14 @@ public sealed class Pathfinder2D
         RequireFinite(goal, nameof(goal));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxVisited);
         var probe = new CollisionSpace2D.PathProbe(space, id, ignore);
-        var route = walk.Saved ?? new PathWalk2D.Route();
-        walk = new(route);
+        var route = PathWalk2D.Edit(ref walk);
+        route.Start = probe.Body.Center;
+        route.Turn = -1;
+        route.Obstruction = null;
         route.Goal = goal;
         route.Points.Clear();
         route.Next = 0;
-        var here = probe.Body.Center;
+        var here = route.Start;
         int start = Index(Cell(here)), closest = -1, visited = 0;
         var target = Cell(goal);
         int finish = Index(target);
@@ -114,20 +135,39 @@ public sealed class Pathfinder2D
         CollisionTarget2D? frontier = null;
         bool truncated = false;
         double nearest = double.PositiveInfinity;
-        while (open.TryDequeue(out int current, out _))
+        int tieBound = int.MaxValue;
+        long squared = long.MaxValue, possible = long.MaxValue;
+        while (open.TryDequeue(out int current, out var priority))
         {
             ref Node node = ref nodes[current];
             if (node.Closed) continue; // A cheaper entry for the same cell was popped first.
+            // Once even a cost tie is impossible, prove that no closer center
+            // is free. Don't scan a large area around a still-distant goal.
+            if (priority.Total > tieBound && squared <= visited && squared <= possible)
+            {
+                possible = CloserFreeCell(probe, finish, squared);
+                if (possible == 0) break;
+            }
             if (visited == maxVisited) { truncated = true; break; }
             node.Closed = true;
             visited++;
             int x = current % Columns, y = current / Columns;
             // Squared cell distance minus the constant target term, even for out-of-bounds goals.
             double distance = x * (x - 2 * target.X) + y * (y - 2 * target.Y);
-            if (distance < nearest || distance == nearest && current < closest)
+            if (distance < nearest || distance == nearest && (goalBlocker == null
+                    ? current < closest
+                    : (node.Cost, current).CompareTo((nodes[closest].Cost, closest)) < 0))
             {
                 nearest = distance;
                 closest = current;
+                if (goalBlocker != null)
+                {
+                    long dx = x - finish % Columns, dy = y - finish / Columns;
+                    squared = dx * dx + dy * dy;
+                    // h = 10*max + (4 or 10)*min. By Cauchy-Schwarz this
+                    // bounds g+h for every equally close cell with g <= ours.
+                    tieBound = node.Cost + (int)Math.Sqrt((Diagonals ? 116 : 200) * squared);
+                }
             }
             if (current == finish) return Complete(PathFailure2D.None, null);
 

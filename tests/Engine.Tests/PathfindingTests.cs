@@ -39,6 +39,14 @@ public sealed class PathfindingTests(ITestOutputHelper log)
         public void Travel(Vector2 destination, float speed)
         {
             const float seconds = 1f / 60;
+            // Derive turns from the original route. A float step can reach
+            // one coordinate of an intermediate center a tick before the other.
+            static (int, int) Direction(Vector2 v) => (Math.Sign(v.X), Math.Sign(v.Y));
+            Vector2[] path = [Actor.Center, .. Walk.Remaining];
+            var turns = new Queue<Vector2>();
+            for (int i = 1; i < path.Length; i++)
+                if (i + 1 == path.Length || Direction(path[i] - path[i - 1]) != Direction(path[i + 1] - path[i]))
+                    turns.Enqueue(path[i]);
             for (int tick = 0; tick < 2000; tick++)
             {
                 var status = Space.Follow("hero", ref Walk, speed, seconds);
@@ -47,20 +55,248 @@ public sealed class PathfindingTests(ITestOutputHelper log)
                     Assert.Equal(destination, Actor.Center);
                     Assert.Equal(Vector2.Zero, Actor.Velocity);
                     Assert.True(Walk.Remaining.IsEmpty);
+                    Assert.Empty(turns);
                     return;
                 }
                 Assert.Equal(WalkStatus2D.Walking, status);
-                Vector2 old = Actor.Center, next = Walk.Remaining[0];
+                Vector2 old = Actor.Center, next = turns.Peek();
                 Assert.InRange(Actor.Velocity.Length(), 0, speed + .001f);
+                var expected = old + Actor.Velocity * seconds;
                 var moved = Space.Move("hero", seconds);
                 Assert.False(moved.StartedOverlapping);
                 Assert.NotEqual(old, Actor.Center);
                 Assert.InRange(Actor.Center.X, Math.Min(old.X, next.X), Math.Max(old.X, next.X));
                 Assert.InRange(Actor.Center.Y, Math.Min(old.Y, next.Y), Math.Max(old.Y, next.Y));
-                if (moved.Horizontal != null) Assert.Equal(next.X, Actor.Center.X);
-                if (moved.Vertical != null) Assert.Equal(next.Y, Actor.Center.Y);
+                // A legal touch can occur at an intermediate center. Move must
+                // still realize the whole requested step on both axes.
+                Assert.Equal(expected, Actor.Center);
+                if (Actor.Center == next) turns.Dequeue();
             }
             Assert.Fail("The route did not finish.");
+        }
+    }
+
+    [Theory]
+    [InlineData(120, 60, false)]
+    [InlineData(240, 60, false)]
+    [InlineData(300, 60, false)]
+    [InlineData(360, 60, false)]
+    [InlineData(420, 60, false)]
+    [InlineData(150, 10, false)]
+    [InlineData(420, 60, true)]
+    [InlineData(1500, 60, true)]
+    public void CrossesCellCentersAtTheRequestedSpeed(int speed, int rate, bool diagonal)
+    {
+        var b = new Board(Enumerable.Repeat(new string('.', 60), diagonal ? 60 : 1).ToArray())
+            .Spawn(Center(0, 0), 8, true);
+        var goal = Center(50, diagonal ? 50 : 0);
+        Assert.True(b.Plan(goal).Found);
+        float step = (float)speed / rate, seconds = 1f / rate;
+        int ticks = (int)Math.Ceiling(Vector2.Distance(b.Actor.Center, goal) / step);
+        for (int i = 0; i < ticks; i++)
+        {
+            var from = b.Actor.Center;
+            Assert.Equal(WalkStatus2D.Walking, b.Space.Follow("hero", ref b.Walk, speed, seconds));
+            Assert.Equal(from, b.Actor.Center);
+            b.Space.Move("hero", seconds);
+            float length = Vector2.Distance(from, b.Actor.Center);
+            Assert.InRange(Math.Abs(Math.Min(step, Vector2.Distance(from, goal)) - length), 0, .0001f);
+        }
+        Assert.Equal(goal, b.Actor.Center);
+        Assert.Equal(WalkStatus2D.Arrived, b.Space.Follow("hero", ref b.Walk, speed, seconds));
+        Assert.Empty(b.Walk.Remaining.ToArray());
+        log.WriteLine($"{speed} units/s at {rate} Hz, diagonal {diagonal}, {ticks} ticks");
+    }
+
+    [Fact]
+    public void ALongDiagonalClearsAnObstacleAwayFromBothMoveAxes()
+    {
+        var b = new Board(["....", "....", "#...", "...."]).Spawn(Center(0, 0), 8, true);
+        Assert.Equal(42, b.Plan(Center(3, 3)).Cost);
+        Assert.Equal(WalkStatus2D.Walking, b.Space.Follow("hero", ref b.Walk, 50, 1));
+        var move = b.Space.Move("hero", 1);
+        Assert.Null(move.Horizontal);
+        Assert.Null(move.Vertical);
+        Assert.Equal(Center(3, 3), b.Actor.Center);
+    }
+
+    [Fact]
+    public void AThickBlockedGoalCanAlsoBeProvedLocally()
+    {
+        var board = new Board(Enumerable.Repeat(new string('.', 200), 200).ToArray()).Spawn(Center(0, 0), 8, true);
+        board.World.Spawn("gate").Add(new CollisionBody2D(Center(5, 5), "door", size: new(30)));
+        var result = board.Plan(Center(5, 5), 100);
+        Assert.Equal(PathFailure2D.GoalBlocked, result.Reason);
+        Assert.False(result.Truncated);
+        Assert.Equal(Center(5, 3), result.Closest);
+        Assert.Equal(62, result.Cost);
+    }
+
+    [Fact]
+    public void ShortensOnlyTheUnsafeDiagonalStep()
+    {
+        var b = new Board(["..#.", "....", "....", "...."]).Spawn(Center(0, 0), 8, true);
+        Assert.Equal(42, b.Plan(Center(3, 3)).Cost);
+        for (int tick = 0; tick < 2; tick++)
+        {
+            Assert.Equal(WalkStatus2D.Walking, b.Space.Follow("hero", ref b.Walk, 50, 1));
+            var move = b.Space.Move("hero", 1);
+            Assert.Null(move.Horizontal);
+            Assert.Null(move.Vertical);
+            Assert.Equal(tick == 0 ? Center(1, 1) : Center(3, 3), b.Actor.Center);
+        }
+        Assert.Equal(WalkStatus2D.Arrived, b.Space.Follow("hero", ref b.Walk, 50, 1));
+    }
+
+    [Fact]
+    public void AReopenedDoorResumesAnOptedInPartialWalkWithoutLosingItsReason()
+    {
+        var b = new Board(["....#.."]).Spawn(Center(0, 0), 8, true);
+        var door = new CollisionBody2D(Center(1, 0), "door", size: new(10)) { Enabled = false };
+        b.World.Spawn("gate").Add(door);
+        Assert.Equal(PathFailure2D.Unreachable, b.Plan(Center(6, 0)).Reason);
+        Assert.Equal(WalkStatus2D.Blocked, b.Space.Follow("hero", ref b.Walk, 10, 1));
+        b.Walk.TakeClosest();
+        door.Enabled = true;
+        Assert.Equal(WalkStatus2D.Blocked, b.Space.Follow("hero", ref b.Walk, 10, 1));
+        Assert.Equal(PathFailure2D.Obstructed, b.Walk.Reason);
+        Assert.Equal("gate", b.Walk.Blocker?.Entity);
+        Assert.Equal(Vector2.Zero, b.Actor.Velocity);
+        door.Enabled = false;
+        Assert.Equal(WalkStatus2D.Walking, b.Space.Follow("hero", ref b.Walk, 10, 1));
+        Assert.Equal(PathFailure2D.Unreachable, b.Walk.Reason);
+        Assert.Equal(0, b.Walk.Blocker?.Tile);
+        b.Travel(Center(3, 0), 120);
+    }
+
+    private sealed class Hall : Simulation<int>
+    {
+        private readonly Pathfinder2D finder = new(40, 1, 10);
+        public Hall() : base(60)
+        {
+            CollisionSpace2D.Register(Components);
+            Components.Register<Guard>("demo.guard");
+            CollisionSpace2D.Create(World, new CollisionLayer2D("unit", ["unit"], []));
+            World.Spawn("front").Add(new CollisionBody2D(Center(2, 0), "unit", radius: 4)).Add(new Guard());
+            World.Spawn("rear").Add(new CollisionBody2D(Center(0, 0), "unit", radius: 4)).Add(new Guard());
+        }
+
+        protected override void Update(int input)
+        {
+            var space = CollisionSpace2D.For(World);
+            Walk("front", 30, 60);
+            Walk("rear", 28, 90);
+
+            void Walk(string id, int x, int speed)
+            {
+                ref var walk = ref World.Find(id).Get<Guard>().Walk;
+                if (Tick == 0) Assert.True(finder.Find(space, id, Center(x, 0), ref walk, ignore: ["unit"]).Found);
+                space.Follow(id, ref walk, speed, DeltaSeconds);
+                space.Move(id, DeltaSeconds);
+            }
+        }
+    }
+
+    [Fact]
+    public void RearWalkerWaitsAndCatchesUpWithOneSearchEvenAfterRestore()
+    {
+        var game = new Hall();
+        var body = game.World.Find("rear").Get<CollisionBody2D>();
+        var rear = game.World.Find("rear").Get<Guard>();
+        Hall? copy = null;
+        int waits = 0;
+        for (int i = 0; i < 310; i++)
+        {
+            float previous = body.Center.X;
+            game.Step(0);
+            copy?.Step(0);
+            Assert.InRange(body.Center.X, previous, 285);
+            if (rear.Walk.Status == WalkStatus2D.Blocked)
+            {
+                waits++;
+                Assert.Equal(PathFailure2D.Obstructed, rear.Walk.Reason);
+                Assert.Equal("front", rear.Walk.Blocker?.Entity);
+                Assert.Equal(Vector2.Zero, body.Velocity);
+                if (copy == null)
+                {
+                    copy = new Hall();
+                    copy.RestoreSnapshot(game.SaveSnapshot());
+                }
+            }
+            if (copy != null) Assert.Equal(game.StateHash(), copy.StateHash());
+        }
+        Assert.True(waits > 1);
+        Assert.Equal(Center(28, 0), body.Center);
+        Assert.Equal(WalkStatus2D.Arrived, rear.Walk.Status);
+        Assert.Null(rear.Walk.Blocker);
+        Assert.Equal(PathFailure2D.None, rear.Walk.Reason);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStaleCopyFailsOnUseAndSaveWithRecoveryAdvice(bool otherEntity)
+    {
+        var game = new Chase();
+        var target = otherEntity ? game.World.Spawn("other").Add(new Guard()).Get<Guard>() : game.Unit;
+        var space = CollisionSpace2D.For(game.World);
+        ref var walk = ref game.Unit.Walk;
+        game.Finder.Find(space, "hero", Center(4, 1), ref walk);
+        target.Other = walk;
+        game.Step(0);
+        var error = Assert.Throws<InvalidDataException>(() => game.SaveSnapshot());
+        Assert.Contains("PathWalk2D", error.Message);
+        Assert.Contains("default", error.Message);
+        Assert.Throws<InvalidOperationException>(() => space.Follow("hero", ref target.Other, 25, .1f));
+        Assert.Throws<InvalidOperationException>(() => target.Other.Status);
+        target.Other = default;
+        game.SaveSnapshot();
+        target.Other = walk;
+        space.Follow("hero", ref walk, 25, .1f);
+        Assert.Throws<InvalidDataException>(() => game.SaveSnapshot());
+        Assert.Throws<InvalidOperationException>(() => game.Finder.Find(space, "hero", Center(1, 1), ref target.Other));
+    }
+
+    [Fact]
+    public void BlockedNearbyGoalNeedsOnlyALocalSearch()
+    {
+        var board = new Board(Enumerable.Repeat(new string('.', 200), 200).ToArray()).Spawn(Center(0, 0), 8, true);
+        board.World.Spawn("player").Add(new CollisionBody2D(Center(3, 3), "unit", radius: 4));
+        for (int i = 0; i < 2; i++)
+        {
+            long start = Stopwatch.GetTimestamp();
+            var result = board.Plan(Center(3, 3));
+            double ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            Assert.Equal(PathFailure2D.GoalBlocked, result.Reason);
+            Assert.Equal("player", result.Blocker?.Entity);
+            Assert.False(result.Truncated);
+            Assert.Equal(Center(3, 2), result.Closest);
+            Assert.Equal(38, result.Cost);
+            Assert.InRange(result.Visited, 1, 100);
+            if (i == 1) log.WriteLine($"Nearby goal, {result.Visited} visits, {ms:F3} ms");
+        }
+    }
+
+    [Fact]
+    public void BlockedGoalsMatchExhaustiveDistanceCostAndRowOrder()
+    {
+        var rng = new Random(913);
+        for (int i = 0; i < 400; i++)
+        {
+            int size = rng.Next(4, 16);
+            var cells = Layout(rng, size, rng.Next(5, 50));
+            int x = rng.Next(1, size), y = rng.Next(1, size);
+            cells[y] = cells[y].Remove(x, 1).Insert(x, "#");
+            var costs = Dijkstra(cells, i % 2 == 0);
+            int closest = Enumerable.Range(0, costs.Length).Where(k => costs[k] != int.MaxValue)
+                .OrderBy(k => Math.Pow(k % size - x, 2) + Math.Pow(k / size - y, 2))
+                .ThenBy(k => costs[k]).ThenBy(k => k).First();
+            var b = new Board(cells, i % 2 == 0).Spawn(Center(0, 0));
+            var result = b.Plan(Center(x, y));
+            Assert.Equal(PathFailure2D.GoalBlocked, result.Reason);
+            Assert.False(result.Truncated);
+            Assert.Equal(Center(closest % size, closest / size), result.Closest);
+            Assert.Equal(costs[closest], result.Cost);
         }
     }
 
@@ -79,7 +315,7 @@ public sealed class PathfindingTests(ITestOutputHelper log)
 
     // Independent uniform tile oracle. A cell-sized box may move diagonally
     // only if both adjacent orthogonal cells and the destination are empty.
-    private static int Dijkstra(string[] rows, bool diagonals)
+    private static int[] Dijkstra(string[] rows, bool diagonals)
     {
         int width = rows[0].Length, height = rows.Length;
         var cost = Enumerable.Repeat(int.MaxValue, width * height).ToArray();
@@ -89,7 +325,6 @@ public sealed class PathfindingTests(ITestOutputHelper log)
         while (next.TryDequeue(out int id, out int d))
         {
             if (d != cost[id]) continue;
-            if (id == cost.Length - 1) return d;
             int x = id % width, y = id / width;
             for (int i = Math.Max(x - 1, 0); i <= Math.Min(x + 1, width - 1); ++i)
             for (int j = Math.Max(y - 1, 0); j <= Math.Min(y + 1, height - 1); ++j)
@@ -102,7 +337,7 @@ public sealed class PathfindingTests(ITestOutputHelper log)
                 next.Enqueue(k, alt);
             }
         }
-        return -1;
+        return cost;
     }
 
     private static string[] Layout(Random rng, int n, int chance)
@@ -130,8 +365,8 @@ public sealed class PathfindingTests(ITestOutputHelper log)
             bool diagonals = i % 2 == 0;
             var board = new Board(rows, diagonals).Spawn(Center(0, 0));
             var path = board.Plan(Center(n - 1, n - 1));
-            int expected = Dijkstra(rows, diagonals);
-            Assert.Equal(expected, path.Found ? path.Cost : -1);
+            int expected = Dijkstra(rows, diagonals)[^1];
+            Assert.Equal(expected == int.MaxValue ? -1 : expected, path.Found ? path.Cost : -1);
             if (path.Found) reachable++;
         }
         Assert.InRange(reachable, 100, 350);
@@ -233,6 +468,10 @@ public sealed class PathfindingTests(ITestOutputHelper log)
         Assert.Equal(1, fail.Visited);
         Assert.Equal(Center(1, 0), fail.Closest);
         fail = b.Plan(Center(2, 0), 1);
+        Assert.False(fail.Truncated);
+        Assert.Equal(PathFailure2D.GoalBlocked, fail.Reason);
+        var distant = new Board(["..#"]).Spawn(Center(0, 0));
+        fail = distant.Plan(Center(2, 0), 1);
         Assert.True(fail.Truncated);
         Assert.Equal(PathFailure2D.GoalBlocked, fail.Reason);
         Assert.Equal(0, b.Plan(new(11, 8)).Cost);
@@ -284,7 +523,7 @@ public sealed class PathfindingTests(ITestOutputHelper log)
         Assert.Equal(WalkStatus2D.Walking, board.Space.Follow("second", ref other, 100, 1));
         Assert.Equal(Center(3, 1), companion.Center);
         board.Space.Move("second", 1);
-        Assert.Equal(Center(2, 1), companion.Center);
+        Assert.Equal(Center(0, 1), companion.Center);
     }
 
     [Fact]
@@ -337,6 +576,7 @@ public sealed class PathfindingTests(ITestOutputHelper log)
     private sealed class Guard
     {
         public PathWalk2D Walk;
+        public PathWalk2D Other;
     }
 
     private sealed class Chase : Simulation<int>
@@ -484,7 +724,8 @@ public sealed class PathfindingTests(ITestOutputHelper log)
             world.Spawn(ids[i]).Add(new CollisionBody2D(Center(0, i), "player", radius: 4));
         }
         string[] ignore = ["player"];
-        foreach (var (count, blocked) in new[] { (1, false), (1, true), (100, false) })
+        foreach (var (count, blocked, budget) in new[]
+            { (1, false, int.MaxValue), (1, true, int.MaxValue), (1, true, 500), (100, false, int.MaxValue) })
         {
             barrier.Enabled = blocked;
             int visited = 0;
@@ -495,13 +736,14 @@ public sealed class PathfindingTests(ITestOutputHelper log)
                 long start = Stopwatch.GetTimestamp();
                 for (int i = 0; i < count; i++)
                 {
-                    var path = finder.Find(space, ids[i], goal, ref walks[i], ignore: ignore);
-                    valid &= path.Found != blocked;
+                    var path = finder.Find(space, ids[i], goal, ref walks[i], budget, ignore);
+                    valid &= path.Reason == (budget == 500 ? PathFailure2D.Limit :
+                        blocked ? PathFailure2D.Unreachable : PathFailure2D.None);
                     visited += path.Visited;
                 }
                 double elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
                 Assert.True(valid);
-                Assert.Equal(blocked ? 20000 : count * 200, visited);
+                Assert.Equal(blocked ? Math.Min(20000, budget) : count * 200, visited);
                 if (pass == 1) log.WriteLine($"{count} units, barrier {blocked}, {visited} visits, {elapsed:F3} ms");
             }
         }

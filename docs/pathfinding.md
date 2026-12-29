@@ -216,21 +216,81 @@ finds no path returns `ok: true` and `found: false`. For a standalone
   means the body overlaps something or cannot align safely. `outside` covers
   either endpoint. An invalid start has no closest cell. With `goalBlocked`,
   `outside` at the goal, or `unreachable`, the walk stops with a route to the
-  reachable cell nearest the goal cell by squared grid distance, then row
-  and column. `Cost` is the cost to that cell. On `limit`, only settled cells
-  compete. `Truncated` also flags a partial search if a blocked or outside
-  goal was already known. Call `walk.TakeClosest()` to walk a nonempty
-  fallback, or leave the actor stopped. The original search reason stays visible.
+  reachable cell nearest the goal cell by squared grid distance. For a blocked
+  goal, prefer the cheaper route at the same distance. Break remaining ties
+  by row, then column. `Cost` is the cost to that cell. Once no equally close
+  cell can improve the result and every closer center is blocked, A* can stop.
+  It checks nearby centers for clearance only when the squared distance fits
+  in the number of visits already made.
 - Give each actor its own default `PathWalk2D` field. Pass writable storage
-  by `ref`, using `World.ForEach` for struct components. Copies of a started
-  walk share storage. Read `Remaining` before the next mutation. The world
-  saves the route, cursor, original goal and stop reason. The search queue
-  and collision index are transient. The search and walk reuse buffers up
-  to their warmed capacities. The rules need only Engine.Core and Engine.TwoD.
+  by `ref`, using `World.ForEach` for struct components. Read `Remaining`
+  before the next mutation. Updating a walk invalidates older copies of it.
+  Reading or saving a stale copy raises an error. Reset that field to
+  `default` and call `Find` separately. The world saves the start, goal,
+  waypoints, cursor, search result and any current obstruction. The search
+  queue, collision index and cached turn are transient. Buffers are reused
+  up to their warmed capacities. The rules need only Engine.Core and Engine.TwoD.
 - Call `Follow` with positive world units per second and a positive tick
-  duration. It sets velocity toward at most one waypoint per tick. Use the
-  same duration in `Move`. A new obstruction stops the walk before an unsafe
-  step, including bodies ignored only during planning. The game chooses
-  whether to plan again. To spread work over eight ticks, test
-  `(Tick & 7) == (entity.Order & 7)` before comparing cells and searching.
-  Both values survive snapshots. Keep following the old path until that slot.
+  duration. Use the same duration in `Move`. On straight and diagonal runs,
+  a tick can pass several centers at the requested speed. The step ends at
+  the next turn or destination if it would go farther. `Follow` checks the
+  actual X then Y sweeps. When a longer step would hit an obstacle, the guard
+  tries a shorter step to the next center.
+  The next `Follow` advances the cursor and reports arrival after `Move`.
+
+## Waiting and limiting work
+
+The yard guard immediately seeks a detour when a door shuts. For a moving
+obstacle, keep calling `Follow` on the same walk. While the step is unsafe,
+it returns `Blocked`, sets velocity to zero and reports `Obstructed` and the
+current `Blocker`. It resumes when the step clears. A failed search stays
+stopped until the game requests a new path or calls `TakeClosest()` on a
+nonempty partial path.
+
+If guards block the hero's layer, pass `ignore: ["hero"]` to plan toward the
+hero's cell. This excludes every body on that layer during the search.
+`Follow` and `Move` still obey the guard's collision mask. The guard stops
+before a step that would overlap the hero. Use attack range to decide when
+to stop pursuing. The yard's original mask allows the two to overlap.
+
+For a large map, add `public TickTimer Wait, Retry;` to `Guard`. Replace the
+movement code from `var status` through the local `Search` function in
+`Update` with this policy. A brief obstruction gets five ticks to clear.
+An expired wait triggers a new search. A search that hits its budget retries
+after 30 ticks. Both timers survive a save.
+
+```csharp
+if (guard.Walk.Status == WalkStatus2D.Idle || transition.Changed ||
+    !Paths.SameCell(guard.Walk.Goal, goal) ||
+    guard.Wait.IsFinished(now) || guard.Retry.IsFinished(now))
+{
+    guard.Wait = guard.Retry = default;
+    guard.Searches++;
+    var plan = Paths.Find(space, "guard", goal, ref guard.Walk,
+        maxVisited: 500, ignore: ["hero"]);
+    if (plan.Reason == PathFailure2D.Limit)
+    {
+        guard.Retry.Start(now, 30);
+        if (!guard.Walk.Remaining.IsEmpty) guard.Walk.TakeClosest();
+    }
+}
+
+space.Follow("guard", ref guard.Walk, 100, DeltaSeconds);
+if (guard.Walk.Reason == PathFailure2D.Obstructed)
+{
+    if (!guard.Wait.Started)
+    {
+        guard.Interruptions++;
+        guard.Wait.Start(now, 5);
+    }
+}
+else guard.Wait = default;
+space.Move("guard", DeltaSeconds);
+```
+
+`Limit` means the search ran out of visits. A route may still exist. Only
+settled cells compete for the partial path. Omit `TakeClosest()` to wait in
+place until the retry. Check `Truncated` too when the goal was already known
+to be blocked or outside the grid. For many pursuers, stagger new searches
+with `(Tick & 7) == (entity.Order & 7)`. Both values survive snapshots.
+Keep following the saved path between search slots.
