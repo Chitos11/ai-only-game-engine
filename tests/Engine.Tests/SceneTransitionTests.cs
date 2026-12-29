@@ -91,7 +91,7 @@ public sealed class SceneTransitionTests(ITestOutputHelper log)
     [Theory]
     [InlineData(null)]
     [InlineData("a")]
-    public void WatchReplaysTheLatestListAndEveryRoomAsOneRecording(string? start)
+    public async Task WatchReplaysTheLatestListAndEveryRoomAsOneRecording(string? start)
     {
         using var files = new Rooms();
         string list = files.Write("list.json", """
@@ -112,19 +112,13 @@ public sealed class SceneTransitionTests(ITestOutputHelper log)
         foreach (int input in inputs) { game.Step(input); watch.Recording.Append(input); }
         Assert.Equal("b", game.Scene);
         long time = 0;
-        void Edit(string name, string text, bool ok = true)
+        async Task Edit(string name, string text, bool ok = true)
         {
             var current = game;
             var tape = watch.Recording;
             files.Write(name, text);
             output.GetStringBuilder().Clear();
-            var limit = Stopwatch.StartNew();
-            while (output.GetStringBuilder().Length == 0)
-            {
-                Assert.True(limit.Elapsed < TimeSpan.FromSeconds(10));
-                watch.Pump(time += 150, (g, _) => game = g);
-                Thread.Sleep(1);
-            }
+            await SceneWatchTests.PumpUntilOutput(output, () => watch.Pump(time += 150, (g, _) => game = g));
             var result = JsonNode.Parse(output.ToString())!;
             Assert.Equal(ok, (bool)result["ok"]!);
             Assert.Contains(name, result["changedFiles"]!.ToString());
@@ -143,18 +137,18 @@ public sealed class SceneTransitionTests(ITestOutputHelper log)
             Assert.Equal(expected.StartScene, watch.Metadata.StartScene);
             Assert.Equal(inputs.Length, watch.Recording.Ticks);
         }
-        Edit("a.json", Room(7, "b"));
-        Edit("b.json", Room(9, "b"));
-        Edit("a.json", Room(7, "typo"), false);
-        Edit("a.json", Room(8, "b"));
+        await Edit("a.json", Room(7, "b"));
+        await Edit("b.json", Room(9, "b"));
+        await Edit("a.json", Room(7, "typo"), false);
+        await Edit("a.json", Room(8, "b"));
         files.Write("c.json", Room(12, "a"));
-        Edit("list.json", """{"format":1,"start":"c","scenes":{"a":"a.json","b":"b.json","c":"c.json"}}""");
+        await Edit("list.json", """{"format":1,"start":"c","scenes":{"a":"a.json","b":"b.json","c":"c.json"}}""");
         Assert.Equal(start == null ? "a" : "b", game.Scene);
-        Edit("c.json", Room(4, "b"));
-        Edit("list.json", """{"format":1,"start":"b","scenes":{"b":"b.json","c":"missing.json"}}""", false);
-        Edit("list.json", """{"format":1,"start":"b","scenes":{"b":"b.json","c":"c.json"}}""", start == null);
+        await Edit("c.json", Room(4, "b"));
+        await Edit("list.json", """{"format":1,"start":"b","scenes":{"b":"b.json","c":"missing.json"}}""", false);
+        await Edit("list.json", """{"format":1,"start":"b","scenes":{"b":"b.json","c":"c.json"}}""", start == null);
         if (start != null)
-            Edit("list.json", """{"format":1,"start":"b","scenes":{"a":"a.json","b":"b.json"}}""");
+            await Edit("list.json", """{"format":1,"start":"b","scenes":{"a":"a.json","b":"b.json"}}""");
         Assert.Equal("b", game.Scene);
         string path = files.PathOf("record.json");
         using (var file = File.Create(path))

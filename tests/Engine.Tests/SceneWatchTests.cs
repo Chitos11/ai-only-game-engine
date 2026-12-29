@@ -381,8 +381,21 @@ public class SceneWatchTests(ITestOutputHelper log) : IDisposable
         Assert.Equal(game.StateHash(), CourierGame.Resume(edited, game.Save(watch.Recording), out _).StateHash());
     }
 
+    // WatchFiles queues each read on the thread pool. Yield the test worker
+    // between polls so reads can finish even when all other workers are busy.
+    internal static async Task PumpUntilOutput(StringWriter output, Action pump)
+    {
+        var timeout = Stopwatch.StartNew();
+        while (output.GetStringBuilder().Length == 0)
+        {
+            Assert.True(timeout.Elapsed < TimeSpan.FromSeconds(10), "No watch result");
+            pump();
+            await Task.Delay(1);
+        }
+    }
+
     [Fact]
-    public void InvalidScenesReportDetailsOnceAndPlayContinues()
+    public async Task InvalidScenesReportDetailsOnceAndPlayContinues()
     {
         File.WriteAllText(FileName, Scene(120));
         var errors = new StringWriter();
@@ -392,8 +405,8 @@ public class SceneWatchTests(ITestOutputHelper log) : IDisposable
         {
             var hash = game.StateHash();
             File.WriteAllText(FileName, bad);
-            Until(watch, Replace, () => errors.GetStringBuilder().Length > 0);
-            for (int i = 0; i < 12; i++) { watch.Pump(now += 150, Replace); Thread.Sleep(1); }
+            await PumpUntilOutput(errors, () => watch.Pump(now += 150, Replace));
+            for (int i = 0; i < 12; i++) { watch.Pump(now += 150, Replace); await Task.Delay(1); }
             var failure = JsonNode.Parse(errors.ToString())!;
             Assert.False(failure["ok"]!.GetValue<bool>());
             Assert.NotEmpty(failure["errors"]!.AsArray());
@@ -403,7 +416,7 @@ public class SceneWatchTests(ITestOutputHelper log) : IDisposable
             errors.GetStringBuilder().Clear();
         }
         File.WriteAllText(FileName, Scene(50));
-        Until(watch, Replace, () => errors.GetStringBuilder().Length > 0);
+        await PumpUntilOutput(errors, () => watch.Pump(now += 150, Replace));
         Assert.Equal(50, game.Goal);
         Assert.Equal(2, game.X);
     }
