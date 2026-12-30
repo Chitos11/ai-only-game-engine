@@ -69,6 +69,10 @@ internal abstract record Segment(string Scene, bool RequestedVsync)
 internal sealed record MemoryTrial(string Scene, int SecondMs = 1000) : Segment(Scene, false)
 {
     readonly List<double> initial = [], final = [];
+    readonly List<long> times = [];
+    long lastMs;
+    internal IReadOnlyList<long> WindowTimesMs => times;
+    internal long MaxGapMs { get; private set; }
     public int DurationMs => 10 * SecondMs;
     public double? InitialBytes { get; private set; }
     public double? FinalBytes { get; private set; }
@@ -78,12 +82,19 @@ internal sealed record MemoryTrial(string Scene, int SecondMs = 1000) : Segment(
 
     public void Record(long ms, long bytes)
     {
+        if (ms < 0 || ms >= DurationMs) return;
+        MaxGapMs = Math.Max(MaxGapMs, ms - lastMs);
+        lastMs = ms;
         if (ms >= 2 * SecondMs && ms < 3 * SecondMs) initial.Add(bytes);
-        if (ms >= 9 * SecondMs && ms < DurationMs) final.Add(bytes);
+        else if (ms >= 9 * SecondMs) final.Add(bytes);
+        else return;
+        times.Add(ms);
     }
 
     public void Finish()
     {
+        // Include late startup and the unsampled tail when diagnosing starvation.
+        MaxGapMs = Math.Max(MaxGapMs, DurationMs - lastMs);
         InitialBytes = Stats.Of(initial)?.Median;
         FinalBytes = Stats.Of(final)?.Median;
         if (InitialSamples < 3 || FinalSamples < 3) Reason ??= "Insufficient working set samples";

@@ -173,6 +173,9 @@ internal sealed class Measure(Results result) : IDisposable
             sampler.GetAwaiter().GetResult();
         }
         trial.Finish();
+        if (result.Quick || trial.InitialSamples < 3 || trial.FinalSamples < 3)
+            Console.WriteLine($"Memory samples {trial.Scene} initial={trial.InitialSamples} final={trial.FinalSamples} " +
+                $"maxGapMs={trial.MaxGapMs} timesMs=[{string.Join(",", trial.WindowTimesMs)}]");
     }
 
     void Sample(Trial trial, Process process, bool cover = false)

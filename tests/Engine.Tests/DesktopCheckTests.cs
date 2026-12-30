@@ -99,6 +99,28 @@ public class DesktopCheckTests
     }
 
     [Fact]
+    public void MemoryDiagnosticsIncludeBoundaryGapsAndBothSampleWindows()
+    {
+        var trial = new MemoryTrial("Skyway", 100);
+        foreach (long ms in new long[] { 135, 205, 244, 299, 300, 436, 580, 706, 811, 910, 975 })
+            trial.Record(ms, 100);
+        trial.Finish();
+        Assert.Equal("Insufficient working set samples", trial.Reason);
+        Assert.Equal(3, trial.InitialSamples);
+        Assert.Equal(2, trial.FinalSamples);
+        Assert.Equal(144, trial.MaxGapMs);
+        Assert.Equal([205L, 244, 299, 910, 975], trial.WindowTimesMs);
+
+        var late = new MemoryTrial("Skyway", 100);
+        late.Record(380, 100);
+        late.Record(505, 100);
+        late.Finish();
+        Assert.Equal(495, late.MaxGapMs);
+        Assert.Equal(0, late.InitialSamples);
+        Assert.Equal(0, late.FinalSamples);
+    }
+
+    [Fact]
     public void MissingMemoryWindowCannotBeGraded()
     {
         var run = new MemoryTrial("alternating") { Vsync = false };

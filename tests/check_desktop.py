@@ -18,6 +18,9 @@ def run(*args, answers=None, cwd=Path("."), messages=()):
     command = ["run", "--project", "tests/DesktopCheck", "-c", "Release", "--no-build", "--"] if cwd == Path(".") else [app]
     result = subprocess.run(["dotnet", *command, *args], cwd=cwd,
                             input=answers, encoding="utf-8", errors="replace", capture_output=True, timeout=180)
+    for line in result.stdout.splitlines():
+        if line.startswith("Memory samples "):
+            print(line, flush=True)
     if result.returncode:
         raise RuntimeError(result.stdout[-800:] + result.stderr[-800:])
     [path] = set(cwd.glob("desktop-check-*.json")) - before
