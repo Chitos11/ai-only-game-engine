@@ -15,9 +15,18 @@ func _ready():
 
 func begin():
     tick = 0
+    var path = "user://game.save"
+    if trial:
+        path = "user://trial-%s.save" % ResourceUID.create_id()
+        # JSON numbers arrive as floats. Array membership uses type-sensitive equality.
+        requests[0].restarts = requests[0].restarts.map(func(n): return int(n))
+    requests[0].start.savepath = ProjectSettings.globalize_path(path)
+    create_game(requests[0].start)
+
+func create_game(initial):
     game = preload("res://Game.gd").new()
     add_child(game)
-    game.start(requests[0].start)
+    game.start(initial)
 
 func _physics_process(_delta):
     if trial and tick == requests[0].steps.size():
@@ -31,6 +40,9 @@ func _physics_process(_delta):
         else:
             begin()
         return
+    if trial and tick in requests[0].restarts:
+        game.free()
+        create_game({"savepath":requests[0].start.savepath})
     var input = requests[0].steps[tick] if trial else game.controls(tick + 1)
     var state = game.step(input)
     if trial:

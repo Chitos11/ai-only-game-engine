@@ -393,6 +393,9 @@ jobs:
           - group: isolated-engine
             suite: check_measure.py
             tests: Sandbox.test_engine
+          - group: make-engine
+            suite: check_make.py
+            tests: Calibration.test_engine_commands Calibration.test_field_names
           - group: make-idle
             suite: check_make.py
             tests: Calibration.test_idle
@@ -426,6 +429,13 @@ jobs:
             sudo apt-get install -y --no-install-recommends bubblewrap
           fi
           bwrap --version
+      - name: Supply software Vulkan for the isolated starter
+        if: matrix.group == 'make-engine'
+        run: |
+          if ! compgen -G '/usr/share/vulkan/icd.d/lvp_icd*.json'; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
+          fi
       - name: Calibrate headless tasks with scripted answers
         run: |
           if [[ "${{ matrix.group }}" == "isolation" ]]; then

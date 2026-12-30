@@ -1,4 +1,6 @@
 ACTION2D-NOTICES.txt
+ACTION2D.md
+AGENTS.md
 Bridge.cs
 Directory.Build.props
 ENGINE-LICENSE.txt
@@ -8,7 +10,18 @@ LICENSE-NVorbis.txt
 LICENSE-SDL.txt
 LICENSE-SDL3-CS.txt
 LICENSE-SDL_ttf.txt
+Program.Windows.cs
+Program.cs
+REPORTING.md
 THIRD-PARTY-NOTICES.txt
+data/cases.json
+data/fonts.json
+data/fonts/LICENSE
+data/fonts/NOTICE.txt
+data/fonts/NotoSansKR-Regular.otf
+data/images.json
+data/input.json
+data/level.json
 lib/Aether.Physics2D.dll
 lib/Engine.Cli.dll
 lib/Engine.Controls.dll

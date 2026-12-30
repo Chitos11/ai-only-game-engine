@@ -1,20 +1,23 @@
 using System.Text.Json;
-using static SDL3.SDL;
+using Engine.Rendering;
+using System.Drawing;
+using Starter;
 
 class Game
 {
     static long Read(JsonElement s, string name) => s.TryGetProperty(name, out var n) ? n.GetInt64() : 0;
-    bool live;
-    const string FileName = "station.save";
-    string? saved;
+    string path = "";
     bool paid, warning;
     long reward;
 
     public void Start(JsonElement s)
     {
+        path = s.GetProperty("savepath").GetString()!;
         Restore(s);
         warning = s.TryGetProperty("warning", out var w) && w.GetBoolean();
     }
+
+    void Save() => File.WriteAllText(path, JsonSerializer.Serialize(new { paid, data = Snapshot() }));
 
     public object Step(JsonElement input)
     {
@@ -23,61 +26,58 @@ class Game
         switch (action)
         {
             case "save":
-                saved = Snapshot();
                 warning = paid = false;
+                Save();
                 break;
-            case "corrupt": saved = "?"; break;
+            case "corrupt": File.WriteAllText(path, "?"); break;
             case "reset":
                 Restore(JsonSerializer.SerializeToElement(new { }));
                 warning = false;
                 break;
-            case "load" when saved != null:
+            case "load" when File.Exists(path):
                 try
                 {
-                    using var data = JsonDocument.Parse(saved);
+                    using var file = JsonDocument.Parse(File.ReadAllText(path));
+                    using var data = JsonDocument.Parse(file.RootElement.GetProperty("data").GetString()!);
                     Restore(data.RootElement);
+                    paid = file.RootElement.GetProperty("paid").GetBoolean();
                     reward = paid ? 0 : Math.Clamp(Read(input, "away"), 0, 28800) * Rate();
                     Gain(reward);
                     paid = true;
-                    saved = Snapshot();
+                    Save();
                 }
                 catch (JsonException) { warning = true; }
                 break;
             default: Update(action, input); break;
         }
-        if (live && (action == "save" || action == "corrupt" || action == "load" && !warning) && saved != null)
-            File.WriteAllText(FileName, saved);
         return State();
     }
 
     // MODEL
 
-    HashSet<Keycode> previous = [];
-    public object Controls(HashSet<Keycode> keys, long tick)
+    Input last;
+    public object Controls(Input keys, long tick)
     {
-        live = true;
-        if (tick == 1 && File.Exists(FileName)) saved = File.ReadAllText(FileName);
-        var key = keys.Except(previous).FirstOrDefault();
-        previous = [..keys];
-        for (int i = 0; i < 4; i++)
-            if (key == Keycode.Alpha1 + (uint)i)
-                return new { op = "buy", index = i, count = keys.Contains(Keycode.LShift) ? 10 :
-                    keys.Contains(Keycode.LCtrl) ? -1 : 1 };
-        if (key == Keycode.L && File.Exists(FileName))
-            return new { op = "load", away = (long)(System.DateTime.UtcNow - File.GetLastWriteTimeUtc(FileName)).TotalSeconds };
-        return new { op = key switch { Keycode.Space => "tap", Keycode.C => "coat", Keycode.S => "save",
-            Keycode.R => "reset", Keycode.D => "depart", _ => tick % 30 == 0 ? "wait" : "" }, seconds = 1 };
+        var prev = last;
+        last = keys;
+        int i = keys.One && !prev.One ? 0 : keys.Two && !prev.Two ? 1 :
+                keys.Three && !prev.Three ? 2 : keys.Four && !prev.Four ? 3 : -1;
+        if (i >= 0) return new { op = "buy", index = i, count = keys.Shift ? 10 : keys.Control ? -1 : 1 };
+        if (keys.L && !prev.L && File.Exists(path))
+            return new { op = "load", away = (long)(DateTime.UtcNow - File.GetLastWriteTimeUtc(path)).TotalSeconds };
+        return new { op = keys.Space && !prev.Space ? "tap" : keys.C && !prev.C ? "coat" :
+            keys.S && !prev.S ? "save" : keys.D && !prev.D ? "depart" : tick % 30 == 0 ? "wait" : "", seconds = 1 };
     }
 
-    public void Draw(nint canvas, JsonElement s)
+    public void Draw(Frame2D frame, JsonElement state)
     {
-        SetRenderDrawColor(canvas, 155, 230, 240, 255);
-        RenderDebugText(canvas, 45, 40, "Dewpost    Space gather    1-4 buy    Shift x10    Ctrl max");
-        RenderDebugText(canvas, 45, 70, "C coat    D depart    S save    L load    R reset");
-        RenderDebugText(canvas, 45, 120, $"Dew {s.GetProperty("coins")}   +{Rate()}/s   Stamps {s.GetProperty("stamps")}");
+        void Label(int y, string text) => frame.Text(text, new(0, y, 960, 32), "Segoe UI", 20, Color.LightCyan);
+        Label(40, "Dewpost    Space gather    1-4 buy    Shift x10    Ctrl max");
+        Label(76, "C coat    D depart    S save    L load    R reset");
+        var s = JsonSerializer.SerializeToElement(State());
+        Label(130, $"Dew {s.GetProperty("coins")}   +{Rate()}/s   Stamps {s.GetProperty("stamps")}");
         for (int i = 0; i < 4; i++)
-            RenderDebugText(canvas, 45, 170 + 50 * i,
-                $"{i + 1}  Station   Lv {s.GetProperty("levels")[i]}   Cost {s.GetProperty("prices")[i]}");
-        if (warning) RenderDebugText(canvas, 45, 400, "Damaged save");
+            Label(180 + 50 * i, $"{i + 1}  Station   Lv {s.GetProperty("levels")[i]}   Cost {s.GetProperty("prices")[i]}");
+        if (warning) Label(400, "Damaged save");
     }
 }

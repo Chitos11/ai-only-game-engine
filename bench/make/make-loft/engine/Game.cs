@@ -1,6 +1,8 @@
 using System.Text.Json;
 using V = System.Numerics.Vector3;
-using static SDL3.SDL;
+using Engine.Rendering;
+using System.Drawing;
+using Starter;
 
 class Game
 {
@@ -77,28 +79,23 @@ class Game
 
     object State() => new { x=p.X, y=p.Y, z=p.Z, grounded, ferry, shuttle, selected, a, b, open=a && b, won, falls };
 
-    public object Controls(HashSet<Keycode> keys, long tick) => new {
-        dx=(keys.Contains(Keycode.Right)?1:0)-(keys.Contains(Keycode.Left)?1:0),
-        dz=(keys.Contains(Keycode.Down)?1:0)-(keys.Contains(Keycode.Up)?1:0),
-        jump=keys.Contains(Keycode.Space), hold=keys.Contains(Keycode.Space),
-        select=keys.Contains(Keycode.E), pull=(keys.Contains(Keycode.S)?1:0)-(keys.Contains(Keycode.W)?1:0) };
+    public object Controls(Input keys, long tick) => new {
+        dx=(keys.Right?1:0)-(keys.Left?1:0),
+        dz=(keys.Down?1:0)-(keys.Up?1:0),
+        jump=keys.Space, hold=keys.Space,
+        select=keys.E, pull=(keys.S?1:0)-(keys.W?1:0) };
 
-    public void Draw(nint canvas, JsonElement state)
+    public void Draw(Frame2D frame, JsonElement state)
     {
-        SetRenderDrawColor(canvas, 210, 230, 255, 255);
-        RenderDebugText(canvas, 35, 40, $"Threads {(a?1:0)+(b?1:0)}/2   Falls {falls}    {(won?"Won":"Arrows move   Space jump   E select   W/S shuttle")}");
-        void Label(float x,float y,float z,string text) => RenderDebugText(canvas,260+32*x,290+32*z-32*y,text);
-        for (int z=-4; z<=4; z++)
-        {
-            Label(-6,0,z,"----------------------------------------");
-            Label(10,0,z,"--------------------------------");
-        }
-        Label(ferry-1,0,-2,"[Ferry]");
-        Label(6,0,shuttle,selected?"<LOOM>":"[Loom]");
-        if (!a) Label(-2,0,0,"*");
-        if (!b) Label(12,0,0,"*");
-        Label(16,0,0,a&&b?"Open":"Gate");
-        SetRenderDrawColor(canvas, 255, 193, 48, 255);
-        Label(p.X,p.Y,p.Z,"@");
+        frame.Text($"Threads {(a?1:0)+(b?1:0)}/2   Falls {falls}    {(won?"Won":"Arrows move   Space jump   E select   W/S shuttle")}",
+            new(0, 20, 960, 36), "Segoe UI", 18, Color.White);
+        frame.Rectangle(new(68, 162, 320, 256), Color.SlateGray);
+        frame.Rectangle(new(580, 162, 256, 256), Color.SlateGray);
+        frame.Rectangle(new(228+32*ferry, 194, 64, 64), Color.SkyBlue);
+        frame.Rectangle(new(452, 258+32*shuttle, 64, 64), selected ? Color.Gold : Color.Teal);
+        if (!a) frame.Rectangle(new(188, 282, 16, 16), Color.Yellow);
+        if (!b) frame.Rectangle(new(636, 282, 16, 16), Color.Yellow);
+        frame.Rectangle(new(756, 274, 32, 32), a && b ? Color.Lime : Color.Maroon);
+        frame.Rectangle(new(252+32*p.X, 282+32*p.Z-32*p.Y, 16, 16), Color.White);
     }
 }

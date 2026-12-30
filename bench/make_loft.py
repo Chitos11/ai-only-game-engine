@@ -44,35 +44,65 @@ def probes():
         return Case(start(x), [{}], dict(a=first, b=second))
 
     def return_home(f):
-        return any(matches(s, dict(falls=1, a=True, b=False, grounded=True, selected=False))
-                   and dist((s["x"],s["y"],s["z"]), (0,0,0)) <= .05 for s in f)
+        for s in f:
+            if s["falls"]:
+                return (matches(s, dict(falls=1, a=True, b=False, grounded=True, selected=False))
+                        and dist((s["x"],s["y"],s["z"]), (0,0,0)) <= .05)
+            if s["y"] < -5:
+                return False
+        return False
+
+    def next_fall(f):
+        if not matches(f[29], dict(falls=1,b=True,grounded=True,selected=False)):
+            return False
+        # Walk off again without jumping or landing first. A jump can mask a stale fall velocity.
+        for s in f[30:]:
+            if not s["grounded"]:
+                return s["falls"] == 1 and -.2 < s["y"] <= 0
+        return False
 
     return {
-        "L1": [walk(x,z) for x in (-1,0,1) for z in (-1,0,1) if x or z],
+        "L1": [walk(x,z) for x in (-1,0,1) for z in (-1,0,1) if x or z]
+              + [Case(start(0,y=4), move(1,0,15), lambda f: abs(f[-1]["x"]-2.4) <= .2)],
         "L2": [Case({}, [jump]+[hold]*25, full),
                Case({}, [jump]+[hold]*7+[jump]+[hold]*17, full)],
         "L3": [Case({}, [jump]+[{}]*15, lambda f: .2 < height(f) <= .7),
                Case({}, [jump]+[hold]*12, lambda f: height(f) >= 1.4)],
-        "L4": [grace(1), grace(3), grace(4)],
+        "L4": [grace(1), grace(2), grace(3), grace(4),
+               Case(start(0, y=-1.5), [{}]*3, lambda f: all(not s["grounded"] and s["y"] < 0 for s in f)),
+               *[Case(start(x,z), [{}], dict(grounded=on)) for x,z,on in (
+                   (-6,4,True), (-6.01,0,False), (4,-4,True), (4.01,0,False), (0,-4.01,False),
+                   (10,4,True), (9.99,0,False), (18,-4,True), (18.01,0,False), (12,4.01,False),
+                   (7,3,True), (7,3.01,False), (8,2,True), (8.01,2,False))]],
         "L5": [ride(0), ride(.5)],
-        "L6": [Case(start(-5,2), [choose], dict(selected=True)),
+        "L6": [Case(start(-5.05,2), [dict(dx=1,select=True)], dict(selected=True)),
+               Case(start(-5,2), [choose], dict(selected=True)),
                Case(start(-5.01,2), [choose], dict(selected=False)),
                Case(start(-5,2), [choose]+move(-1), dict(selected=False))],
-        "L7": [Case(start(-3,0), [choose], dict(selected=False)), Case(start(-3,.02), [choose], dict(selected=True)),
+        "L7": [Case(start(3,0), [choose], dict(selected=True)),
+               Case(start(2,-1), [choose], dict(selected=False)),
+               Case(start(2,-1.01), [choose], dict(selected=True)),
+               Case(start(-3,0), [choose], dict(selected=False)), Case(start(-3,.02), [choose], dict(selected=True)),
                Case(start(0,0), [choose], dict(selected=False)), Case(start(0,2), [choose], dict(selected=True)),
                Case(start(0,2), [choose]+move(0,-1,12), dict(selected=False))],
-        "L8": [Case(start(0,2), [dict(pull=1)]*10, dict(shuttle=2)),
+        "L8": [Case(start(0,2), [dict(pull=1, select=True)], lambda f: abs(f[0]["shuttle"]-2) <= .02),
+               Case(start(0,2), [dict(pull=1)]*10, dict(shuttle=2)),
                Case(start(0,2), [choose]+[dict(pull=1)]*21+[dict(pull=-1)]*21,
                     lambda f: abs(f[10]["shuttle"]-3)<=.11 and abs(f[20]["shuttle"]-4)<=.02
                     and abs(f[21]["shuttle"]-4)<=.02 and abs(f[-1]["shuttle"]-2)<=.02),
                Case(start(7,2), [choose]+[dict(pull=1)]*20,
                     lambda f: f[-1]["grounded"] is True and abs(f[-1]["z"]-4)<.15)],
-        "L9": [collect(-1, True, False), collect(-.99, False, False), collect(11, False, True),
+        "L9": [Case(start(-2,y=2), [{}], dict(a=False,open=False)),
+               Case(start(-2,b=True), [{}], dict(a=True,b=True,open=True)),
+               Case(start(12,y=2), [{}], dict(b=False,open=False)),
+               collect(-1, True, False), collect(-.99, False, False), collect(11, False, True),
                Case(start(11, a=True), [{}], dict(a=True, b=True, open=True)),
                Case(start(10.99, a=True), [{}], dict(a=True, b=False, open=False))],
-        "L10": [Case(start(15,a=True,b=True), [{}]+move(-1), lambda f: all(s["won"] is True and abs(s["x"]-15) <= .05 for s in f)),
+        "L10": [Case(start(16,y=2,a=True,b=True), [{}], dict(won=False)),
+                Case(start(15,a=True,b=True), [{}]+move(-1), lambda f: all(s["won"] is True and abs(s["x"]-15) <= .05 for s in f)),
                 Case(start(14.99,a=True,b=True), [{}], dict(won=False)), Case(start(16,b=True), [{}], dict(won=False))],
-        "L11": [Case(start(7,0,a=True), [choose]+[{}]*29, return_home),
+        "L11": [Case(start(7,0,b=True), [choose]+[{}]*29+move(1,0,34), next_fall),
+                Case(start(7,0,a=True), [choose]+[{}]*29, return_home),
                 Case(start(7,0,y=-4.9), [{}], dict(falls=0)), Case(start(7,0,y=-5.01), [{}], dict(falls=1))],
         "L12": [Case(start(x,-2), [jump]+[hold]*9,
                      lambda f,x=x: all(s["y"]>0 and dist((s["x"],s["z"]),(x,-2)) <= .12 for s in f))
@@ -82,6 +112,38 @@ def probes():
 def faults(engine):
     cs = engine == "engine"
     return {
+        "L1-air": ("if (axis != V.Zero)", "if (grounded && axis != V.Zero)") if cs else
+                  ("    p += Vector3(input", "    if grounded: p += Vector3(input"),
+        "L2-gravity": ("20f/30", "14f/30") if cs else ("20.0/30", "14.0/30"),
+        "L2-double": ("grounded || grace > 0", "grounded || grace > 0 || velocity > 0") if cs
+                     else ("grounded or grace > 0", "grounded or grace > 0 or velocity > 0"),
+        "L4-below": ("from >= 0 && ", "") if cs else ("height >= 0 and ", ""),
+        "L4-late": ("grace = 3", "grace = 4"),
+        "L4-land": (">= -6", "> -6") if cs else ("-6 <= p.x", "-6 < p.x"),
+        "L4-width": ("Math.Abs(p.Z) <= 4", "Math.Abs(p.Z) < 4") if cs else ("abs(p.z) <= 4", "abs(p.z) < 4"),
+        "L4-platform": ("Math.Abs(v.Z-z) <= 1", "Math.Abs(v.Z-z) < 1") if cs
+                       else ("abs(p.z-z) <= 1", "abs(p.z-z) < 1"),
+        "L5-speed": ("speed = 3", "speed = 2"),
+        "L5-carry": ("p.X += ferry-before", "p.X += 0") if cs else ("p.x += ferry-before", "p.x += 0"),
+        "L6-release": ("shuttle)) <= 12;", "shuttle)) <= (selected ? 14 : 12);") if cs
+                      else ("shuttle)) <= 12", "shuttle)) <= (14 if selected else 12)"),
+        "L7-right": ("p.X <= 2 && ", "") if cs else ("p.x <= 2 and ", ""),
+        "L7-release": ("!blocked &&", "(!blocked || selected) &&") if cs
+                      else ("and not blocked and", "and (not blocked or selected) and"),
+        "L8-limit": ("* .1f, 2, 4", "* .1f, 2, 5") if cs else ("*0.1,2,4", "*0.1,2,5"),
+        "L8-carry": ("p.Z += shuttle-old", "p.Z += 0") if cs else ("p.z += shuttle-old", "p.z += 0"),
+        "L8-early": ("if (selected) shuttle", 'if (selected || Flag(input,"select")) shuttle') if cs
+                    else ("if selected: shuttle", 'if selected or input.get("select",false): shuttle'),
+        "L9-second": ("(12,0,0)) <= 1", "(12,0,0)) < 1"),
+        "L9-open": ("open=a && b", "open=a || b") if cs else ('"open":a and b', '"open":a or b'),
+        "L10-door": ("won = a && b &&", "won = b &&") if cs else ("won = a and b and", "won = b and"),
+        "L10-stop": ("if (won) return", "if (won && falls > 9) return") if cs
+                    else ("if won: return", "if won and falls > 9: return"),
+        "L11-speed": ("grace = 0;\n            Stop();", "grace = 0;") if cs
+                     else ("grace = 0\n        stop()", "grace = 0"),
+        "L11-thread": ("falls++;", "falls++; b = false;") if cs else ("falls += 1", "falls += 1\n        b = false"),
+        "L11-select": ("selected = false;", "selected = true;") if cs
+                      else ("        selected = false", "        selected = true"),
         "L1": ("4.8f/30", "4f/30") if cs else ("4.8/30", "4.0/30"),
         "L2": ("velocity = 8;", "velocity = 9;") if cs else ("velocity = 8.0", "velocity = 9.0"),
         "L3": ("Min(velocity, 3)", "Min(velocity, 7)") if cs else ("minf(velocity,3.0)", "minf(velocity,7.0)"),

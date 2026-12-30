@@ -146,6 +146,13 @@ def isolated(assets, work, engine, command, *, stdin="", timeout=60, gateway=Non
     env = dict(HOME="/home/test", LANG="C.UTF-8", PATH="/opt/bin:/opt/sdk:/usr/bin:/bin",
                TMPDIR="/tmp", SHELL="/bin/sh", GIT_CONFIG_NOSYSTEM="1", PYTHONDONTWRITEBYTECODE="1")
     if engine == "engine":
+        # The standalone starter can render offscreen. Expose only the software
+        # driver manifest, with read-only system libraries and no GPU device.
+        if (work / "Bridge.cs").is_file():
+            for driver in sorted(Path("/usr/share/vulkan/icd.d").glob("lvp_icd*.json")):
+                mount(driver)
+                env["VK_DRIVER_FILES"] = str(driver)
+                break
         mount(assets.root / "global.json", "/global.json")
         for name in ("dotnet", "host", "sdk", "shared", "packs", "sdk-manifests", "templates"):
             if (assets.sdk / name).exists():

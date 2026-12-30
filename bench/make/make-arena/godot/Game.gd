@@ -25,6 +25,8 @@ func start(s):
     wave = s.get("wave",1)
     sleeping = s.get("sleep",0)
     enemies = s.get("enemies",pair(160,120))
+    for b in s.get("bullets",[]):
+        shots.append({"at":Vector2(b.x,b.y),"velocity":Vector2(b.dx,b.dy)*(190.0/30),"age":b.age})
     setup()
 
 # MODEL

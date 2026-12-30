@@ -1,6 +1,8 @@
 using System.Text.Json;
 using V = System.Numerics.Vector2;
-using static SDL3.SDL;
+using Engine.Rendering;
+using System.Drawing;
+using Starter;
 
 class Game
 {
@@ -28,6 +30,9 @@ class Game
         hp = I(s, "hp", 22);
         wave = I(s, "wave", 1);
         sleep = I(s, "sleep");
+        if (s.TryGetProperty("bullets", out var shots))
+            foreach (var b in shots.EnumerateArray())
+                bullets.Add((new(I(b,"x"), I(b,"y")), new V(I(b,"dx"), I(b,"dy")) * (190f / 30), I(b,"age")));
         enemies = [new("claw", new(160,120),10), new("eye", new(640,120),8)];
         if (s.TryGetProperty("enemies", out var list))
             enemies = list.EnumerateArray().Select(e => new Enemy(e.GetProperty("kind").GetString()!,
@@ -124,21 +129,25 @@ class Game
         warning=enemies.Count(e => e.Hp > 0 && e.Timer > 0),
         enemies=enemies.Select(e => new { kind=e.Kind, x=e.At.X, y=e.At.Y, hp=e.Hp }) };
 
-    public object Controls(HashSet<Keycode> keys, long tick) => new {
-        dx=(keys.Contains(Keycode.Right)?1:0)-(keys.Contains(Keycode.Left)?1:0),
-        dy=(keys.Contains(Keycode.Down)?1:0)-(keys.Contains(Keycode.Up)?1:0),
-        hit=keys.Contains(Keycode.Space), roll=keys.Contains(Keycode.LShift) };
+    public object Controls(Input keys, long tick) => new {
+        dx=(keys.Right?1:0)-(keys.Left?1:0),
+        dy=(keys.Down?1:0)-(keys.Up?1:0),
+        hit=keys.Space, roll=keys.Shift };
 
-    public void Draw(nint canvas, JsonElement s)
+    public void Draw(Frame2D frame, JsonElement state)
     {
-        SetRenderDrawColor(canvas, 235, 230, 160, 255);
-        RenderDebugText(canvas, 40, 14, $"HP {hp}   Wave {wave}    {status}   Arrows move   Space hit   Shift roll");
-        for (int y=180; y<300; y+=8) RenderDebugText(canvas, 400, y, "#####");
-        RenderDebugText(canvas, 420, 60, door ? "OPEN" : "X");
-        RenderDebugText(canvas, p.X, p.Y, rolling ? "o" : "@");
-        SetRenderDrawColor(canvas, 247, 115, 93, 255);
+        frame.Rectangle(new(40, 40, 720, 400), Color.SlateGray);
+        frame.Rectangle(new(400, 180, 40, 120), Color.Black);
+        frame.Text($"HP {hp}   Wave {wave}    {status}   Arrows move   Space hit   Shift roll",
+            new(0, 0, 800, 36), "Segoe UI", 18, Color.White);
+        frame.Rectangle(new(400, 40, 40, 20), door ? Color.Lime : Color.Maroon);
+        frame.Rectangle(new(p.X-9, p.Y-9, 18, 18), rolling ? Color.Gold : Color.Cyan);
         foreach (var e in enemies.Where(e => e.Hp > 0))
-            RenderDebugText(canvas, e.At.X, e.At.Y, $"{e.Kind} {e.Hp} {(e.Timer > 0 ? "!" : "")}");
-        foreach (var b in bullets) RenderDebugText(canvas, b.At.X, b.At.Y, "*");
+        {
+            frame.Rectangle(new(e.At.X-10, e.At.Y-10, 20, 20), e.Kind == "claw" ? Color.Red : Color.Orange);
+            frame.Text($"{e.Kind} {e.Hp} {(e.Timer > 0 ? "!" : "")}",
+                new(e.At.X-55, e.At.Y-36, 110, 22), "Segoe UI", 15, Color.White);
+        }
+        foreach (var b in bullets) frame.Rectangle(new(b.At.X-3, b.At.Y-3, 6, 6), Color.White);
     }
 }

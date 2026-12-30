@@ -106,6 +106,48 @@ class Contracts(unittest.TestCase):
                     self.assertTrue(mutation(task, engine, item))
 
 
+    def test_review_regressions(self):
+        from make_games import rules, suite, mutation
+        table = (HERE / "make/FAIRNESS.md").read_text()
+        for task, required in {
+            "make-arena": "A3-release A3-dead A7-short A7-long A7-aim A8-pillar A8-life A5-roll A5-shield "
+                          "A9-clear A10-wake A11-walk",
+            "make-loft": "L11-speed L11-thread L7-right L4-below",
+            "make-idle": "I10-file I11-again",
+        }.items():
+            for engine in ("engine", "godot"):
+                with self.subTest(task=task, engine=engine):
+                    faults = suite(task).faults(engine)
+                    self.assertTrue(set(required.split()) <= set(faults))
+                    for label in faults:
+                        item = label.split("-")[0]
+                        self.assertIn(item, rules(task))
+                        row = next(r for r in table.splitlines() if r.startswith("|[" + item + "]|"))
+                        self.assertIn(label, row.split("|")[-2].split())
+                        self.assertTrue(mutation(task, engine, label))
+        self.assertTrue(any(not c.start and len(c.steps) > 100 for c in rules("make-arena")["A11"]))
+        self.assertTrue(any(c.restarts for c in rules("make-idle")["I10"]))
+
+    def test_frame_names(self):
+        from make_games import read_frame
+        from grade import InvalidAnswer
+        self.assertEqual(read_frame('{"X":1,"Enemies":[{"Hp":2,"HP":3}]}'),
+                         {"x": 1, "enemies": [{"hp": 2, "hP": 3}]})
+        for row in ('{"x":1,"X":1}', '{"Enemies":[{"Hp":2,"hp":2}]}', '{"x":1,"x":1}'):
+            with self.assertRaises(InvalidAnswer):
+                read_frame(row)
+
+    def test_starter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = prepare(Session(180), Path(tmp), "make-arena", "engine")
+            self.assertTrue((work / "Program.cs").is_file())
+            self.assertIn("GameCli", (work / "Program.cs").read_text())
+            self.assertNotIn("SDL3", (work / "Bridge.cs").read_text())
+            self.assertFalse((work / "data/win.json").exists())
+            self.assertTrue((work / "AGENTS.md").is_file())
+            self.assertTrue((work / "data/fonts.json").is_file())
+
+
 class Calibration(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -123,13 +165,15 @@ class Calibration(unittest.TestCase):
                 expected = sorted((HERE / "make" / (engine + ".txt")).read_text().splitlines())
                 self.assertEqual(expected, sorted(str(p.relative_to(seed)) for p in seed.rglob("*") if p.is_file()))
                 self.assertEqual(sorted(p.name for p in seed.glob("*.cs" if engine == "engine" else "*.gd")),
-                                 ["Bridge.cs", "Game.cs"] if engine == "engine" else ["Bridge.gd", "Game.gd"])
+                                 ["Bridge.cs", "Game.cs", "Program.Windows.cs", "Program.cs"] if engine == "engine" else ["Bridge.gd", "Game.gd"])
                 judge = Judge(self.assets, engine)
                 checks = rules(task)
-                for label in ["blank", "primary", "alternate", *checks]:
+                from make_games import suite
+                faults = suite(task).faults(engine)
+                for label in ["blank", "primary", "alternate", *faults]:
                     with self.subTest(task=task, engine=engine, answer=label):
                         folder = submission(work, root / label)
-                        if label in checks:
+                        if label in faults:
                             files = mutation(task, engine, label)
                         elif label == "blank":
                             files = {}
@@ -138,7 +182,7 @@ class Calibration(unittest.TestCase):
                         for name, data in files.items():
                             (folder / name).write_text(data)
                         command = compile_game(judge, seed, folder, engine)
-                        wanted = list(checks) if label == "blank" else [label] if label in checks else []
+                        wanted = list(checks) if label == "blank" else [label.split("-")[0]] if label in faults else []
                         repeat = 1 if wanted else 10
                         for _ in range(repeat):
                             failed, counts = play(judge, seed, folder, task, engine, command, 10)
@@ -146,6 +190,87 @@ class Calibration(unittest.TestCase):
                             self.assertEqual(counts["passed"], len(checks)-len(wanted))
                         shutil.rmtree(folder)
                         print(task, engine, label, repeat, "ok", flush=True)
+
+    def test_field_names(self):
+        from grade import InvalidAnswer
+        from make_games import SOURCE, assess, reference
+        for engine in ("engine", "godot"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                task = "make-arena"
+                work = prepare(Session(180), root, task, engine)
+                name = SOURCE[engine]
+                source = reference(task, engine)[name]
+                for duplicate in (False, True):
+                    with self.subTest(engine=engine, duplicate=duplicate):
+                        copy = submission(work, root / str(duplicate))
+                        if engine == "engine":
+                            code = source.replace("x=p.X, y=p.Y, hp, wave", "X=p.X, Y=p.Y, Hp=hp, Wave=wave")
+                            code = code.replace("enemies=enemies.Select", "Enemies=enemies.Select")
+                            # System.Text.Json rejects constructor parameters differing only by case.
+                            # A dictionary puts both keys on the wire so the judge must detect them.
+                            enemy = "new { kind=e.Kind, x=e.At.X, y=e.At.Y, hp=e.Hp }"
+                            self.assertIn(enemy, code)
+                            if duplicate:
+                                code = code.replace(enemy, 'new Dictionary<string,object> { ["kind"]=e.Kind, '
+                                                    '["x"]=e.At.X, ["y"]=e.At.Y, ["Hp"]=e.Hp, ["hp"]=e.Hp }')
+                            else:
+                                code = code.replace("hp=e.Hp", "Hp=e.Hp")
+                        else:
+                            code = source.replace('"x":p.x, "y":p.y, "hp":hp', '"X":p.x, "Y":p.y, "Hp":hp')
+                            code = code.replace('"enemies":actors', '"Enemies":actors')
+                            code = code.replace('"hp":e.hp', '"Hp":e.hp,"hp":e.hp' if duplicate else '"Hp":e.hp')
+                        (copy / name).write_text(code)
+                        args = Judge(self.assets, engine), root / "seed", copy, task, engine, 10
+                        if duplicate:
+                            with self.assertRaisesRegex(InvalidAnswer, "duplicate-field"):
+                                assess(*args)
+                        else:
+                            self.assertEqual(assess(*args)[0], [])
+                        shutil.rmtree(copy)
+
+    def test_engine_commands(self):
+        from make_games import compile_game, reference
+        judge = Judge(self.assets, "engine")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work = prepare(Session(180), root, "make-arena", "engine")
+            for task in ("blank", "make-arena", "make-idle", "make-loft"):
+                with self.subTest(task=task):
+                    folder = submission(work, root / task)
+                    if task != "blank":
+                        for name, source in reference(task, "engine").items():
+                            (folder / name).write_text(source)
+                    cmd = compile_game(judge, root / "seed", folder, "engine")[:-1]
+
+                    def cli(*args):
+                        return judge.call(folder, *cmd, *args, limit=30).stdout
+
+                    if task == "blank":
+                        self.assertIn("play", cli("--help"))
+                        cli("verify", "--cases", "data/cases.json")
+                        cli("report", "--out", "issue.md")
+                        self.assertTrue((folder / "issue.md").stat().st_size)
+                    result = json.loads(cli("run", "--ticks", "30"))
+                    self.assertEqual((result["tick"], result["tickRate"]), (30, 30))
+                    state = result["state"]
+                    if task == "blank":
+                        self.assertEqual(state, {})
+                    if task == "make-arena":
+                        self.assertNotEqual(state["enemies"][0]["x"], 160)
+                        self.assertEqual(state["shots"], 1)
+                    if task == "make-idle":
+                        self.assertEqual(state["coins"], 1)
+                    if task == "make-loft":
+                        self.assertAlmostEqual(state["ferry"], 8, places=3)
+                    cli("render", "--ticks", "3", "--out", "frame.png")
+                    image = (folder / "frame.png").read_bytes()
+                    self.assertTrue(image.startswith(b"\x89PNG"))
+                    if task == "blank":
+                        blank = image
+                    else:
+                        self.assertNotEqual(image, blank)
+                    shutil.rmtree(folder)
 
     def test_idle(self):
         self.calibrate("make-idle")

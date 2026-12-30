@@ -1,46 +1,50 @@
 extends Node2D
 
-const PATH = "user://station.save"
-var live = false
-var saved = null
+var path
 var paid = false
 var warning = false
 var reward = 0
 var display = {}
 
 func start(s):
+    path = s.savepath
     restore(s)
     warning = s.get("warning", false)
+
+func write_slot(text):
+    var file = FileAccess.open(path, FileAccess.WRITE)
+    file.store_string(text)
+    file.close()
+
+func save():
+    write_slot(JSON.stringify({"paid":paid, "data":snapshot()}))
 
 func step(input):
     reward = 0
     var op = input.get("op", "")
     match op:
         "save":
-            saved = snapshot()
             warning = false
             paid = false
-        "corrupt": saved = "?"
+            save()
+        "corrupt": write_slot("?")
         "reset":
             restore({})
             warning = false
         "load":
-            if saved != null:
-                var data = JSON.parse_string(saved)
-                if data is Dictionary:
-                    restore(data)
+            if FileAccess.file_exists(path):
+                var file = JSON.new()
+                if file.parse(FileAccess.get_file_as_string(path)) == OK:
+                    restore(JSON.parse_string(file.data.data))
+                    paid = file.data.paid
                     if not paid:
                         reward = clampi(int(input.get("away", 0)), 0, 28800) * rate()
                         gain(reward)
                     paid = true
-                    saved = snapshot()
+                    save()
                 else:
                     warning = true
         _: transact(op, input)
-    if live and saved != null and not warning and op in ["load", "save"]:
-        var f = FileAccess.open(PATH, FileAccess.WRITE)
-        f.store_string(saved)
-        f.close()
     display = state()
     display.merge({"reward":reward, "warning":warning, "rate":rate()})
     return display
@@ -49,9 +53,6 @@ func step(input):
 
 var previous = []
 func controls(tick):
-    live = true
-    if tick == 1 and FileAccess.file_exists(PATH):
-        saved = FileAccess.get_file_as_string(PATH)
     var actions = {KEY_SPACE:"tap", KEY_C:"coat", KEY_S:"save", KEY_L:"load", KEY_D:"depart", KEY_R:"reset"}
     var down = []
     var command = {"op":"wait", "seconds":1} if tick % 30 == 0 else {}
@@ -61,8 +62,8 @@ func controls(tick):
             if key not in previous:
                 if key in actions:
                     command = {"op":actions[key]}
-                    if key == KEY_L and FileAccess.file_exists(PATH):
-                        command.away = int(Time.get_unix_time_from_system()) - FileAccess.get_modified_time(PATH)
+                    if key == KEY_L and FileAccess.file_exists(path):
+                        command.away = int(Time.get_unix_time_from_system()) - FileAccess.get_modified_time(path)
                 else:
                     var count = 10 if Input.is_key_pressed(KEY_SHIFT) else (-1 if Input.is_key_pressed(KEY_CTRL) else 1)
                     command = {"op":"buy", "index":key-KEY_1, "count":count}
