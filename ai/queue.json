@@ -1,13 +1,13 @@
 {
   "format": 1,
   "current": {
-    "id": "M4-7c",
-    "status": "changes_requested",
-    "round": 2,
-    "task": "ai/tasks/M4-7c.md",
-    "review": "ai/reviews/M4-7c.md",
-    "branch": "engine/M4-7c",
-    "base_commit": "6a9923850e931c71ce07c75a1630d16d77f1b5b9",
+    "id": "M4-8a",
+    "status": "ready",
+    "round": 1,
+    "task": "ai/tasks/M4-8a.md",
+    "review": null,
+    "branch": "engine/M4-8a",
+    "base_commit": "",
     "question": null
   },
   "next": [],
@@ -266,6 +266,10 @@
     {
       "id": "M4-7b3",
       "commit": "6a9923850e931c71ce07c75a1630d16d77f1b5b9"
+    },
+    {
+      "id": "M4-7c",
+      "commit": ""
     }
   ]
 }
