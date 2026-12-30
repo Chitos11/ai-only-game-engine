@@ -32,6 +32,17 @@ def probes():
         x, y = p["x"], p["y"]
         return number(x) and number(y) and 40 <= x <= 760 and 40 <= y <= 440 and not (400 < x < 440 and 180 < y < 300)
 
+    def roll_barrier(x, y, dx, dy, same_side=None):
+        steps = [dict(roll=True, dx=dx, dy=dy)] + [{}]*7
+        return Case(room(x, y), steps, lambda f: all(clear(s) and (same_side is None or same_side(s)) for s in f))
+
+    def defeated(kind, windup):
+        # Keep another enemy alive, outside warning range, to avoid a wave change.
+        start = room(120, 100, enemy(145, 100, kind, 2), enemy(700, 100))
+        return Case(start, [{}]*windup + [dict(hit=True)] + [{}]*35,
+                    lambda f: all(s["enemies"][0]["hp"] == 0 and matches(s, dict(hp=22, warning=0, shots=0))
+                                  for s in f[windup:]))
+
     def chase(f):
         return (all(clear(s["enemies"][0]) for s in f)
                 and any(abs(s["enemies"][0]["y"] - 240) >= 60 for s in f)
@@ -89,8 +100,15 @@ def probes():
                wall(600, 100, 0, -1, (600, 40)), wall(200, 350, 0, 1, (200, 440)),
                wall(300, 240, 1, 0, (400, 240)), wall(420, 340, 0, -1, (420, 300)),
                wall(520, 240, -1, 0, (440, 240)), wall(420, 100, 0, 1, (420, 180)),
-               Case(room(130, 120, enemy(170, 120)), walk(1, 0, 15), lambda f: f[-1]["x"] > 180)],
-        "A3": [Case(room(120, 100, enemy(145, 100)), [hit]+[{}]*12+[hit,hit],
+               Case(room(130, 120, enemy(170, 120)), walk(1, 0, 15), lambda f: f[-1]["x"] > 180),
+               roll_barrier(360, 240, 1, 0, lambda s: s["x"] <= 400),
+               roll_barrier(480, 240, -1, 0, lambda s: s["x"] >= 440),
+               roll_barrier(420, 140, 0, 1, lambda s: s["y"] <= 180),
+               roll_barrier(420, 340, 0, -1, lambda s: s["y"] >= 300),
+               *[roll_barrier(x, y, dx, dy)
+                 for x, y, dx, dy in ((80,120,-1,0), (720,120,1,0), (240,80,0,-1), (240,400,0,1))]],
+        "A3": [defeated("claw", 0), defeated("eye", 0), defeated("eye", 5),
+               Case(room(120, 100, enemy(145, 100)), [hit]+[{}]*12+[hit,hit],
                     lambda f: [s["enemies"][0]["hp"] for s in f] == [6]*14+[4]),
                Case(room(120, 100, enemy(145, 100, hp=1), enemy(600, 100)), [hit]+[{}]*2,
                     lambda f: all(matches(s, dict(enemies=[dict(hp=0, kind="eye"), dict(hp=8)]))
@@ -176,6 +194,18 @@ def faults(engine):
         "A12": ("hp == 0) status", "hp < 0) status") if cs else ("if hp == 0:", "if hp < 0:"),
         "A1-diagonal": ("axis * (148f", "axis * ((axis.X * axis.Y != 0 ? 80f : 148f)") if cs
                        else ("axis * (148.0", "axis * ((80.0 if axis.x * axis.y != 0 else 148.0)"),
+        "A2-roll": ("if (p.Y > 180", "if (rolling) { p = q; return; }\n        if (p.Y > 180") if cs
+                   else ("    if p.y > 180", "    if rolling:\n        p = q\n        return\n    if p.y > 180"),
+        "A2-roll-wall": ("p = q;", "p = rolling && p.X + delta.X < 40 ? p + delta : q;") if cs
+                        else ("    p = q", "    p = p+delta if rolling and p.x+delta.x < 40 else q"),
+        "A3-claw": ("enemies.Where(e => e.Hp > 0))\n        {\n            bool seen",
+                    'enemies.Where(e => e.Hp > 0 || e.Kind == "claw"))\n        {\n            bool seen') if cs
+                   else ("if e.hp <= 0: continue", 'if e.hp <= 0 and e.kind != "claw": continue'),
+        "A3-eye": ("enemies.Where(e => e.Hp > 0))\n        {\n            bool seen",
+                   'enemies.Where(e => e.Hp > 0 || e.Kind == "eye"))\n        {\n            bool seen') if cs
+                  else ("if e.hp <= 0: continue", 'if e.hp <= 0 and e.kind != "eye": continue'),
+        "A3-warning": ("e.Hp > 0 && e.Timer > 0", "e.Timer > 0") if cs
+                      else ('e.hp > 0 and e.get("timer",0) > 0: count', 'e.get("timer",0) > 0: count'),
         "A2-pillar": ("q.X = p.X <= 400 ? 400 : 440", "q.X = p.X <= 400 ? 410 : 440") if cs
                      else ("q.x = 400 if", "q.x = 410 if"),
         "A2-contact": ("p = q;", "if (!enemies.Any(e => V.Distance(e.At,q) < 3)) p = q;") if cs

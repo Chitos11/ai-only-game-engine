@@ -26,6 +26,16 @@ def probes():
         return (1.4 <= height(f) <= 1.8 and all(s["grounded"] is False for s in f[:21])
                 and any(s["grounded"] is True and abs(s["y"]) <= .05 for s in f[21:26]))
 
+    def repeat_jump(delay):
+        # A second impulse one tick later can still fit the allowed peak and landing
+        # windows. Compare with this game's own jump, allowing either integrator.
+        baseline = [jump] + [hold]*25
+        retry = baseline.copy()
+        retry[delay] = jump
+        return Case({}, baseline + [{}]*4 + retry,
+                    lambda f: full(f[30:]) and all(abs(a["y"]-b["y"]) <= .05
+                                                    for a, b in zip(f[:26], f[30:])))
+
     def grace(n):
         return Case(start(3.95), move(1) + [{}]*(n-1) + [jump,hold,hold],
                     lambda f: f[0]["grounded"] is False and (f[-1]["y"] > 0 if n <= 3 else f[-1]["y"] < 0))
@@ -65,7 +75,8 @@ def probes():
         "L1": [walk(x,z) for x in (-1,0,1) for z in (-1,0,1) if x or z]
               + [Case(start(0,y=4), move(1,0,15), lambda f: abs(f[-1]["x"]-2.4) <= .2)],
         "L2": [Case({}, [jump]+[hold]*25, full),
-               Case({}, [jump]+[hold]*7+[jump]+[hold]*17, full)],
+               Case({}, [jump]+[hold]*7+[jump]+[hold]*17, full),
+               *[repeat_jump(n) for n in (1, 2, 3)]],
         "L3": [Case({}, [jump]+[{}]*15, lambda f: .2 < height(f) <= .7),
                Case({}, [jump]+[hold]*12, lambda f: height(f) >= 1.4)],
         "L4": [grace(1), grace(2), grace(3), grace(4),
@@ -114,6 +125,8 @@ def faults(engine):
     return {
         "L1-air": ("if (axis != V.Zero)", "if (grounded && axis != V.Zero)") if cs else
                   ("    p += Vector3(input", "    if grounded: p += Vector3(input"),
+        "L2-early": ("if (jump) grace = 0;", "if (jump) grace = 3;") if cs
+                    else ("if jump: grace = 0", "if jump: grace = 3"),
         "L2-gravity": ("20f/30", "14f/30") if cs else ("20.0/30", "14.0/30"),
         "L2-double": ("grounded || grace > 0", "grounded || grace > 0 || velocity > 0") if cs
                      else ("grounded or grace > 0", "grounded or grace > 0 or velocity > 0"),

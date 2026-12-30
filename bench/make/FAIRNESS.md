@@ -9,15 +9,15 @@
 |항목|지시문의 수치와 금지, 시험 경계|우리 엔진|Godot|두 엔진에서 따로 실행하는 오답|
 |---|---|---|---|---|
 |[A1]|8방향 초당 148, 대각선 정규화. 30박 뒤 오차 6 이내|ControlState, TwoD 이동|Input, Vector2|A1 A1-diagonal|
-|[A2]|x 40~760, y 40~440, 기둥 x 400~440·y 180~300. 네 방향에서 경계 1 이내로 멈춤. 사람과 적은 통과. 공격과 시야의 차폐는 A3·A7에서 판정|CollisionSpace2D, 충돌 필터|StaticBody2D, move_and_collide|A2 A2-pillar A2-contact|
-|[A3]|첫 박과 14박 간격으로 거리 78까지 2씩, 79와 가린 적 제외. 여럿 동시 타격. 버튼을 떼어도 15박에 재사용. 죽은 적은 체력 0으로 순서와 위치 유지|TwoD 겹침·선분 검사, Tick|Area2D, Geometry2D|A3 A3-all A3-sight A3-reuse A3-release A3-dead|
+|[A2]|x 40~760, y 40~440, 기둥 x 400~440·y 180~300. 네 방향에서 경계 1 이내로 멈춤. 구르는 8박 모두 벽과 기둥 통과 금지. 사람과 적은 통과. 공격과 시야의 차폐는 A3·A7에서 판정|CollisionSpace2D, 충돌 필터|StaticBody2D, move_and_collide|A2 A2-pillar A2-contact A2-roll A2-roll-wall|
+|[A3]|첫 박과 14박 간격으로 거리 78까지 2씩, 79와 가린 적 제외. 여럿 동시 타격. 버튼을 떼어도 15박에 재사용. 죽은 적은 체력 0으로 순서와 위치 유지. 죽은 박부터 집게 공격과 외눈 예고·발사 금지|TwoD 겹침·선분 검사, Tick|Area2D, Geometry2D|A3 A3-all A3-sight A3-reuse A3-release A3-dead A3-claw A3-eye A3-warning|
 |[A4]|누른 박부터 8박, 초당 380, 오차 3. 처음 오른쪽, 현재·마지막 방향 고정. 16박 대기 후 25박째 재개|ControlState, Tick|Input, 물리 프레임|A4 A4-duration A4-speed A4-facing|
 |[A5]|구르는 동안 집게와 탄환 모두 무효. 같은 박의 두 발도 한 번만, 피격 후 31박 보호하고 다음 박 재피격|TwoD 접촉과 Tick|Area2D, 물리 프레임|A5 A5-roll A5-shield A5-once|
 |[A6]|46에서 2 피해, 49·50에서 첫 박 무피해. 직선 추격 초당 82±3. (300,240)에서 (510,240)까지 기둥을 돌아 150박 안에 명중|Pathfinder2D, PathWalk2D, 시야 검사|AStar2D, RayCast2D|A6 A6-reach A6-hit|
 |[A7]|외눈 고정, 390과 391 구분. 29박 예고 후 30박 발사. 발사 전에 가리면 취소, 미리 옆으로 피하고 멈추면 원래 방향으로 발사. 40박 쉬고 71박째 다시 예고|CollisionSpace2D 선분 검사, Tick|RayCast2D, 물리 프레임|A7 A7-still A7-timer A7-cancel A7-aim A7-short A7-long|
 |[A8]|초기 탄환의 위치·방향·나이 지정. 발사 다음 박부터 초당 190. 거리 190에서 28~31박 안에 2 피해. 스침 5/6, 벽·기둥 차폐, 나이 119/120에서 개수 확인|TwoD 선분·거리 검사|Geometry2D, Area2D|A8 A8-first A8-hit A8-wall A8-pillar A8-life|
 |[A9]|마지막 적 체력 2/3에서 첫 무리 교체 여부와 탄환 소멸. (260,360)·(640,360) 오차 1, 체력 10·8|월드의 엔티티 교체|노드 교체|A9 A9-clear|
-|[A10]|실제 교체 뒤 36박간 이동만 허용, 적 정지·양쪽 공격과 예고 금지. 37박째 공격과 예고 재개. 남은 대기 1박도 검사|Simulation.Tick, ControlState|물리 프레임, Input|A10 A10-player A10-wake A10-move|
+|[A10]|실제 교체 뒤 36박간 걷기만 허용, 구르기 금지, 적 정지·양쪽 공격과 예고 금지. 37박째 공격과 예고 재개. 남은 대기 1박도 검사|Simulation.Tick, ControlState|물리 프레임, Input|A10 A10-player A10-wake A10-move|
 |[A11]|기본 (420,420), 체력 22, 1무리, 집게 (160,120)·10과 외눈 (640,120)·8에서 출발. 두 무리 전멸까지 연결. 두 번째 전멸 시 탄환 제거와 문 열림. (420,60)에서 38/39와 나중에 걸어 들어가는 승리 확인|TwoD 영역 판정과 게임 상태|Area2D, 씬 상태|A11 A11-default A11-clear A11-walk|
 |[A12]|체력 1·2·3에서 피해 2. 0 이하를 0으로 표시하고 즉시 패배. 승리와 패배 뒤 움직임 오차 1 이내|Simulation 상태와 Tick|노드 상태와 물리 프레임|A12 A12-zero A12-stop A12-won|
 
@@ -47,7 +47,7 @@
 |항목|지시문의 수치와 금지, 시험 경계|우리 엔진|Godot|두 엔진에서 따로 실행하는 오답|
 |---|---|---|---|---|
 |[L1]|원점에서 평지 8방향과 공중 모두 초당 4.8. 대각선 포함 15박 뒤 거리 2.4, 오차 0.2|ControlState, ThreeD 이동|Input, CharacterBody3D|L1 L1-air|
-|[L2]|초속 8, 중력 20, 공중 재점프 금지. 정점 1.4~1.8, 21박까지 공중, 22~26박에 높이 오차 0.05로 착지|CollisionSpace3D, Contact3D.Down|CharacterBody3D, move_and_slide|L2 L2-gravity L2-double|
+|[L2]|초속 8, 중력 20, 공중 재점프 금지. 점프 후 1·2·3박에 다시 누른 궤적을 같은 게임의 한 번 뛴 궤적과 비교. 정점 1.4~1.8, 21박까지 공중, 22~26박에 높이 오차 0.05로 착지|CollisionSpace3D, Contact3D.Down|CharacterBody3D, move_and_slide|L2 L2-gravity L2-double L2-early|
 |[L3]|첫 박만 유지하면 이후 위 속도 최대 3. 정점 0.2 초과 0.7 이하, 계속 유지하면 1.4 이상|ThreeD 이동과 속도 제한|velocity.y 제한|L3|
 |[L4]|두 땅의 x -6~4·10~18, z ±4와 정사각형 반폭 1을 발 중심으로 판정. 높이 0에서 하강 착지만, 아래에서 올라서기 금지. 걸어 나간 뒤 1~3박까지 점프, 4박은 금지|Box3D, CollisionSpace3D, Tick|BoxShape3D, 물리 프레임|L4 L4-late L4-land L4-width L4-platform L4-below|
 |[L5]|z=-2 발판이 5~9를 초당 3으로 왕복. 40/41·80/81박 방향 전환. 매 박 중심 오차 0.12, 승객 상대 오차 0.15|ThreeD 이동량 합성|AnimatableBody3D, 이동량 합성|L5 L5-speed L5-carry|

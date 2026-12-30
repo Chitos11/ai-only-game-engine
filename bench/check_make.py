@@ -110,9 +110,10 @@ class Contracts(unittest.TestCase):
         from make_games import rules, suite, mutation
         table = (HERE / "make/FAIRNESS.md").read_text()
         for task, required in {
-            "make-arena": "A3-release A3-dead A7-short A7-long A7-aim A8-pillar A8-life A5-roll A5-shield "
+            "make-arena": "A2-roll A2-roll-wall A3-claw A3-eye A3-warning "
+                          "A3-release A3-dead A7-short A7-long A7-aim A8-pillar A8-life A5-roll A5-shield "
                           "A9-clear A10-wake A11-walk",
-            "make-loft": "L11-speed L11-thread L7-right L4-below",
+            "make-loft": "L2-early L11-speed L11-thread L7-right L4-below",
             "make-idle": "I10-file I11-again",
         }.items():
             for engine in ("engine", "godot"):
@@ -127,6 +128,19 @@ class Contracts(unittest.TestCase):
                         self.assertTrue(mutation(task, engine, label))
         self.assertTrue(any(not c.start and len(c.steps) > 100 for c in rules("make-arena")["A11"]))
         self.assertTrue(any(c.restarts for c in rules("make-idle")["I10"]))
+
+    def test_before_trial(self):
+        from make_games import rules
+        arena = rules("make-arena")
+        self.assertTrue(any(c.steps[0].get("roll") for c in arena["A2"]))
+        self.assertTrue(any(len(c.steps) >= 30 and any(i.get("hit") for i in c.steps) for c in arena["A3"]))
+        distances = set()
+        for case in rules("make-loft")["L2"]:
+            jumps = [i for i, step in enumerate(case.steps) if step.get("jump")]
+            distances.update(b - a for a, b in zip(jumps, jumps[1:]))
+        self.assertTrue({1, 2, 3}.issubset(distances))
+        line = next(s for s in prompt("make-arena", "engine").splitlines() if "[A10]" in s)
+        self.assertIn("구르기는 안 돼", line)
 
     def test_frame_names(self):
         from make_games import read_frame
@@ -145,6 +159,9 @@ class Contracts(unittest.TestCase):
             self.assertNotIn("SDL3", (work / "Bridge.cs").read_text())
             self.assertFalse((work / "data/win.json").exists())
             self.assertTrue((work / "AGENTS.md").is_file())
+            reporting = (work / "REPORTING.md").read_text()
+            for removed in ("data/win.json", "data/checks.json", "data/hit.json"):
+                self.assertNotIn(removed, reporting)
             self.assertTrue((work / "data/fonts.json").is_file())
 
 

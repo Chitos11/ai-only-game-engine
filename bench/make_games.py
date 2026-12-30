@@ -31,6 +31,10 @@ def blank(session, directory, seed, engine):
                          .replace("run --replay data/win.json", "run --ticks 30")
                          .replace("--replay data/win.json --ticks", "--ticks")
                          .replace("data/win.json", "round.json"))
+        reporting = seed / "REPORTING.md"
+        reporting.write_text(reporting.read_text()
+                             .replace("report --replay data/win.json --checks data/checks.json", "report")
+                             .replace(" In RELAY, use `--replay data/hit.json --checks data/checks.json --entity player`.", ""))
         bindings = seed / "data/input.json"
         controls = json.loads(bindings.read_text())
         controls["buttons"].update(left=["Left", "Pad.Left"], up=["Up", "Pad.Up"], down=["Down", "Pad.Down"],
