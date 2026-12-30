@@ -1,0 +1,738 @@
+{
+  "comparison": {
+    "tasks": {
+      "shared-bug": {
+        "pairs": 0,
+        "unpaired": 0,
+        "both_passed": 0,
+        "both_failed": 0,
+        "difference": null
+      },
+      "shared-crate": {
+        "pairs": 0,
+        "unpaired": 0,
+        "both_passed": 0,
+        "both_failed": 0,
+        "difference": null
+      },
+      "shared-feature": {
+        "pairs": 0,
+        "unpaired": 0,
+        "both_passed": 0,
+        "both_failed": 0,
+        "difference": null
+      },
+      "shared-gate": {
+        "pairs": 0,
+        "unpaired": 0,
+        "both_passed": 0,
+        "both_failed": 0,
+        "difference": null
+      },
+      "shared-save": {
+        "pairs": 0,
+        "unpaired": 0,
+        "both_passed": 0,
+        "both_failed": 0,
+        "difference": null
+      },
+      "shared-shield": {
+        "pairs": 0,
+        "unpaired": 0,
+        "both_passed": 0,
+        "both_failed": 0,
+        "difference": null
+      },
+      "shared-sight": {
+        "pairs": 0,
+        "unpaired": 0,
+        "both_passed": 0,
+        "both_failed": 0,
+        "difference": null
+      },
+      "shared-stage": {
+        "pairs": 0,
+        "unpaired": 0,
+        "both_passed": 0,
+        "both_failed": 0,
+        "difference": null
+      }
+    },
+    "both_passed": [],
+    "both_failed": [],
+    "difference": null,
+    "interval": null,
+    "conclusion": null
+  },
+  "attempts": {
+    "passed": 6
+  },
+  "ratios": {
+    "overall": {
+      "tokens": {
+        "pairs": 0,
+        "task_count": 0,
+        "ratio": null,
+        "interval": null
+      },
+      "uncached_tokens": {
+        "pairs": 0,
+        "task_count": 0,
+        "ratio": null,
+        "interval": null
+      },
+      "command_seconds": {
+        "pairs": 0,
+        "task_count": 0,
+        "ratio": null,
+        "interval": null
+      }
+    },
+    "kinds": {
+      "버그": {
+        "tokens": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "uncached_tokens": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "command_seconds": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        }
+      },
+      "기능": {
+        "tokens": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "uncached_tokens": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "command_seconds": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        }
+      },
+      "저장": {
+        "tokens": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "uncached_tokens": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "command_seconds": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        }
+      },
+      "확장": {
+        "tokens": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "uncached_tokens": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "command_seconds": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        }
+      }
+    },
+    "tasks": {
+      "shared-bug": {
+        "tokens": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "uncached_tokens": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "command_seconds": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "excluded": {}
+      },
+      "shared-crate": {
+        "tokens": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "uncached_tokens": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "command_seconds": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "excluded": {}
+      },
+      "shared-feature": {
+        "tokens": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "uncached_tokens": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "command_seconds": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "excluded": {}
+      },
+      "shared-gate": {
+        "tokens": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "uncached_tokens": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "command_seconds": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "excluded": {}
+      },
+      "shared-save": {
+        "tokens": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "uncached_tokens": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "command_seconds": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "excluded": {}
+      },
+      "shared-shield": {
+        "tokens": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "uncached_tokens": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "command_seconds": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "excluded": {}
+      },
+      "shared-sight": {
+        "tokens": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "uncached_tokens": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "command_seconds": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "excluded": {}
+      },
+      "shared-stage": {
+        "tokens": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "uncached_tokens": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "command_seconds": {
+          "pairs": 0,
+          "task_count": 0,
+          "ratio": null,
+          "interval": null
+        },
+        "excluded": {}
+      }
+    }
+  },
+  "verdict": "판정 보류",
+  "shared": {
+    "tasks": {},
+    "kinds": {},
+    "engines": {}
+  },
+  "game": {
+    "tasks": {},
+    "kinds": {},
+    "engines": {}
+  },
+  "library": {
+    "tasks": {},
+    "kinds": {},
+    "engines": {}
+  },
+  "make": {
+    "make-arena": {
+      "engine": {
+        "n": 1,
+        "passed": 1,
+        "rate": 1.0,
+        "interval": [
+          0.20654931437723742,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 1,
+          "median": 1020110,
+          "min": 1020110,
+          "max": 1020110
+        },
+        "commands": {
+          "n": 1,
+          "median": 23,
+          "min": 23,
+          "max": 23
+        },
+        "command_seconds": {
+          "n": 1,
+          "median": 386.9653,
+          "min": 386.9653,
+          "max": 386.9653
+        },
+        "completion": {
+          "started": 1,
+          "completed": 1,
+          "passed": 1,
+          "incorrect": 0,
+          "timeout": 0,
+          "service_error": 0,
+          "grader_error": 0,
+          "interrupted": 0,
+          "quota": 0,
+          "running": 0,
+          "retries": 0,
+          "numerator": 0,
+          "denominator": 1,
+          "excluded": {},
+          "wrong_rate": 0.0
+        },
+        "items": 1.0,
+        "item_attempts": 1
+      },
+      "godot": {
+        "n": 1,
+        "passed": 1,
+        "rate": 1.0,
+        "interval": [
+          0.20654931437723742,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 1,
+          "median": 259498,
+          "min": 259498,
+          "max": 259498
+        },
+        "commands": {
+          "n": 1,
+          "median": 10,
+          "min": 10,
+          "max": 10
+        },
+        "command_seconds": {
+          "n": 1,
+          "median": 181.1037,
+          "min": 181.1037,
+          "max": 181.1037
+        },
+        "completion": {
+          "started": 1,
+          "completed": 1,
+          "passed": 1,
+          "incorrect": 0,
+          "timeout": 0,
+          "service_error": 0,
+          "grader_error": 0,
+          "interrupted": 0,
+          "quota": 0,
+          "running": 0,
+          "retries": 0,
+          "numerator": 0,
+          "denominator": 1,
+          "excluded": {},
+          "wrong_rate": 0.0
+        },
+        "items": 1.0,
+        "item_attempts": 1
+      },
+      "tokens": {
+        "pairs": 1,
+        "task_count": 1,
+        "ratio": 3.931090027668806,
+        "interval": [
+          3.931090027668806,
+          3.931090027668806
+        ]
+      },
+      "uncached_tokens": {
+        "pairs": 1,
+        "task_count": 1,
+        "ratio": 1.6024860030282757,
+        "interval": [
+          1.6024860030282757,
+          1.6024860030282757
+        ]
+      },
+      "command_seconds": {
+        "pairs": 1,
+        "task_count": 1,
+        "ratio": 2.136705655378659,
+        "interval": [
+          2.136705655378659,
+          2.136705655378659
+        ]
+      },
+      "excluded": {}
+    },
+    "make-idle": {
+      "engine": {
+        "n": 1,
+        "passed": 1,
+        "rate": 1.0,
+        "interval": [
+          0.20654931437723742,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 1,
+          "median": 742519,
+          "min": 742519,
+          "max": 742519
+        },
+        "commands": {
+          "n": 1,
+          "median": 22,
+          "min": 22,
+          "max": 22
+        },
+        "command_seconds": {
+          "n": 1,
+          "median": 301.8747,
+          "min": 301.8747,
+          "max": 301.8747
+        },
+        "completion": {
+          "started": 1,
+          "completed": 1,
+          "passed": 1,
+          "incorrect": 0,
+          "timeout": 0,
+          "service_error": 0,
+          "grader_error": 0,
+          "interrupted": 0,
+          "quota": 0,
+          "running": 0,
+          "retries": 0,
+          "numerator": 0,
+          "denominator": 1,
+          "excluded": {},
+          "wrong_rate": 0.0
+        },
+        "items": 1.0,
+        "item_attempts": 1
+      },
+      "godot": {
+        "n": 1,
+        "passed": 1,
+        "rate": 1.0,
+        "interval": [
+          0.20654931437723742,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 1,
+          "median": 276965,
+          "min": 276965,
+          "max": 276965
+        },
+        "commands": {
+          "n": 1,
+          "median": 11,
+          "min": 11,
+          "max": 11
+        },
+        "command_seconds": {
+          "n": 1,
+          "median": 202.8994,
+          "min": 202.8994,
+          "max": 202.8994
+        },
+        "completion": {
+          "started": 1,
+          "completed": 1,
+          "passed": 1,
+          "incorrect": 0,
+          "timeout": 0,
+          "service_error": 0,
+          "grader_error": 0,
+          "interrupted": 0,
+          "quota": 0,
+          "running": 0,
+          "retries": 0,
+          "numerator": 0,
+          "denominator": 1,
+          "excluded": {},
+          "wrong_rate": 0.0
+        },
+        "items": 1.0,
+        "item_attempts": 1
+      },
+      "tokens": {
+        "pairs": 1,
+        "task_count": 1,
+        "ratio": 2.6809127507085733,
+        "interval": [
+          2.6809127507085733,
+          2.6809127507085733
+        ]
+      },
+      "uncached_tokens": {
+        "pairs": 1,
+        "task_count": 1,
+        "ratio": 1.156847264712655,
+        "interval": [
+          1.156847264712655,
+          1.156847264712655
+        ]
+      },
+      "command_seconds": {
+        "pairs": 1,
+        "task_count": 1,
+        "ratio": 1.4878047939027912,
+        "interval": [
+          1.4878047939027912,
+          1.4878047939027912
+        ]
+      },
+      "excluded": {}
+    },
+    "make-loft": {
+      "engine": {
+        "n": 1,
+        "passed": 1,
+        "rate": 1.0,
+        "interval": [
+          0.20654931437723742,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 1,
+          "median": 480036,
+          "min": 480036,
+          "max": 480036
+        },
+        "commands": {
+          "n": 1,
+          "median": 17,
+          "min": 17,
+          "max": 17
+        },
+        "command_seconds": {
+          "n": 1,
+          "median": 280.1563,
+          "min": 280.1563,
+          "max": 280.1563
+        },
+        "completion": {
+          "started": 1,
+          "completed": 1,
+          "passed": 1,
+          "incorrect": 0,
+          "timeout": 0,
+          "service_error": 0,
+          "grader_error": 0,
+          "interrupted": 0,
+          "quota": 0,
+          "running": 0,
+          "retries": 0,
+          "numerator": 0,
+          "denominator": 1,
+          "excluded": {},
+          "wrong_rate": 0.0
+        },
+        "items": 1.0,
+        "item_attempts": 1
+      },
+      "godot": {
+        "n": 1,
+        "passed": 1,
+        "rate": 1.0,
+        "interval": [
+          0.20654931437723742,
+          1
+        ],
+        "excluded": {},
+        "tokens": {
+          "n": 1,
+          "median": 185712,
+          "min": 185712,
+          "max": 185712
+        },
+        "commands": {
+          "n": 1,
+          "median": 7,
+          "min": 7,
+          "max": 7
+        },
+        "command_seconds": {
+          "n": 1,
+          "median": 155.5223,
+          "min": 155.5223,
+          "max": 155.5223
+        },
+        "completion": {
+          "started": 1,
+          "completed": 1,
+          "passed": 1,
+          "incorrect": 0,
+          "timeout": 0,
+          "service_error": 0,
+          "grader_error": 0,
+          "interrupted": 0,
+          "quota": 0,
+          "running": 0,
+          "retries": 0,
+          "numerator": 0,
+          "denominator": 1,
+          "excluded": {},
+          "wrong_rate": 0.0
+        },
+        "items": 1.0,
+        "item_attempts": 1
+      },
+      "tokens": {
+        "pairs": 1,
+        "task_count": 1,
+        "ratio": 2.584841044197467,
+        "interval": [
+          2.584841044197467,
+          2.584841044197467
+        ]
+      },
+      "uncached_tokens": {
+        "pairs": 1,
+        "task_count": 1,
+        "ratio": 0.9656817699865696,
+        "interval": [
+          0.9656817699865696,
+          0.9656817699865696
+        ]
+      },
+      "command_seconds": {
+        "pairs": 1,
+        "task_count": 1,
+        "ratio": 1.8013898971401527,
+        "interval": [
+          1.8013898971401527,
+          1.8013898971401527
+        ]
+      },
+      "excluded": {}
+    }
+  },
+  "mode": "codex",
+  "stop": "complete",
+  "known_tokens": 2964840,
+  "unknown_usage": 0
+}
