@@ -69,10 +69,11 @@ class Game
             {
                 float lateral2 = V.DistanceSquared(at + axis * along, p);
                 V contact = at + axis * Math.Max(0, along - MathF.Sqrt(Math.Max(0, 25 - lateral2)));
-                hit = Visible(at, contact);
+                hit = Visible(at, contact) && Inside(contact);
             }
-            if ((!hit && !Visible(at, next)) || !Inside(next) || age >= 119) bullets.RemoveAt(i);
+            if (age >= 119) bullets.RemoveAt(i);
             else if (hit) { Damage(); bullets.RemoveAt(i); }
+            else if (!Visible(at, next) || !Inside(next)) bullets.RemoveAt(i);
             else bullets[i] = (next, velocity, age + 1);
         }
         foreach (var e in enemies.Where(e => e.Hp > 0))

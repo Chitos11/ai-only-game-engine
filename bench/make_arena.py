@@ -78,10 +78,12 @@ def probes():
         return Case({}, [{}] + [dict(move, hit=True) for move in path] + walk(0,-1,61) + walk(-1,0,45),
                     playthrough, integration=True)
 
-    def first_flight(f):
-        for i, s in enumerate(f[:-1]):
+    def first_flight(f, ticks=1):
+        # Anchor to the first visible shot so warning duration is tested only by A7.
+        for i, s in enumerate(f[:-ticks]):
             if s["shots"]:
-                return matches(s, dict(shots=1, hp=22)) and matches(f[i+1], dict(shots=0, hp=20))
+                return (all(matches(frame, dict(shots=1, hp=22)) for frame in f[i:i+ticks])
+                        and matches(f[i+ticks], dict(shots=0, hp=20)))
         return False
 
     def cleared(wave):
@@ -149,10 +151,13 @@ def probes():
                Case(room(370, 70, enemy(470, 200)), [{}]*10 + walk(0, 1, 20),
                     lambda f: f[0]["warning"] == 1 and f[29]["shots"] == 0)],
         "A8": [Case(aim(6), [{}]*32, first_flight),
+               Case(aim(16), [{}]*32, lambda f: first_flight(f, 2)),
                # With 3 units of vertical separation, contact starts 4 units before the hero.
                # The bullet reaches both contacts this tick: x=395 then 400, or 400 then 401.
                Case(room(399, 243, bullets=[shot(394, 240)]), [{}], dict(hp=20, shots=0)),
                Case(room(405, 178, bullets=[shot(395, 181)]), [{}], dict(hp=22, shots=0)),
+               # The hero's disk begins at 756, before the right wall at 760.
+               Case(room(760, 243, bullets=[shot(754, 240)]), [{}], dict(hp=20, shots=0)),
                Case(room(100, 100, bullets=[shot(395, 240), shot(755, 90), shot(180, 120, 118)]),
                     [{}, {}], lambda f: [s["shots"] for s in f] == [1, 0]),
                Case(room(119, 105, bullets=[shot(100, 100)]), [{}]*3,
@@ -247,13 +252,14 @@ def faults(engine):
         "A7-cancel": ("if (seen) bullets", "if (true) bullets") if cs else ("if seen: shots", "if true: shots"),
         "A8-first": ("bullets.Add((e.At, e.Aim", "bullets.Add((e.At + e.Aim * 6, e.Aim") if cs
                     else ('shots.append({"at":at,', 'shots.append({"at":at+e.aim*6,'),
-        "A8-pillar": ("(!hit && !Visible(at, next)) || ", "") if cs
-                     else ("(not hit and not sees(b.at, next)) or ", ""),
+        "A8-pillar": ("!Visible(at, next) || ", "") if cs else ("not sees(b.at, next) or ", ""),
+        "A8-border": ("Inside(contact)", "Inside(next)") if cs
+                     else ("contact == contact.clamp", "next == next.clamp"),
         "A8-person": ("Visible(at, contact)", "Visible(at, next)") if cs
                      else ("sees(b.at, contact)", "sees(b.at, next)"),
         "A8-cover": ("Visible(at, contact)", "true") if cs else ("sees(b.at, contact)", "true"),
         "A8-life": (">= 119", ">= 120"),
-        "A8-wall": ("!Inside(next) || ", "") if cs else ("next != next.clamp(Vector2(40,40),Vector2(760,440)) or ", ""),
+        "A8-wall": (" || !Inside(next)", "") if cs else (" or next != next.clamp(Vector2(40,40),Vector2(760,440))", ""),
         "A8-hit": ("<= 5", "< 5"),
         "A9-clear": ("bullets.Clear();", "if (wave == 2) bullets.Clear();") if cs
                     else ("        shots.clear()", "        if wave == 2: shots.clear()"),

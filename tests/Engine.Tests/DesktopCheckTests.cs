@@ -99,35 +99,6 @@ public class DesktopCheckTests
     }
 
     [Fact]
-    public void QuickMemorySamplingSurvivesBusyCpuAndLongFrames()
-    {
-        var trial = new MemoryTrial("alternating", MemoryTrial.WindowMs(quick: true));
-        Assert.Equal(3000, trial.DurationMs);
-        Assert.Equal(1000, MemoryTrial.WindowMs(quick: false));
-        using var stop = new ManualResetEventSlim();
-        var busy = new Thread(() =>
-        {
-            while (!stop.IsSet) Thread.SpinWait(1024);
-        });
-        busy.Start();
-        try
-        {
-            trial.SampleWhile(clock =>
-            {
-                while (clock.ElapsedMilliseconds < trial.DurationMs) Thread.Sleep(150);
-            });
-        }
-        finally
-        {
-            stop.Set();
-            busy.Join();
-        }
-        Assert.True(trial.Valid, $"start={trial.InitialSamples} end={trial.FinalSamples} gap={trial.MaxGapMs}ms");
-        Assert.True(trial.InitialSamples >= 3 && trial.FinalSamples >= 3);
-        Assert.True(trial.InitialBytes > 0 && trial.FinalBytes > 0);
-    }
-
-    [Fact]
     public void MemoryDiagnosticsIncludeBoundaryGapsAndBothSampleWindows()
     {
         var trial = new MemoryTrial("Skyway", 100);
@@ -252,5 +223,47 @@ public class DesktopCheckTests
         Assert.False(Hardware.Matches(cpu, gpu, "1920x1080", null, hz));
         Assert.True(Hardware.IsSoftware("Microsoft Basic Render Driver"));
         Assert.True(Hardware.IsSoftware("llvmpipe (LLVM)"));
+    }
+}
+
+// Provide our own CPU load without unrelated allocation-heavy tests pausing the sampler.
+[CollectionDefinition("Desktop sampling", DisableParallelization = true)]
+public sealed class DesktopSamplingCollection;
+
+[Collection("Desktop sampling")]
+public sealed class DesktopCheckTestsUnderLoad
+{
+    [Fact]
+    public void QuickMemorySamplingSurvivesBusyCpuAndLongFrames()
+    {
+        int window = MemoryTrial.WindowMs(quick: true);
+        Assert.Equal(300, window);
+        Assert.Equal(1000, MemoryTrial.WindowMs(quick: false));
+        using var stop = new ManualResetEventSlim();
+        using var running = new ManualResetEventSlim();
+        var busy = new Thread(() =>
+        {
+            running.Set();
+            while (!stop.IsSet) Thread.SpinWait(1024);
+        });
+        busy.Start();
+        try
+        {
+            running.Wait();
+            var trial = Segment.Collect(() => new MemoryTrial("alternating", window),
+                run => run.SampleWhile(clock =>
+                {
+                    while (clock.ElapsedMilliseconds < run.DurationMs) Thread.Sleep(150);
+                }), () => false);
+            Assert.Equal(3000, trial.DurationMs);
+            Assert.True(trial.Valid, $"start={trial.InitialSamples} end={trial.FinalSamples} gap={trial.MaxGapMs}ms");
+            Assert.True(trial.InitialSamples >= 3 && trial.FinalSamples >= 3);
+            Assert.True(trial.InitialBytes > 0 && trial.FinalBytes > 0);
+        }
+        finally
+        {
+            stop.Set();
+            busy.Join();
+        }
     }
 }

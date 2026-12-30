@@ -141,7 +141,7 @@ class Contracts(unittest.TestCase):
         for task, required in {
             "make-arena": "A2-roll A2-roll-wall A3-claw A3-eye A3-warning "
                           "A3-release A3-dead A7-short A7-long A7-aim A8-pillar A8-life A5-roll A5-shield "
-                          "A7-range A8-person A8-cover A9-clear A10-wake A11-walk",
+                          "A7-range A8-person A8-cover A8-border A9-clear A10-wake A11-walk",
             "make-loft": "L2-early L11-speed L11-thread L7-right L4-below L5-edge",
             "make-idle": "I10-file I11-again",
         }.items():
@@ -183,6 +183,13 @@ class Contracts(unittest.TestCase):
         both = {(c.start["x"], c.start["y"]): c.check for c in arena["A8"] if len(c.steps) == 1}
         self.assertEqual(both[399, 243], dict(hp=20, shots=0))
         self.assertEqual(both[405, 178], dict(hp=22, shots=0))
+        self.assertEqual(both[760, 243], dict(hp=20, shots=0))
+        self.assertIn("벽이나 기둥", text)
+        flight = next(c for c in arena["A8"] if c.start["enemies"][0]["x"] - c.start["x"] == 16)
+        frames = [dict(shots=0, hp=22)] * 29 + [dict(shots=1, hp=22)] * 2 + [dict(shots=0, hp=20)]
+        self.assertTrue(flight.passes(frames))
+        frames[30] = dict(shots=0, hp=20)
+        self.assertFalse(flight.passes(frames))
         self.assertIn(5.9, [c.start["x"] for c in rules("make-loft")["L5"]])
 
     def test_frame_names(self):

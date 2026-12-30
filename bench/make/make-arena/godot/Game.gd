@@ -54,11 +54,13 @@ func fight(input):
         if hit:
             var lateral2 = (b.at + axis * along).distance_squared_to(p)
             var contact = b.at + axis * maxf(0, along - sqrt(maxf(0, 25 - lateral2)))
-            hit = sees(b.at, contact)
-        if (not hit and not sees(b.at, next)) or next != next.clamp(Vector2(40,40),Vector2(760,440)) or b.age >= 119:
+            hit = sees(b.at, contact) and contact == contact.clamp(Vector2(40,40),Vector2(760,440))
+        if b.age >= 119:
             shots.remove_at(i)
         elif hit:
             damage()
+            shots.remove_at(i)
+        elif not sees(b.at, next) or next != next.clamp(Vector2(40,40),Vector2(760,440)):
             shots.remove_at(i)
         else:
             b.at = next
