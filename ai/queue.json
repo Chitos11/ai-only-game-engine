@@ -3,7 +3,7 @@
   "current": {
     "id": "M4-8b",
     "status": "ready",
-    "round": 1,
+    "round": 2,
     "task": "ai/tasks/M4-8b.md",
     "review": null,
     "branch": "engine/M4-8b",
