@@ -17,6 +17,9 @@ public sealed partial class Route
         if (!ok) throw new InvalidDataException($"level.json $.resources['dew.route'].{path} {reason}");
     }
 
+    internal decimal NextPrice(decimal cost) =>
+        Math.Min(Harbor.Cap + 1, decimal.Ceiling(cost * (100 + Increase) / 100));
+
     public void Validate()
     {
         Require(MaxLevel is >= 1 and <= 1000, "maxLevel", "expected 1..1000");
@@ -25,15 +28,22 @@ public sealed partial class Route
         Require(Tap > 0, "tap", "must be positive");
         Require(Trays.Length is >= 1 and <= 500, "trays", "expected 1..500 stations");
         var ids = new HashSet<string>(StringComparer.Ordinal);
+        var limits = new Dictionary<string, int>(StringComparer.Ordinal);
         for (int i = 0; i < Trays.Length; i++)
         {
             var t = Trays[i];
             Require(!string.IsNullOrWhiteSpace(t.Id) && ids.Add(t.Id), $"trays[{i}].id", "missing or duplicate id");
             Require(t.Cost is > 0 and <= Harbor.Cap, $"trays[{i}].cost", "price out of range");
             Require(t.Rate is > 0 and <= Harbor.Cap, $"trays[{i}].rate", "production out of range");
+            // Between purchases the player may earn the full balance again.
+            // Only the price of one level needs to fit, not their cumulative sum.
+            int levels = 0;
+            for (decimal price = t.Cost; levels < MaxLevel && price <= Harbor.Cap; price = NextPrice(price))
+                levels++;
+            limits.Add(t.Id, levels);
         }
-        ValidateCoats(ids);
-        ValidateGoals(ids);
+        ValidateCoats(ids, limits);
+        ValidateGoals(ids, limits.Values.Sum());
     }
 }
 
@@ -115,7 +125,7 @@ public sealed partial class Harbor : Simulation<Order>
             for (int n = 1; n < sum.Length; n++)
             {
                 sum[n] = sum[n - 1] + cost;
-                cost = Math.Min(Cap + 1, decimal.Ceiling(cost * (100 + rule.Increase) / 100));
+                cost = rule.NextPrice(cost);
             }
         }
     }

@@ -45,7 +45,7 @@ Linux에서 Python 실행 파일 이름이 `python3`이면 위 복사 명령도 
 
 생성한 프로젝트에서 `play --scene data/level.json --watch true`로 실행한 뒤 `data/level.json`의 `resources["dew.route"]`를 편집한다. `trays`의 `cost`, `rate`가 첫 비용과 초당 생산량이다. 새 수치로 이전 입력을 다시 적용하므로 과거 구매의 성패도 바뀔 수 있다. 기본 실행에 적용하려면 다시 빌드한다.
 
-`coats`에는 설비 ID, 개방 단계, 선행 코팅, 값과 배율을 쓴다. `goals`는 순서대로 판정한다. `fare`, `stampLimit`, `stampBonus`, `departureLabel`로 출항을 조절한다. 표시 키는 양쪽 `data/languages/*.json`에 모두 등록하고 다시 빌드한다. 설비와 코팅의 순번을 저장하므로 배열 길이나 순서를 바꿀 때는 별도의 저장 폴더로 시험한다. 새로 그리려면 Pillow를 준비하고 `python postcards.py`, 소리를 다시 만들려면 `python chimes.py`를 실행한 뒤 빌드한다. 기본 실행에는 생성 스크립트가 필요 없다.
+`coats`에는 설비 ID, 개방 단계, 선행 코팅, 값과 배율을 쓴다. `goals`는 순서대로 판정한다. `fare`, `stampLimit`, `stampBonus`, `departureLabel`로 출항을 조절한다. 표시 키는 양쪽 `data/languages/*.json`에 모두 등록하고 다시 빌드한다. 검증기는 한 단계씩 올림한 가격이 보유 상한을 넘기 전까지만 살 수 있다고 본다. 코팅 조건은 그 설비에서 살 수 있는 단계 이하여야 한다. 누적 구매 목표의 상한은 모든 설비에서 살 수 있는 단계의 합에 처음 항로와 출항 가능 횟수를 합한 값을 곱해 구한다. 설비와 코팅의 순번을 저장하므로 배열 길이나 순서를 바꿀 때는 별도의 저장 폴더로 시험한다. 새로 그리려면 Pillow를 준비하고 `python postcards.py`, 소리를 다시 만들려면 `python chimes.py`를 실행한 뒤 빌드한다. 기본 실행에는 생성 스크립트가 필요 없다.
 
 ## 검증
 

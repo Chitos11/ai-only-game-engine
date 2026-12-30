@@ -25,6 +25,28 @@ def check_names(data, route):
             names.add(title)
 
 
+def check_limits(data, temp, run):
+    # The beacon's sixteenth price is 8,137,061,629,162,337. The seventeenth
+    # exceeds the coin cap even though the nominal level limit is still 100.
+    scene = json.loads((data / "level.json").read_bytes())
+    route = scene["resources"]["dew.route"]
+    route["trays"][11]["cost"] = 10**15
+    last = (11 * 100 + 16) * 100  # 99 stamps, plus the initial voyage
+    route["goals"][2]["target"] = last
+    route["coats"][23]["level"] = 16
+    path = temp / "level.json"
+    run("validate", "--scene", write(path, scene))
+    for item, field, maximum, location in [
+            (route["goals"][2], "target", last, "goals[2].target"),
+            (route["coats"][23], "level", 16, "coats[23].level")]:
+        item[field] = maximum + 1
+        error = run("validate", "--scene", write(path, scene), fails=True)
+        message = json.dumps(error)
+        assert "level.json" in message and location in message, message[:600]
+        item[field] = maximum
+    print("Affordable order and coating boundaries passed", flush=True)
+
+
 def check(root, temp, seed, *, windows=True):
     data = root / "data"
     binary = root / "bin/Release/net10.0/Dewpost.dll"
@@ -70,6 +92,7 @@ def check(root, temp, seed, *, windows=True):
         if field == "label":
             assert "languages/" in message and "no-such-entry" in message
     print("Seven invalid data reports passed", flush=True)
+    check_limits(data, temp, run)
 
     limit = 9_000_000_000_000_000
     def stock(size, count):

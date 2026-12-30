@@ -10,7 +10,7 @@ public sealed partial class Route
     public required int StampBonus { get; init; }
     public required int StampLimit { get; init; }
 
-    void ValidateCoats(HashSet<string> ids)
+    void ValidateCoats(HashSet<string> ids, Dictionary<string, int> limits)
     {
         Require(Fare is > 0 and <= Harbor.Cap, "fare", "fare out of reach");
         Require(StampBonus is >= 1 and <= 100, "stampBonus", "expected a positive bonus up to 100");
@@ -21,16 +21,12 @@ public sealed partial class Route
         {
             var c = Coats[i];
             Require(!string.IsNullOrWhiteSpace(c.Id) && ids.Add(c.Id), $"coats[{i}].id", "missing or duplicate id");
-            var tray = Array.Find(Trays, t => t.Id == c.Tray);
-            Require(tray != null, $"coats[{i}].tray", "unknown station");
+            int limit = 0;
+            Require(!string.IsNullOrEmpty(c.Tray) && limits.TryGetValue(c.Tray, out limit), $"coats[{i}].tray", "unknown station");
             Require(c.Requires == null || seen.Contains(c.Requires), $"coats[{i}].requires", "expected an earlier coating");
             Require(c.Cost is > 0 and <= Harbor.Cap, $"coats[{i}].cost", "price out of range");
             Require(c.Factor is >= 2 and <= 100, $"coats[{i}].factor", "expected 2..100");
-            Require(c.Level > 0 && c.Level <= MaxLevel, $"coats[{i}].level", "unreachable level");
-            decimal price = tray!.Cost;
-            for (int n = 1; n < c.Level && price <= Harbor.Cap; n++)
-                price = decimal.Ceiling(price * (100 + Increase) / 100);
-            Require(price <= Harbor.Cap, $"coats[{i}].level", "unreachable price");
+            Require(c.Level > 0 && c.Level <= limit, $"coats[{i}].level", "unreachable level");
             seen.Add(c.Id);
         }
     }

@@ -6,7 +6,7 @@ public sealed partial class Route
 {
     public required Goal[] Goals { get; init; }
 
-    void ValidateGoals(HashSet<string> ids)
+    void ValidateGoals(HashSet<string> ids, int levelsPerVoyage)
     {
         Require(Goals.Length > 0, "goals", "at least one goal is required");
         for (int i = 0; i < Goals.Length; i++)
@@ -16,7 +16,7 @@ public sealed partial class Route
             long maximum = goal.Metric switch
             {
                 "lifetime" => Harbor.Cap,
-                "orders" => (long)Trays.Length * MaxLevel * (StampLimit + 1),
+                "orders" => (long)levelsPerVoyage * (StampLimit + 1),
                 "frontier" => Trays.Length,
                 "improvements" => (long)Coats.Length * (StampLimit + 1),
                 "stamps" => StampLimit,
