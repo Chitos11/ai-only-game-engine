@@ -232,9 +232,105 @@ Allocation attempts Clip [16, 0] bytes</StdOut></Output>
             with self.assertRaisesRegex(RuntimeError, "preflight refused"):
                 measure.main()
             check.assert_called_once()
+            self.assertEqual(check.call_args.args[2], sample()["tasks"])
             invoke.assert_not_called()
         self.assertFalse((out / "attempts.json").exists())
         self.assertTrue(auth.read_text() == SECRET)
+
+    def test_trial_preflight(self):
+        import io
+        from contextlib import redirect_stdout
+        import preflight
+        from fixtures import MAKE
+        for tasks, repository in ((None, True), (MAKE, False), (["make-idle"], False),
+                                  (["engine-order"], True), ([*MAKE, "engine-regression"], True)):
+            with self.subTest(tasks=tasks), patch("preflight.prepare"), \
+                    patch("preflight.isolated", return_value=subprocess.CompletedProcess([], 0, "access-checked\n")), \
+                    patch("preflight.observed", return_value=True) as observed, redirect_stdout(io.StringIO()) as output:
+                preflight.preflight(None, None, tasks)
+                wanted = ["game", "godot", "render"] + (["repository"] if repository else [])
+                self.assertCountEqual([call.args[0] for call in observed.call_args_list], wanted)
+                for name in wanted:
+                    self.assertRegex(output.getvalue(), rf"preflight {name} ok .*[\d.]+s")
+
+    def test_trial_refuses_missing_frame_or_timeout(self):
+        import preflight
+        from fixtures import MAKE
+        with patch("preflight.prepare"), patch("preflight.isolated", side_effect=TimeoutError(SECRET)):
+            with self.assertRaisesRegex(preflight.PreflightError, r"failed \(timeout\).*[\d.]+s") as caught:
+                preflight.preflight(None, None)
+            self.assertNotIn(SECRET, str(caught.exception))
+        with patch("preflight.prepare", return_value=self.folder), \
+                patch("preflight.isolated", return_value=subprocess.CompletedProcess([], 0, "access-checked\n")), \
+                patch("preflight.observed", side_effect=lambda case, *_: case != "render"):
+            with self.assertRaisesRegex(preflight.PreflightError, "render failed"):
+                preflight.preflight(None, None, MAKE)
+        frame = self.folder / "frame.png"
+        frame.write_bytes(b"not a png")
+        self.assertFalse(preflight.observed("render", self.folder, '{"ok":true}'))
+        frame.write_bytes(b"\x89PNG\r\n\x1a\nexample")
+        self.assertTrue(preflight.observed("render", self.folder, '{"ok":true}'))
+
+    def test_trial_cli_plan(self):
+        import measure
+        plan = self.folder / "plan.json"
+        data = json.loads((HERE / "make-trial.json").read_text())
+        data.update(model="example", reasoning="medium")
+        plan.write_text(json.dumps(data))
+        with patch.object(sys, "argv", ["measure.py", str(plan), "--preflight", "--codex", sys.executable]), \
+                patch("measure.Assets"), patch("measure.preflight") as check, \
+                patch("measure.service_check") as service, patch("os.geteuid", return_value=1000):
+            self.assertEqual(measure.main(), 0)
+            self.assertEqual(check.call_args.args[2], data["tasks"])
+            service.assert_not_called()
+
+    def test_trial_driver(self):
+        from isolation import identity, isolated, prepare_driver
+        from types import SimpleNamespace
+        root = self.folder
+        for path in ("engine", "godot", "packages", "work", "driver"):
+            (root / path).mkdir()
+        identity(root)
+        for name in ("global.json", "NuGet.Config", "binary"):
+            (root / name).touch()
+        assets = SimpleNamespace(root=root, sdk=root / "sdk", binary=root / "binary")
+        work = root / "work"
+        bridge = work / "Bridge.cs"
+        bridge.touch()
+        code = """import json, os
+from pathlib import Path
+folder = Path('/opt/lavapipe')
+assert os.statvfs(folder).f_flag & os.ST_RDONLY
+assert not (folder/'private').exists()
+assert os.environ['LD_LIBRARY_PATH'] == str(folder)
+manifest = json.loads(Path(os.environ['VK_DRIVER_FILES']).read_bytes())
+library = Path(manifest['ICD']['library_path'])
+assert library == folder/'libvulkan_lvp.so' and library.is_file()
+assert (folder/'libLLVM.so.19.1').is_file()
+"""
+        with patch.dict(os.environ):
+            os.environ.pop("PILOT_VULKAN_DIR", None)
+            prepare_driver(root)
+            self.assertFalse((root / "lavapipe").exists())
+            system = next(iter(sorted(Path("/usr/share/vulkan/icd.d").glob("lvp_icd*.json"))), "")
+            current = isolated(assets, work, "engine", ["sh", "-ec", 'printf "%s" "$VK_DRIVER_FILES"'])
+            self.assertEqual((current.returncode, current.stdout), (0, str(system)))
+            driver = root / "driver"
+            os.environ["PILOT_VULKAN_DIR"] = str(driver)
+            with self.assertRaises(ValueError):
+                prepare_driver(root)
+            (driver / "lvp_icd.x86_64.json").write_text(json.dumps({
+                "file_format_version": "1.0.0", "ICD": {"api_version": "1.3.0", "library_path": "libvulkan_lvp.so"}}))
+            for name in ("libvulkan_lvp.so", "libLLVM.so.19.1", "private"):
+                (driver / name).touch()
+            prepare_driver(root)
+            result = isolated(assets, work, "engine", ["python3", "-I", "-c", code])
+            self.assertEqual(result.returncode, 0, result.stdout[-300:])
+            for engine in ("godot", "engine"):
+                if engine == "engine":
+                    bridge.unlink()
+                check = "test ! -e /opt/lavapipe && test -z \"$LD_LIBRARY_PATH$VK_DRIVER_FILES\""
+                self.assertEqual(isolated(assets, work, engine, ["sh", "-ec", check]).returncode, 0)
 
     def test_preflight_diagnostics(self):
         import preflight

@@ -2,10 +2,11 @@
 import json
 from pathlib import Path
 import tempfile
+import time
 from xml.etree import ElementTree
 
 from codex_adapter import sandbox
-from fixtures import prepare
+from fixtures import MAKE, prepare
 from isolation import isolated
 from processes import Session
 
@@ -59,6 +60,7 @@ CASES = (
     ("game", "engine-loot", "engine", "dotnet run -- run --replay data/win.json"),
     ("repository", "engine-order", "engine", "dotnet test tests/Engine.Tests -c Release "
      "--logger 'trx;LogFileName=preflight.trx' --results-directory /work/TestResults"),
+    ("render", "make-arena", "engine", "dotnet run -- render --ticks 3 --out frame.png"),
     ("godot", "shared-gate", "godot", "godot --headless --import && godot --headless --quit-after 5"),
 )
 
@@ -95,15 +97,22 @@ def observed(case, work, output):
     if case == "game":
         replay = json.loads(output.strip().splitlines()[-1])
         return replay["ok"] is True and replay["finished"] is True
+    if case == "render":
+        frame = work / "frame.png"
+        return (frame.is_file() and frame.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+                and json.loads(output.strip().splitlines()[-1])["ok"] is True)
     if case == "repository":
         tests = ElementTree.parse(work / "TestResults/preflight.trx").findall(".//{*}UnitTestResult")
         return bool(tests) and all(test.get("outcome") == "Passed" for test in tests)
     return (work / ".godot").is_dir() and "Godot Engine" in output and "ERROR:" not in output
 
 
-def preflight(assets, tool):
+def preflight(assets, tool, tasks=None):
     """Use only fresh starter copies, a dummy login and loopback, with no service relay."""
     for case, task, engine, command in CASES:
+        if case == "repository" and tasks and set(tasks).issubset(MAKE):
+            continue
+        started = time.monotonic()
         stage = "setup"
         try:
             with tempfile.TemporaryDirectory() as area, tempfile.TemporaryDirectory(dir="/dev/shm") as private:
@@ -112,9 +121,8 @@ def preflight(assets, tool):
                 home = Path(private) / "dummy"
                 home.mkdir(mode=0o700)
                 (home / "auth.json").write_text("{}")
-                # A zero exit from a non-functional tool is not enough.
-                script = 'python3 -I -c "$1"\n' + command
                 # Capture stderr only for this offline, dummy-account probe.
+                script = 'python3 -I -c "$1"\n' + command
                 probe = ["sh", "-c", 'exec "$@" 2>&1', "probe",
                          *sandbox(["sh", "-ec", script, "check", ACCESS])]
                 stage = "isolation"
@@ -123,9 +131,12 @@ def preflight(assets, tool):
                 if (result.returncode or "access-checked" not in result.stdout.splitlines()
                         or not observed(case, work, result.stdout)):
                     raise ValueError("inner check failed")
-        except Exception:
-            raise PreflightError(f"preflight {case} failed ({stage}), measurement refused") from None
-        print(f"preflight {case} ok", flush=True)
+        except Exception as error:
+            if isinstance(error, TimeoutError):
+                stage = "timeout"
+            elapsed = time.monotonic() - started
+            raise PreflightError(f"preflight {case} failed ({stage}) after {elapsed:.3f}s, measurement refused") from None
+        print(f"preflight {case} ok in {time.monotonic() - started:.3f}s", flush=True)
 
 
 # The launcher has generated a loopback-only proxy. CONNECT to it using the

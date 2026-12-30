@@ -35,6 +35,32 @@ def identity(root):
     (root / "hosts").write_text("127.0.0.1 localhost trial\n::1 localhost\n")
 
 
+def prepare_driver(root):
+    """Stage only Lavapipe and optional LLVM, never the rest of the supplied directory."""
+    source = os.environ.get("PILOT_VULKAN_DIR")
+    if source is None:
+        return
+    folder = Path(source)
+    if not folder.is_absolute() or not folder.is_dir():
+        raise ValueError("expected an absolute software driver directory")
+    manifests = list(folder.glob("lvp_icd*.json"))
+    library = folder / "libvulkan_lvp.so"
+    llvm = [p for p in folder.iterdir() if re.fullmatch(r"libLLVM(?:-\d+)?\.so(?:\.\d+)*", p.name)]
+    if len(manifests) != 1 or any(p.is_symlink() or not p.is_file() for p in [*manifests, library, *llvm]):
+        raise ValueError("expected a Lavapipe manifest and regular libraries")
+    version = json.loads(manifests[0].read_text())["ICD"]["api_version"]
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise ValueError("invalid Vulkan API version")
+    target = root / "lavapipe"
+    target.mkdir()
+    for lib in [library, *llvm]:
+        shutil.copyfile(lib, target / lib.name)
+    (target / "lvp_icd.json").write_text(json.dumps({
+        "file_format_version": "1.0.0",
+        "ICD": {"api_version": version, "library_path": "/opt/lavapipe/libvulkan_lvp.so"},
+    }))
+
+
 class Assets(AbstractContextManager):
     """Prepare only public docs, the stock tool and its exact offline dependencies."""
     def __enter__(self):
@@ -44,6 +70,7 @@ class Assets(AbstractContextManager):
         try:
             if self.root.is_relative_to(ROOT):
                 raise RuntimeError("use scratch space outside the checkout")
+            prepare_driver(self.root)
             session = Session(540)
             self.sdk = Path(shutil.which("dotnet") or "").resolve().parent
             select_sdk(session, self.root)
@@ -146,13 +173,19 @@ def isolated(assets, work, engine, command, *, stdin="", timeout=60, gateway=Non
     env = dict(HOME="/home/test", LANG="C.UTF-8", PATH="/opt/bin:/opt/sdk:/usr/bin:/bin",
                TMPDIR="/tmp", SHELL="/bin/sh", GIT_CONFIG_NOSYSTEM="1", PYTHONDONTWRITEBYTECODE="1")
     if engine == "engine":
-        # The standalone starter can render offscreen. Expose only the software
-        # driver manifest, with read-only system libraries and no GPU device.
+        # Only the standalone starter needs offscreen Vulkan. No GPU device is exposed.
         if (work / "Bridge.cs").is_file():
-            for driver in sorted(Path("/usr/share/vulkan/icd.d").glob("lvp_icd*.json")):
-                mount(driver)
-                env["VK_DRIVER_FILES"] = str(driver)
-                break
+            staged = assets.root / "lavapipe"
+            if staged.is_dir():
+                mount(staged, "/opt/lavapipe")
+                env["VK_DRIVER_FILES"] = "/opt/lavapipe/lvp_icd.json"
+                if any(staged.glob("libLLVM*")):
+                    env["LD_LIBRARY_PATH"] = "/opt/lavapipe"
+            else:
+                for driver in sorted(Path("/usr/share/vulkan/icd.d").glob("lvp_icd*.json")):
+                    mount(driver)
+                    env["VK_DRIVER_FILES"] = str(driver)
+                    break
         mount(assets.root / "global.json", "/global.json")
         for name in ("dotnet", "host", "sdk", "shared", "packs", "sdk-manifests", "templates"):
             if (assets.sdk / name).exists():

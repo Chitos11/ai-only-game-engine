@@ -17,7 +17,7 @@ class Native(unittest.TestCase):
         check = subprocess.run([sys.executable, HERE / "measure.py", "--codex", TOOL, "--preflight"],
                                capture_output=True, text=True, timeout=840)
         self.assertEqual(check.returncode, 0, check.stderr[-400:])
-        for case in ("game", "repository", "godot"):
+        for case in ("game", "repository", "godot", "render"):
             self.assertIn("preflight " + case + " ok", check.stdout)
 
     def test_temporary_files(self):

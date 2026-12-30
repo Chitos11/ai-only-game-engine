@@ -268,10 +268,15 @@ def main():
             if program.read(4) != b"\x7fELF" or not os.access(args.codex, os.X_OK):
                 parser.error("expected a standalone Linux executable")
     if args.preflight:
-        if not args.codex or args.login_home or args.resume or args.out or args.plan or args.stop_after_first:
-            parser.error("use --preflight with only --codex FILE")
+        if not args.codex or args.login_home or args.resume or args.out or args.stop_after_first:
+            parser.error("use --preflight with --codex FILE and an optional plan")
+        tasks = None
+        if args.plan:
+            plan = json.loads(args.plan.read_text(encoding="utf-8"))
+            schedule(plan, preview=True)
+            tasks = plan["tasks"]
         with Assets() as assets:
-            preflight(assets, args.codex)
+            preflight(assets, args.codex, tasks)
         return 0
     if not args.plan:
         parser.error("a plan is required")
@@ -307,7 +312,7 @@ def main():
         assets = None
         if args.codex:
             assets = stack.enter_context(Assets())
-            preflight(assets, args.codex)
+            preflight(assets, args.codex, plan["tasks"])
             service_check(assets)
             private_file(login / "auth.json")
 

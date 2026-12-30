@@ -430,7 +430,7 @@ jobs:
           fi
           bwrap --version
       - name: Supply software Vulkan for the isolated starter
-        if: matrix.group == 'make-engine'
+        if: matrix.group == 'make-engine' || matrix.group == 'codex'
         run: |
           if ! compgen -G '/usr/share/vulkan/icd.d/lvp_icd*.json'; then
             sudo apt-get update
