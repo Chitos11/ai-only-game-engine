@@ -7,7 +7,7 @@
     "task": "ai/tasks/M4-8a.md",
     "review": null,
     "branch": "engine/M4-8a",
-    "base_commit": "",
+    "base_commit": "f8c4f75ca2e1dbd3218e8fef9e796f31494a8591",
     "question": null
   },
   "next": [],
@@ -269,7 +269,7 @@
     },
     {
       "id": "M4-7c",
-      "commit": ""
+      "commit": "f8c4f75ca2e1dbd3218e8fef9e796f31494a8591"
     }
   ]
 }
