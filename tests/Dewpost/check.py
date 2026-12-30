@@ -7,6 +7,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from save_access import unreadable_save
+
 
 def write(path, value):
     path.write_text(json.dumps(value) + "\n", encoding="utf-8")
@@ -69,7 +72,24 @@ def check_notices(run, replay):
 
 def blocked_window(root, temp, binary, run):
     blocked = temp / "locked"
-    (blocked / "post.json").mkdir(parents=True)
+    blocked.mkdir()
+    # A copy of the window entry point obstructs the slot after the first
+    # successful live step. Keep the save code and the replay player intact.
+    project = temp / "block-writes" / "Dewpost"
+    shutil.copytree(root, project, ignore=shutil.ignore_patterns("bin", "obj"))
+    main = project / "Program.cs"
+    source = main.read_text(encoding="utf-8")
+    before = "return desk.Session(play);"
+    assert source.count(before) == 1
+    main.write_text(source.replace(before, """var session = desk.Session(play);
+            return session with { Step = (state, input) =>
+            {
+                session.Step(state, input);
+                if (game.Tick == 1)
+                    Directory.CreateDirectory(Path.Combine(Environment.GetEnvironmentVariable("DEWPOST_HOME")!, "post.json"));
+            } };"""), encoding="utf-8")
+    subprocess.run(["dotnet", "build", project, "-c", "Release", "-p:EngineHeadless=true"], check=True)
+    binary = project / binary.relative_to(root)
     steps = [dict(resize=dict(width=720, height=900), ticks=1)]
     # Reset forces a save regardless of how quickly the renderer advances.
     for x, y, page in [(612, 242, 3), (300, 710, 7), (360, 540, 8), (360, 540, 0)]:
@@ -83,6 +103,7 @@ def blocked_window(root, temp, binary, run):
                             env=dict(os.environ, DEWPOST_HOME=str(blocked)), encoding="utf-8", timeout=120)
     assert result.returncode == 1 and "post.json" in result.stderr and "Unhandled" not in result.stderr, (
         result.returncode, result.stderr[:240])
+    assert (blocked / "post.json").is_dir()
     state = json.loads(result.stdout)
     assert state["state"]["saveFailed"] and state["tick"] == 11
     assert run("snapshot", "--replay", tape)["hash"] == state["hash"]
@@ -195,6 +216,10 @@ def check(root, temp, seed, *, windows=True):
 
     if not windows:
         return
+    original = json.loads(seed.read_bytes())
+    progress = original["data"]["progress"]
+    progress["coins"] = progress["lifetime"] = progress["voyage"] = 777777
+    unreadable_save(binary, "DEWPOST_HOME", "post.json", json.dumps(original).encode(), progress)
     blocked_window(root, temp, binary, run)
     save = home / "post.json"
 

@@ -105,11 +105,12 @@ public sealed class Store
 
     public Order Open(Harbor game, long now)
     {
-        if (!current.Exists) return default;
         try
         {
             Mail mail;
             try { mail = current.Read(); }
+            catch (FileNotFoundException) { return default; }
+            catch (DirectoryNotFoundException) { return default; }
             catch (Exception e) when (Invalid(e))
             {
                 var old = new SaveSlot<OldMail>(PathName, 1).Read();
@@ -124,6 +125,10 @@ public sealed class Store
                 throw new InvalidDataException("Invalid delivery record.");
             game.CheckLedger(mail.Progress);
             return new(Load: mail.Progress, Away: (now - mail.SavedAt) / 1000);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException("Cannot read post.json. Check access and try again.", e);
         }
         catch (Exception e) when (Invalid(e))
         {

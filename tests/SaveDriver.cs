@@ -14,11 +14,14 @@ internal static class Probe
             void Capture() => File.WriteAllText(Path.Combine(root, "live.hash"), game.StateHash());
             Capture();
             var session = start(game, tape, sound);
+            // Let the guide finish reading first. Only obstruct writes in the marked runs.
+            bool block = File.Exists(Path.Combine(root, "block-writes"));
+            if (block) Directory.CreateDirectory(path);
             return session with
             {
                 Step = (state, keys) =>
                 {
-                    if (game.Tick == 2 && Directory.Exists(path)) Directory.Delete(path);
+                    if (block && game.Tick == 2) Directory.Delete(path);
                     session.Step(state, keys);
                     if (game.Tick <= 2) Capture();
                 },

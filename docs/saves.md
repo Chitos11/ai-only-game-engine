@@ -58,11 +58,12 @@ static class Program
 
     static Keys Read(string path, SaveSlot<Save> slot, long now)
     {
-        if (!slot.Exists) return default;
         try
         {
             Save data;
             try { data = slot.Read(); }
+            catch (FileNotFoundException) { return default; }
+            catch (DirectoryNotFoundException) { return default; }
             catch (InvalidDataException)
             {
                 // Version 1 had no timestamp. Start its clock now.
@@ -193,7 +194,9 @@ To try a return without waiting, save this as `pause.json` and run `dotnet run -
 
 ## Keep the last usable save
 
-`SaveSlot<Save>(path, 2)` stores a JSON object with `version` and `data` in the user's local application data directory under `Counter/save.json`. Set `COUNTER_HOME` to an empty directory to isolate experiments. `Exists` checks for a file. `Read()` checks the version and deserializes the payload. `Write(data)` writes to a temporary sibling before replacing the slot.
+`SaveSlot<Save>(path, 2)` stores a JSON object with `version` and `data` in the user's local application data directory under `Counter/save.json`. Set `COUNTER_HOME` to an empty directory to isolate experiments. `Read()` checks the version and deserializes the payload. `Write(data)` writes to a temporary sibling before replacing the slot.
+
+**Read the slot before deciding to start fresh.** `Exists` can return `false` when the parent directory is inaccessible or when the slot name points to a directory. Starting a new game then could overwrite the original once access returns. Only `FileNotFoundException` and `DirectoryNotFoundException` from the initial read mean there is no prior save to load.
 
 Try `{"version":1,"data":{"points":42}}` as `save.json`. The old reader migrates the points and gives no credit for unknown time. The first successful write uses version 2. For invalid data or an unknown version, including a newer save, the example moves the original bytes to a unique `.bak` file before starting fresh. A locked file, an I/O failure while reading or a failed backup stops play with a diagnostic. Close the other process or restore access and try again. The session never overwrites a file it could not read.
 

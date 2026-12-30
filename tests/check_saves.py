@@ -9,6 +9,7 @@ import tempfile
 
 from check_platform import binary, build, cli
 from window_signals import signals
+from save_access import unreadable_save
 
 
 @contextmanager
@@ -46,6 +47,8 @@ def check(root):
         (project / name).write_text(content + "\n", encoding="utf-8")
     build(project, "-p:EngineHeadless=true")
     app = binary(project, "Savings", False)
+    initial = json.dumps(dict(version=2, data=dict(points=777777, settled=253402300000000))).encode()
+    unreadable_save(app, "COUNTER_HOME", "save.json", initial, 777777)
     save = root / "save.json"
     os.environ["COUNTER_HOME"] = str(root)
 
@@ -98,14 +101,9 @@ def check(root):
     with exclusive(save):
         play("locked", dict(ticks=1), error="Cannot read")
     assert save.read_bytes() == original and set(root.glob("*.bak")) == backups
-    save.unlink()
-    save.mkdir()
-    rows = play("blocked", dict(ticks=2, expect=dict(warning=True)), error="Cannot save")
-    assert rows[-1]["input"]["warning"] is True
-    save.rmdir()
 
-    # In a second build wrap the session to restore access at a precise tick
-    # and count closures. The guide, simulation and game callbacks are unchanged.
+    # In a second build wrap the session to block writes after reading, restore access
+    # at a precise tick and count closures. Keep the guide's game callbacks intact.
     source = files["Program.cs"]
     assert "controls, Start)" in source
     (project / "Program.cs").write_text(source.replace("controls, Start)", "controls, Probe.Wrap(Start))"),
@@ -118,13 +116,20 @@ def check(root):
         play("read-error", dict(ticks=1), error="Cannot read")
     assert not mark.exists() and hashes["read-error"] == hashes["locked"]
     save.unlink()
-    save.mkdir()
+    block = root / "block-writes"
+    block.touch()
+    rows = play("blocked", dict(ticks=2, expect=dict(warning=True)), error="Cannot save")
+    assert rows[-1]["input"]["warning"] is True and mark.read_text() == "x"
+    mark.unlink()
+    save.rmdir()
     play("exit-error", dict(ticks=2, expect=dict(warning=True)), error="Cannot save")
     assert mark.read_text() == "x" and hashes["exit-error"] == hashes["blocked"]
     mark.unlink()
+    save.rmdir()
     rows = play("retry", dict(ticks=2, expect=dict(warning=True)), dict(ticks=8, expect=dict(warning=True)),
                 dict(ticks=2, expect=dict(warning=False)))
     assert [q["input"]["warning"] for q in rows if q["input"].get("warning") is not None] == [True, False]
+    block.unlink()
     assert save.is_file() and mark.read_text() == "x"
     old = save.read_bytes()
     play("before-step", dict(ticks=0, expect=dict(points=-1)), error="expected")
