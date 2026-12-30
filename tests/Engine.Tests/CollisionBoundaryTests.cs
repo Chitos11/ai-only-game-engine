@@ -77,7 +77,7 @@ public sealed class CollisionBoundaryTests
                 space.RegisterTiles("wall", [new(-32, top, 32, 1), new(0, top, 32, 1)]);
             else
                 for (int i = 0; i < 2; ++i)
-                    world.Spawn($"floor{i}").Add(new CollisionBody2D(new(i * 32 - 16, top + .5f), "wall", size: new(32, 1)));
+                    world.Spawn(i == 0 ? "floor0" : "floor1").Add(new CollisionBody2D(new(i * 32 - 16, top + .5f), "wall", size: new(32, 1)));
             float height = .25f + random.NextSingle() * 2.5f;
             Vector2 start = new(-4, .3f);
             var body = circle ? new CollisionBody2D(start, "player", radius: height / 2)

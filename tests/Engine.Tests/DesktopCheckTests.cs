@@ -99,6 +99,35 @@ public class DesktopCheckTests
     }
 
     [Fact]
+    public void QuickMemorySamplingSurvivesBusyCpuAndLongFrames()
+    {
+        var trial = new MemoryTrial("alternating", MemoryTrial.WindowMs(quick: true));
+        Assert.Equal(3000, trial.DurationMs);
+        Assert.Equal(1000, MemoryTrial.WindowMs(quick: false));
+        using var stop = new ManualResetEventSlim();
+        var busy = new Thread(() =>
+        {
+            while (!stop.IsSet) Thread.SpinWait(1024);
+        });
+        busy.Start();
+        try
+        {
+            trial.SampleWhile(clock =>
+            {
+                while (clock.ElapsedMilliseconds < trial.DurationMs) Thread.Sleep(150);
+            });
+        }
+        finally
+        {
+            stop.Set();
+            busy.Join();
+        }
+        Assert.True(trial.Valid, $"start={trial.InitialSamples} end={trial.FinalSamples} gap={trial.MaxGapMs}ms");
+        Assert.True(trial.InitialSamples >= 3 && trial.FinalSamples >= 3);
+        Assert.True(trial.InitialBytes > 0 && trial.FinalBytes > 0);
+    }
+
+    [Fact]
     public void MemoryDiagnosticsIncludeBoundaryGapsAndBothSampleWindows()
     {
         var trial = new MemoryTrial("Skyway", 100);

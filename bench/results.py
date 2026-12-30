@@ -96,7 +96,10 @@ EXCLUSIONS = {
 }
 
 
-def collect_ratios(pair, logs, excluded):
+MAKE_METRICS = ("tokens", "uncached_tokens", "output", "commands", "command_seconds")
+
+
+def collect_ratios(pair, logs, excluded, sums=None):
     if len(pair) != 2:
         excluded["unpaired"] += 1
         return
@@ -116,6 +119,9 @@ def collect_ratios(pair, logs, excluded):
             # Otherwise log(10) + log(0.1) can spuriously put the interval above 1.
             magnitude = log1p(abs(left - right) / min(left, right))
             logs[name].append(magnitude if left >= right else -magnitude)
+            if sums is not None:
+                sums[name][0] += left
+                sums[name][1] += right
             return True
         return False
 
@@ -130,6 +136,9 @@ def collect_ratios(pair, logs, excluded):
         net.append(count - cached if cached is not None and 0 <= cached <= tokens["input"] else None)
     record("uncached_tokens", net, "cache_unknown", "uncached_nonpositive")
     record("command_seconds", [r.get("command_seconds") for r in rows], "time_unknown", "time_nonpositive")
+    if "output" in logs:
+        record("output", [r["tokens"]["output"] for r in rows], "output_unknown", "output_nonpositive")
+        record("commands", [r.get("commands") for r in rows], "commands_unknown", "commands_nonpositive")
 
 
 def ratio_stats(groups):
@@ -231,10 +240,12 @@ def creation(rows):
                     scores.append(r["items_passed"] / r["items_total"])
             data[engine] = dict(stats(part), completion=completion(part),
                                 items=fmean(scores) if scores else None, item_attempts=len(scores))
-        logs = {k: [] for k in METRICS}
+        logs = {k: [] for k in MAKE_METRICS}
+        sums = {k: [0, 0] for k in MAKE_METRICS}
         excluded = Counter()
         for pair in pairs.values():
-            collect_ratios(pair, logs, excluded)
+            collect_ratios(pair, logs, excluded, sums)
+        data["sums"] = sums
         data.update({k: ratio_stats([v]) for k, v in logs.items()}, excluded=dict(excluded))
     return tasks
 
@@ -334,7 +345,27 @@ def table(report):
         yield "\n## 새 게임 제작 과제별 관측값"
         yield "\n두 엔진 모두 M0보다 많은 문서를 제공했다. 과제 간 우열은 판정하지 않는다."
         yield "\n화면은 확인하지 못함. 두 환경에서 같은 방식으로 창을 캡처할 수 없다."
-        for task, values in report["make"].items():
+        yield "\n주 지표는 입력+출력이다. 토큰 비율로 결제 비용이나 모델의 능력 차이를 판단할 수 없다."
+        yield "실제로 처리한 모델 이름은 기록에서 확인하지 못했다."
+        yield ("\n양쪽 모두 합격한 짝의 자체 엔진/Godot 비율이다. 과제별로 반복의 기하평균을 냈고, "
+               "합계는 지표마다 유효한 짝의 자체 엔진 합을 Godot 합으로 나눴다. "
+               "입력+출력 누락 또는 0 이하는 모든 지표에서, 보조 지표 누락 또는 0 이하는 해당 열에서 제외했다.\n")
+        yield "|과제|입력+출력|캐시 제외|출력|명령 수|AI 실행 시간|"
+        yield "|---|---:|---:|---:|---:|---:|"
+
+        def usage_row(label, ratios):
+            return "|" + "|".join([label, *("—" if r is None else f"{r:.2f}" for r in ratios)]) + "|"
+
+        tasks = report["make"]
+        for task, values in tasks.items():
+            yield usage_row(task, (values[k]["ratio"] for k in MAKE_METRICS))
+
+        def total_ratio(key):
+            left, right = zip(*(values["sums"][key] for values in tasks.values()))
+            return sum(left) / sum(right) if sum(right) else None
+
+        yield usage_row("합계", map(total_ratio, MAKE_METRICS))
+        for task, values in tasks.items():
             yield f"\n### {task}"
             for engine in ("engine", "godot"):
                 v = values[engine]

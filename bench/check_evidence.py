@@ -114,6 +114,20 @@ class EvidenceTests(unittest.TestCase):
                     self.assertEqual(row["evidence"], "withheld")
                     self.assertFalse(any(self.out.iterdir()))
 
+    def test_output_length_precedes_truncation(self):
+        from evidence import COMMAND_LIMIT, command_record, encode
+        for output, cut in (("", False), ("짧은 출력\n🙂", False), ("가🙂" * 4096 + "END", True)):
+            with self.subTest(cut=cut, chars=len(output)):
+                record = command_record(dict(command="run", aggregated_output=output, exit_code=0))
+                self.assertEqual(record["output_chars"], len(output))
+                self.assertEqual(record["truncated"], cut)
+                self.assertLessEqual(len(encode(record)), COMMAND_LIMIT)
+                if cut:
+                    self.assertTrue(record["output_tail"].endswith("END"))
+                    self.assertLess(len(record["output_tail"]), len(output))
+                else:
+                    self.assertEqual(record["output_tail"], output)
+
     def test_check_before_truncating(self):
         row = self.run_job(source="login", field="output", huge=True)
         self.assertEqual(row["evidence"], "withheld")

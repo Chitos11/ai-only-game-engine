@@ -126,7 +126,10 @@ def preflight(assets, tool, tasks=None):
                 probe = ["sh", "-c", 'exec "$@" 2>&1', "probe",
                          *sandbox(["sh", "-ec", script, "check", ACCESS])]
                 stage = "isolation"
-                result = isolated(assets, work, engine, probe, auth=home, tool=tool, timeout=300)
+                # This offline copy includes a cold build and the whole repository test suite.
+                # Pilot jobs keep the deadlines in their measurement plan.
+                timeout = 900 if case == "repository" else 300
+                result = isolated(assets, work, engine, probe, auth=home, tool=tool, timeout=timeout)
                 stage = failure_stage(result.stdout)
                 if (result.returncode or "access-checked" not in result.stdout.splitlines()
                         or not observed(case, work, result.stdout)):

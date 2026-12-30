@@ -76,6 +76,8 @@ def measure():
             assert not t["retried"] and t["passReason"] == "Requested present mode unavailable"
     for m in memory:
         assert not m["requestedVsync"] and m["memoryPass"] is None and m["passReason"]
+        assert m["secondMs"] == 300 and m["durationMs"] == 3000
+        assert m["initialSamples"] >= 3 and m["finalSamples"] >= 3
         assert m["initialBytes"] > 0 and m["finalBytes"] > 0 and m["frames"] > 0
     sdl = [trial for trial in data["trials"] if trial["renderer"] == "sdl"]
     games = {"Relay", "Sunpost", "Skyway"}

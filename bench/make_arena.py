@@ -140,12 +140,19 @@ def probes():
                Case(eye, [{}]*5 + walk(0,1,15) + [{}]*45, dict(hp=22, shots=1)),
                Case(aim(390), [{}]*30, lambda f: all(matches(s, dict(warning=1, shots=0)) for s in f[:-1])
                     and matches(f[-1], dict(warning=0, shots=1))),
+               Case(aim(390), [{}] + walk(-1, 0, 1) + [{}]*28,
+                    lambda f: all(matches(s, dict(warning=1, shots=0)) for s in f[:-1])
+                    and f[-1]["x"] < 100 and matches(f[-1], dict(warning=0, shots=1))),
                Case(aim(391), [{}]*30, dict(warning=0, shots=0)),
                Case(room(370, 240, enemy(460, 240)), [{}]*31,
                     lambda f: all(matches(s, dict(warning=0, shots=0)) for s in f)),
                Case(room(370, 70, enemy(470, 200)), [{}]*10 + walk(0, 1, 20),
                     lambda f: f[0]["warning"] == 1 and f[29]["shots"] == 0)],
         "A8": [Case(aim(6), [{}]*32, first_flight),
+               # With 3 units of vertical separation, contact starts 4 units before the hero.
+               # The bullet reaches both contacts this tick: x=395 then 400, or 400 then 401.
+               Case(room(399, 243, bullets=[shot(394, 240)]), [{}], dict(hp=20, shots=0)),
+               Case(room(405, 178, bullets=[shot(395, 181)]), [{}], dict(hp=22, shots=0)),
                Case(room(100, 100, bullets=[shot(395, 240), shot(755, 90), shot(180, 120, 118)]),
                     [{}, {}], lambda f: [s["shots"] for s in f] == [1, 0]),
                Case(room(119, 105, bullets=[shot(100, 100)]), [{}]*3,
@@ -234,11 +241,17 @@ def faults(engine):
         "A7-short": ("= -40", "= -39"),
         "A7-long": ("= -40", "= -400"),
         "A7-aim": ("e.Aim *", "Unit(p - e.At) *") if cs else ("e.aim *", "at.direction_to(p) *"),
+        "A7-range": ("if (seen) bullets", "if (seen && V.Distance(e.At, p) <= 390) bullets") if cs
+                    else ("if seen: shots", "if seen and at.distance_to(p) <= 390: shots"),
         "A7-timer": ("= 29", "= 28"),
         "A7-cancel": ("if (seen) bullets", "if (true) bullets") if cs else ("if seen: shots", "if true: shots"),
         "A8-first": ("bullets.Add((e.At, e.Aim", "bullets.Add((e.At + e.Aim * 6, e.Aim") if cs
                     else ('shots.append({"at":at,', 'shots.append({"at":at+e.aim*6,'),
-        "A8-pillar": ("!Visible(at, next) || ", "") if cs else ("not sees(b.at, next) or ", ""),
+        "A8-pillar": ("(!hit && !Visible(at, next)) || ", "") if cs
+                     else ("(not hit and not sees(b.at, next)) or ", ""),
+        "A8-person": ("Visible(at, contact)", "Visible(at, next)") if cs
+                     else ("sees(b.at, contact)", "sees(b.at, next)"),
+        "A8-cover": ("Visible(at, contact)", "true") if cs else ("sees(b.at, contact)", "true"),
         "A8-life": (">= 119", ">= 120"),
         "A8-wall": ("!Inside(next) || ", "") if cs else ("next != next.clamp(Vector2(40,40),Vector2(760,440)) or ", ""),
         "A8-hit": ("<= 5", "< 5"),

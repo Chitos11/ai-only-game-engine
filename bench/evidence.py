@@ -48,10 +48,10 @@ def fit(text, budget, *, tail=False):
 
 def command_record(item):
     code = item.get("exit_code")
-    record = dict(command="", exit_code=code if type(code) is int and -(2**31) <= code < 2**32 else None,
-                  output_tail="", truncated=False)
     command = item.get("command") or ""
     output = item.get("aggregated_output") or ""
+    record = dict(command="", exit_code=code if type(code) is int and -(2**31) <= code < 2**32 else None,
+                  output_chars=len(output), output_tail="", truncated=False)
     room = COMMAND_LIMIT - len(encode(record))
     # Preserve the command if possible, with room for the end of a long output.
     limit = room if cost(command) <= room else room - min(cost(output), room // 2)

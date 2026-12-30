@@ -106,14 +106,19 @@ public sealed class CollisionSeamTests
             float cell = random.Next(3, 31) / 10f;
             float r = cell * .3f, face = random.Next(-30, 31) / 10f;
             var space = Strip(world, side, i % 3, cell, face, random, 2 * r + gap);
-            var body = Spawn(world, Axes(side, -1.5f * cell, face - r), r, i % 2 == 0);
+            float near = face - r, far = near - gap;
+            var body = Spawn(world, Axes(side, -1.5f * cell, near), r, i % 2 == 0);
+            var first = Axes(side, cell, 4);
+            var second = Axes(side, cell, -4);
+            var front = Direction(side);
+            var back = Direction(side + 1);
             for (int tick = 0; tick < 96; tick++)
             {
                 bool reverse = tick >= 48;
-                body.Velocity = Axes(side, cell, reverse ? -4 : 4);
+                body.Velocity = reverse ? second : first;
                 var move = space.Move("p", 1f / 32);
-                float expected = face - r - (reverse ? gap : 0);
-                if (move.StartedOverlapping || move.Blocked != Direction(reverse ? side + 1 : side) ||
+                float expected = reverse ? far : near;
+                if (move.StartedOverlapping || move.Blocked != (reverse ? back : front) ||
                     Math.Abs(body.Center[side < 2 ? 1 : 0] - expected) > .00001f)
                     Assert.Fail($"Scene {i}, tick {tick}, {cell}, {r}, {face}, {body.Center}: {move}");
             }

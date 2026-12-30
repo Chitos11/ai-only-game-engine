@@ -110,7 +110,7 @@ internal sealed class Measure(Results result) : IDisposable
                 result.Save();
             }
         }
-        int second = result.Quick ? 100 : 1000;
+        int second = MemoryTrial.WindowMs(result.Quick);
         foreach (string name in new[] { "Skyway", "alternating" })
         {
             var memory = Segment.Collect(() => new MemoryTrial(name, second), SampleMemory,
@@ -138,20 +138,7 @@ internal sealed class Measure(Results result) : IDisposable
         }
 
         // Slow submissions can take most of a second. Sample independently of frame boundaries.
-        using var stop = new ManualResetEventSlim();
-        var timer = Stopwatch.StartNew();
-        var sampler = Task.Run(() =>
-        {
-            using var process = Process.GetCurrentProcess();
-            while (timer.ElapsedMilliseconds < trial.DurationMs)
-            {
-                process.Refresh();
-                long bytes = process.WorkingSet64;
-                trial.Record(timer.ElapsedMilliseconds, bytes);
-                if (stop.Wait(result.Quick ? 10 : 50)) break;
-            }
-        });
-        try
+        trial.SampleWhile(timer =>
         {
             while (timer.ElapsedMilliseconds < trial.DurationMs)
             {
@@ -166,13 +153,7 @@ internal sealed class Measure(Results result) : IDisposable
                 trial.Frames++;
             }
             trial.Reason ??= display.Check();
-        }
-        finally
-        {
-            stop.Set();
-            sampler.GetAwaiter().GetResult();
-        }
-        trial.Finish();
+        });
         if (result.Quick || trial.InitialSamples < 3 || trial.FinalSamples < 3)
             Console.WriteLine($"Memory samples {trial.Scene} initial={trial.InitialSamples} final={trial.FinalSamples} " +
                 $"maxGapMs={trial.MaxGapMs} timesMs=[{string.Join(",", trial.WindowTimesMs)}]");

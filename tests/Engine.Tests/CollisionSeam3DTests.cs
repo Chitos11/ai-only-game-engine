@@ -231,6 +231,8 @@ public sealed class CollisionSeam3DTests
     public void WalkThroughTightTunnelsWithMixedThicknesses(bool sphere, float gap)
     {
         var random = new Random(25921);
+        var tunnel = new Box3D[8];
+        float tolerance = gap / 2 + .00001f;
         for (int i = 0; i < 1000; i++)
         {
             int forward = i % 2 == 0 ? 0 : 2;
@@ -239,7 +241,6 @@ public sealed class CollisionSeam3DTests
                 ? new(along, y, across) : new(across, y, along);
             float radius = random.Next(2, 25) / 20f;
             float height = random.Next(-30, 31) / 10f, width = random.Next(-30, 31) / 10f;
-            var tunnel = new Box3D[8];
             for (int face = 0; face < 4; face++)
             {
                 // Each of the four sides alternates between a thick and a thin slab.
@@ -260,13 +261,16 @@ public sealed class CollisionSeam3DTests
             var body = sphere ? new CollisionBody3D(start, "player", radius: radius)
                 : new(start, "player", new(radius * 2));
             world.Spawn("p").Add(body);
+            var first = Axes(4, -.5f, -.5f);
+            var second = Axes(4, -.5f, .5f);
+            var expected = Axes(4, 0, 0);
             for (int tick = 0; tick < 96; tick++)
             {
-                body.Velocity = Axes(4, -.5f, tick < 48 ? -.5f : .5f);
+                body.Velocity = tick < 48 ? first : second;
                 var move = space.Move("p", 1 / 60f);
-                if (move.StartedOverlapping || body.Velocity != Axes(4, 0, 0) ||
-                    Math.Abs(body.Center.Y - height) > gap / 2 + .00001f ||
-                    Math.Abs(body.Center[side] - width) > gap / 2 + .00001f)
+                if (move.StartedOverlapping || body.Velocity != expected ||
+                    Math.Abs(body.Center.Y - height) > tolerance ||
+                    Math.Abs(body.Center[side] - width) > tolerance)
                     Assert.Fail($"Scene {i}, tick {tick}, {start}, {radius}, {body.Center}, {move}");
             }
             Assert.Equal(3.4f, body.Center[forward], 4);

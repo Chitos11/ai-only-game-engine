@@ -384,7 +384,7 @@ public sealed class TimingTests(ITestOutputHelper log)
         int total = 0;
         int[] speeds = [30, 100, 250, 0, 30, 30, 250];
         var snapshots = new byte[1000][];
-        var expected = new (int Steps, string Hash)[snapshots.Length];
+        var expected = new (int Speed, int Steps, string Hash)[snapshots.Length];
         for (int i = 0; i < snapshots.Length; i++)
         {
             snapshots[i] = original.SaveSnapshot();
@@ -398,7 +398,7 @@ public sealed class TimingTests(ITestOutputHelper log)
             Assert.Equal(total % 100, original.Clock.Fraction);
             Assert.Equal(i + 1, original.Clock.UnscaledTick);
             Assert.Equal(phase is >= 19 and <= 22 ? 22 - phase : 0, original.Clock.FrozenTicks);
-            expected[i] = (original.Steps, original.StateHash());
+            expected[i] = (speed, original.Steps, original.StateHash());
         }
 
         // Start again at every possible cut, including pauses inside a freeze.
@@ -408,9 +408,14 @@ public sealed class TimingTests(ITestOutputHelper log)
             Assert.Equal(snapshots[cut], restored.SaveSnapshot());
             for (int i = cut; i < snapshots.Length; i++)
             {
-                restored.Step(speeds[i % speeds.Length]);
-                Assert.Equal(expected[i].Steps, restored.Steps);
-                Assert.Equal(expected[i].Hash, restored.StateHash());
+                restored.Step(expected[i].Speed);
+                // Still hash every continuation. Avoid the assertion library's string
+                // comparison and formatting path on half a million matching pairs.
+                if (expected[i].Steps != restored.Steps)
+                    Assert.Fail($"Cut {cut}, tick {i}: expected {expected[i].Steps} steps, got {restored.Steps}");
+                string hash = restored.StateHash();
+                if (expected[i].Hash != hash)
+                    Assert.Fail($"Cut {cut}, tick {i}: expected {expected[i].Hash}, got {hash}");
             }
         }
     }

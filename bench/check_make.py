@@ -38,6 +38,35 @@ class Contracts(unittest.TestCase):
         self.assertEqual(len(TASKS), 20)
         self.assertEqual(plan("full")["tasks"], {t: p["tasks"][t] for t in TASKS})
 
+    def test_creation_usage(self):
+        from results import creation, table
+        with (HERE / "results/M4-8b/attempts.csv").open() as stream:
+            rows = [dict(r, repeat=1, commands=int(r["commands"]),
+                         tokens={k: int(r[k]) for k in ("input", "cache", "output")},
+                         command_seconds=float(r["command_seconds"])) for r in csv.DictReader(stream)]
+        report = aggregate(rows)
+        report.update(mode="codex", stop="complete", known_tokens=2964840, unknown_usage=0)
+        summary = list(table(report))
+        for line in ("|make-arena|3.93|1.60|1.69|2.30|2.14|",
+                     "|make-idle|2.68|1.16|1.08|2.00|1.49|",
+                     "|make-loft|2.58|0.97|1.30|2.43|1.80|",
+                     "|합계|3.11|1.24|1.35|2.21|1.80|"):
+            self.assertIn(line, summary)
+        text = "\n".join(summary)
+        for phrase in ("주 지표", "결제 비용", "모델의 능력", "실제로 처리한 모델"):
+            self.assertIn(phrase, text)
+
+        left, right = rows[:2]
+        pair = [dict(left, commands=None, tokens=dict(left["tokens"], output=0)), right]
+        pair.extend([dict(left, repeat=2, reason="incorrect"), dict(right, repeat=2)])
+        stats = creation(pair)["make-arena"]
+        self.assertEqual(stats["tokens"]["pairs"], 1)
+        self.assertEqual(stats["output"]["pairs"], 0)
+        self.assertEqual(stats["commands"]["pairs"], 0)
+        self.assertEqual(stats["excluded"]["failed"], 1)
+        self.assertEqual(stats["excluded"]["output_nonpositive"], 1)
+        self.assertEqual(stats["excluded"]["commands_unknown"], 1)
+
     def test_completion(self):
         from results import completion, creation
         rows = [dict(task="make-idle", engine="engine", repeat=i, id=str(i), reason=r,
@@ -112,8 +141,8 @@ class Contracts(unittest.TestCase):
         for task, required in {
             "make-arena": "A2-roll A2-roll-wall A3-claw A3-eye A3-warning "
                           "A3-release A3-dead A7-short A7-long A7-aim A8-pillar A8-life A5-roll A5-shield "
-                          "A9-clear A10-wake A11-walk",
-            "make-loft": "L2-early L11-speed L11-thread L7-right L4-below",
+                          "A7-range A8-person A8-cover A9-clear A10-wake A11-walk",
+            "make-loft": "L2-early L11-speed L11-thread L7-right L4-below L5-edge",
             "make-idle": "I10-file I11-again",
         }.items():
             for engine in ("engine", "godot"):
@@ -141,6 +170,20 @@ class Contracts(unittest.TestCase):
         self.assertTrue({1, 2, 3}.issubset(distances))
         line = next(s for s in prompt("make-arena", "engine").splitlines() if "[A10]" in s)
         self.assertIn("구르기는 안 돼", line)
+
+    def test_after_trial(self):
+        from make_games import rules
+        arena = rules("make-arena")
+        text = prompt("make-arena", "engine")
+        self.assertIn("390을 벗어나도", text)
+        self.assertIn("먼저 닿은 쪽", text)
+        self.assertTrue(any(c.start["enemies"][0]["x"] - c.start["x"] == 390
+                            and not c.steps[0] and c.steps[1].get("dx") == -1
+                            and len(c.steps) == 30 for c in arena["A7"]))
+        both = {(c.start["x"], c.start["y"]): c.check for c in arena["A8"] if len(c.steps) == 1}
+        self.assertEqual(both[399, 243], dict(hp=20, shots=0))
+        self.assertEqual(both[405, 178], dict(hp=22, shots=0))
+        self.assertIn(5.9, [c.start["x"] for c in rules("make-loft")["L5"]])
 
     def test_frame_names(self):
         from make_games import read_frame

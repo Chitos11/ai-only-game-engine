@@ -85,7 +85,7 @@ def probes():
                    (-6,4,True), (-6.01,0,False), (4,-4,True), (4.01,0,False), (0,-4.01,False),
                    (10,4,True), (9.99,0,False), (18,-4,True), (18.01,0,False), (12,4.01,False),
                    (7,3,True), (7,3.01,False), (8,2,True), (8.01,2,False))]],
-        "L5": [ride(0), ride(.5)],
+        "L5": [ride(0), ride(.5), ride(.9)],
         "L6": [Case(start(-5.05,2), [dict(dx=1,select=True)], dict(selected=True)),
                Case(start(-5,2), [choose], dict(selected=True)),
                Case(start(-5.01,2), [choose], dict(selected=False)),
@@ -137,6 +137,8 @@ def faults(engine):
         "L4-platform": ("Math.Abs(v.Z-z) <= 1", "Math.Abs(v.Z-z) < 1") if cs
                        else ("abs(p.z-z) <= 1", "abs(p.z-z) < 1"),
         "L5-speed": ("speed = 3", "speed = 2"),
+        "L5-edge": ("Touch(p,before,-2)", "Touch(p,before,-2) && Math.Abs(p.X-before) <= .8f") if cs
+                   else ("touch(before,-2)", "touch(before,-2) and abs(p.x-before) <= 0.8"),
         "L5-carry": ("p.X += ferry-before", "p.X += 0") if cs else ("p.x += ferry-before", "p.x += 0"),
         "L6-release": ("shuttle)) <= 12;", "shuttle)) <= (selected ? 14 : 12);") if cs
                       else ("shuttle)) <= 12", "shuttle)) <= (14 if selected else 12)"),

@@ -40,16 +40,19 @@ public sealed class CollisionBoundary3DTests
     public void FractionalBodiesSlideAcrossFourWaySeams(bool sphere, bool tiles)
     {
         var random = new Random(1391);
+        var floor = new Box3D[4];
+        string[] names = ["f0", "f1", "f2", "f3"];
         for (int scene = 0; scene < 1000; scene++)
         {
             var world = new World();
             var space = Space(world, tiles);
             float y = random.NextSingle() * 6 - 3, height = .1f + random.NextSingle() * 2;
-            var floor = Enumerable.Range(0, 4).Select(i =>
-                new Box3D(new((i % 2 * 2 - 1) * 16, y, (i / 2 * 2 - 1) * 16), new(32, height, 32))).ToArray();
+            double surface = y + (double)height / 2;
+            for (int i = 0; i < floor.Length; i++)
+                floor[i] = new(new((i % 2 * 2 - 1) * 16, y, (i / 2 * 2 - 1) * 16), new(32, height, 32));
             if (tiles) space.RegisterTiles("wall", floor);
             else for (int i = 0; i < 4; i++)
-                world.Spawn($"f{i}").Add(new CollisionBody3D(floor[i].Center, "wall", floor[i].Size));
+                world.Spawn(names[i]).Add(new CollisionBody3D(floor[i].Center, "wall", floor[i].Size));
             var start = new Vector3(-4, y + 4, -4);
             float radius = .1f + random.NextSingle() * 1.4f;
             var body = sphere ? new CollisionBody3D(start, "player", radius: radius)
@@ -66,7 +69,7 @@ public sealed class CollisionBoundary3DTests
                 foreach (var e in space.Events) touching |= e.Phase != TouchPhase3D.Exit;
                 grounded |= result.Blocked.HasFlag(Contact3D.Down);
                 if (result.StartedOverlapping || result.Horizontal != null || result.Depth != null ||
-                    body.Center.Y - (double)radius < y + (double)height / 2 ||
+                    body.Center.Y - (double)radius < surface ||
                     grounded && (result.Blocked != Contact3D.Down || !touching || body.Velocity.Y != 0) ||
                     !grounded && tick > 50)
                     Assert.Fail($"Scene {scene}, tick {tick}, {body.Center}, {result}, contact {touching}");

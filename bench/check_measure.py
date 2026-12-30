@@ -245,11 +245,13 @@ Allocation attempts Clip [16, 0] bytes</StdOut></Output>
         for tasks, repository in ((None, True), (MAKE, False), (["make-idle"], False),
                                   (["engine-order"], True), ([*MAKE, "engine-regression"], True)):
             with self.subTest(tasks=tasks), patch("preflight.prepare"), \
-                    patch("preflight.isolated", return_value=subprocess.CompletedProcess([], 0, "access-checked\n")), \
+                    patch("preflight.isolated", return_value=subprocess.CompletedProcess([], 0, "access-checked\n")) as launch, \
                     patch("preflight.observed", return_value=True) as observed, redirect_stdout(io.StringIO()) as output:
                 preflight.preflight(None, None, tasks)
                 wanted = ["game", "godot", "render"] + (["repository"] if repository else [])
                 self.assertCountEqual([call.args[0] for call in observed.call_args_list], wanted)
+                self.assertEqual([call.kwargs["timeout"] for call in launch.call_args_list],
+                                 [900 if call.args[0] == "repository" else 300 for call in observed.call_args_list])
                 for name in wanted:
                     self.assertRegex(output.getvalue(), rf"preflight {name} ok .*[\d.]+s")
 

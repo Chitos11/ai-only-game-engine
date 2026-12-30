@@ -70,6 +70,7 @@ public sealed class CollisionPressure3DTests
         float Unit() => random.Next(2, 20) / 10f;
         Vector3 Point() => new(Unit(), Unit(), Unit());
         int blocked = 0;
+        Span<double> half = stackalloc double[3];
         for (int i = 0; i < scenes; i++)
         {
             var world = new World();
@@ -83,13 +84,17 @@ public sealed class CollisionPressure3DTests
                 : new CollisionBody3D(center, "wall", radius: Unit());
             world.Spawn("p").Add(mover);
             world.Spawn("w").Add(wall);
+            // The sizes and radii are immutable. Keep the original double-precision sums.
+            for (int axis = 0; axis < 3; axis++)
+                half[axis] = ((double)(mover.Size ?? default)[axis] + (wall.Size ?? default)[axis]) * .5;
+            double r1 = mover.Radius ?? 0, r2 = wall.Radius ?? 0;
             Vector3 velocity = (center - start + (Point() - Vector3.One) * .5f) * Unit();
             for (int tick = 0; tick < 32; tick++)
             {
                 mover.Velocity = velocity;
                 var move = space.Move("p", .1f);
                 if (move.Blocked != Contact3D.None) blocked++;
-                if (move.StartedOverlapping || Penetrates(mover, wall))
+                if (move.StartedOverlapping || Penetrates(mover.Center, wall.Center, half, r1, r2))
                     Assert.Fail($"Scene {i}, tick {tick}, {start}, {velocity}, {mover.Center}, {mover.Size}, " +
                         $"{mover.Radius}, {wall.Center}, {wall.Size}, {wall.Radius}, {move}");
             }
@@ -99,21 +104,19 @@ public sealed class CollisionPressure3DTests
 
     // Independent geometric check. Penetration depth cannot exceed the
     // length of the combined coordinate error vector.
-    private static bool Penetrates(CollisionBody3D a, CollisionBody3D b)
+    private static bool Penetrates(Vector3 a, Vector3 b, ReadOnlySpan<double> half, double r1, double r2)
     {
         double distance = 0, budget = 0;
         for (int axis = 0; axis < 3; axis++)
         {
-            double x = a.Center[axis], y = b.Center[axis];
-            double half = ((double)(a.Size ?? default)[axis] + (b.Size ?? default)[axis]) * .5;
-            double scale = Math.Abs(x) + Math.Abs(y) + half + (a.Radius ?? 0) + (b.Radius ?? 0);
+            double x = a[axis], y = b[axis];
+            double scale = Math.Abs(x) + Math.Abs(y) + half[axis] + r1 + r2;
             double error = Math.ScaleB(scale, -23);
             budget += error * error;
-            double gap = Math.Max(0, Math.Abs(x - y) - half);
+            double gap = Math.Max(0, Math.Abs(x - y) - half[axis]);
             distance += gap * gap;
         }
-        double radius = (double)(a.Radius ?? 0) + (b.Radius ?? 0);
-        return radius - Math.Sqrt(distance) > Math.Sqrt(budget);
+        return r1 + r2 - Math.Sqrt(distance) > Math.Sqrt(budget);
     }
 
     [Theory]

@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using System.Text.RegularExpressions;
 
 namespace DesktopCheck;
@@ -79,6 +81,51 @@ internal sealed record MemoryTrial(string Scene, int SecondMs = 1000) : Segment(
     public int InitialSamples => initial.Count;
     public int FinalSamples => final.Count;
     public bool? MemoryPass { get; private set; }
+
+    internal static int WindowMs(bool quick) => quick ? 300 : 1000;
+
+    internal void SampleWhile(Action<Stopwatch> render)
+    {
+        using var stop = new ManualResetEventSlim();
+        using var started = new ManualResetEventSlim();
+        var timer = new Stopwatch();
+        ExceptionDispatchInfo? failure = null;
+        var sampler = new Thread(() =>
+        {
+            try
+            {
+                using var process = Process.GetCurrentProcess();
+                int interval = SecondMs == WindowMs(true) ? 10 : 50;
+                timer.Start();
+                started.Set();
+                while (timer.ElapsedMilliseconds < DurationMs)
+                {
+                    process.Refresh();
+                    long bytes = process.WorkingSet64;
+                    Record(timer.ElapsedMilliseconds, bytes);
+                    if (stop.Wait(interval)) break;
+                }
+            }
+            catch (Exception error)
+            {
+                failure = ExceptionDispatchInfo.Capture(error);
+                started.Set();
+            }
+        }) { IsBackground = true, Name = "Working set sampler" };
+        sampler.Start();
+        try
+        {
+            started.Wait();
+            if (timer.IsRunning) render(timer);
+        }
+        finally
+        {
+            stop.Set();
+            sampler.Join();
+        }
+        failure?.Throw();
+        Finish();
+    }
 
     public void Record(long ms, long bytes)
     {

@@ -46,9 +46,18 @@ func fight(input):
     for i in range(shots.size()-1,-1,-1):
         var b = shots[i]
         var next = b.at + b.velocity
-        if not sees(b.at, next) or next != next.clamp(Vector2(40,40),Vector2(760,440)) or b.age >= 119:
+        # Only the part up to the first intersection with the hero must be clear.
+        var axis = b.velocity.normalized()
+        var along = (p - b.at).dot(axis)
+        var closest = b.at + axis * clampf(along, 0, b.velocity.length())
+        var hit = closest.distance_to(p) <= 5
+        if hit:
+            var lateral2 = (b.at + axis * along).distance_squared_to(p)
+            var contact = b.at + axis * maxf(0, along - sqrt(maxf(0, 25 - lateral2)))
+            hit = sees(b.at, contact)
+        if (not hit and not sees(b.at, next)) or next != next.clamp(Vector2(40,40),Vector2(760,440)) or b.age >= 119:
             shots.remove_at(i)
-        elif next.distance_to(p) <= 5:
+        elif hit:
             damage()
             shots.remove_at(i)
         else:

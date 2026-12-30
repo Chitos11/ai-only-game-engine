@@ -21,6 +21,12 @@ jobs:
           - {os: windows-latest, suffix: ' 2'}
           - {os: windows-latest, suffix: ' 3'}
           - {os: windows-latest, suffix: ' 4'}
+          - {os: windows-latest, suffix: ' 5'}
+          - {os: windows-latest, suffix: ' 6'}
+          - {os: windows-latest, suffix: ' 7'}
+          - {os: windows-latest, suffix: ' 8'}
+          - {os: windows-latest, suffix: ' 9'}
+          - {os: windows-latest, suffix: ' 10'}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
