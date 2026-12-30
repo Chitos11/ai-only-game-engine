@@ -64,6 +64,7 @@ static partial class Checks
         Checkpoints();
         Settings();
         Gaps();
+        Saves();
         if (args.Length > 1)
         {
             if (args[1] == "calibrate")

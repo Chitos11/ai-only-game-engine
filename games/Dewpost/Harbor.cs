@@ -72,10 +72,12 @@ public sealed class Day
     public long Rise { get; set; } = -10;
     public long Raised { get; set; }
     public bool SaveNow { get; set; }
+    public bool SaveFailed { get; set; }
     public bool Rescued { get; set; }
 }
 
-public readonly record struct Order(string? Press = null, Ledger? Load = null, long? Away = null, long Ticket = 0, bool Rescued = false);
+public readonly record struct Order(string? Press = null, Ledger? Load = null, long? Away = null, long Ticket = 0,
+    bool Rescued = false, bool? SaveFailed = null);
 
 public sealed partial class Harbor : Simulation<Order>
 {
@@ -202,6 +204,7 @@ public sealed partial class Harbor : Simulation<Order>
     protected override void Update(Order order)
     {
         Day.SaveNow = false;
+        if (order.SaveFailed is bool failed) Day.SaveFailed = failed;
         Arrive(order);
         long before = Book.Coins;
         if (Day.Page is 7 or 8)
@@ -281,6 +284,6 @@ public sealed partial class Harbor : Simulation<Order>
     }
 
     public object Summary() => new { Book.Coins, Rate, Book.Orders, Book.Frontier, Day.Batch,
-        Day.Page, Book.Stamps, Book.Goal, Book.Improvements, Book.Gift, Book.Seconds,
+        Day.Page, Day.SaveFailed, Book.Stamps, Book.Goal, Book.Improvements, Book.Gift, Book.Seconds,
         Book.Volume, Book.English, Book.Full, Book.Continued, Book.Levels, Book.Owned };
 }

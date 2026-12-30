@@ -382,15 +382,18 @@ public class SceneWatchTests(ITestOutputHelper log) : IDisposable
     }
 
     // Yield between polls while the file reader and the game advance independently.
-    internal static async Task PumpUntilOutput(StringWriter output, Action pump)
+    internal static Task PumpUntilOutput(StringWriter output, Action pump)
     {
         var timeout = Stopwatch.StartNew();
         while (output.GetStringBuilder().Length == 0)
         {
             Assert.True(timeout.Elapsed < TimeSpan.FromSeconds(10), "No watch result");
             pump();
-            await Task.Delay(1);
+            // File reads run independently. Avoid spending the deadline waiting
+            // for a continuation on a busy test worker pool.
+            Thread.Sleep(1);
         }
+        return Task.CompletedTask;
     }
 
     [Fact]

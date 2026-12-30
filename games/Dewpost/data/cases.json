@@ -72,8 +72,8 @@
       { "ticks": 2, "input": { "away": 1, "ticket": 12 } }
     ],
     "checks": [
-      { "tick": 1, "expect": { "coins": 1, "seconds": 1, "gift": 1, "page": 5 } },
-      { "tick": 2, "expect": { "coins": 1, "seconds": 1, "gift": 1, "page": 5 } }
+      { "tick": 1, "expect": { "coins": 1, "seconds": 1, "gift": 1, "page": 0 } },
+      { "tick": 2, "expect": { "coins": 1, "seconds": 1, "gift": 1, "page": 0 } }
     ]
   },
   {
@@ -104,6 +104,34 @@
     "checks": [
       { "tick": 1, "expect": { "coins": 28800, "seconds": 28800, "gift": 28800, "page": 5 } },
       { "tick": 2, "expect": { "coins": 28800, "seconds": 28800, "gift": 28800, "page": 5 } }
+    ]
+  },
+  {
+    "name": "short return keeps settings",
+    "inputs": [
+      { "ticks": 1, "input": { "press": "settings" } },
+      { "ticks": 1, "input": { "away": 59, "ticket": 1 } },
+      { "ticks": 1, "input": { "away": 60, "ticket": 2 } },
+      { "ticks": 1, "input": { "away": 1, "ticket": 3 } }
+    ],
+    "checks": [
+      { "tick": 2, "expect": { "page": 3, "coins": 59, "gift": 59 } },
+      { "tick": 3, "expect": { "page": 5, "coins": 119, "gift": 60 } },
+      { "tick": 4, "expect": { "page": 5, "coins": 120, "seconds": 61, "gift": 61 } }
+    ]
+  },
+  {
+    "name": "restore recovery notice",
+    "inputs": [
+      { "ticks": 1, "input": { "rescued": true } },
+      { "ticks": 1, "input": { "away": 60, "ticket": 1 } },
+      { "ticks": 2, "input": { "press": "back" } }
+    ],
+    "checks": [
+      { "tick": 1, "expect": { "page": 9 } },
+      { "tick": 2, "expect": { "page": 5, "gift": 60 } },
+      { "tick": 3, "expect": { "page": 9, "gift": 0, "coins": 60 } },
+      { "tick": 4, "expect": { "page": 0 } }
     ]
   }
 ]

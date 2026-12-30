@@ -25,6 +25,14 @@ internal sealed partial class Board(Harbor game)
             + " KMBTQ"[unit];
     }
 
+    string Duration(long seconds)
+    {
+        long minutes = seconds / 60;
+        if (minutes >= 60) return $"{minutes / 60}{T("hour")} {minutes % 60}{T("minute")}";
+        if (minutes > 0) return $"{minutes}{T("minute")} {seconds % 60}{T("second")}";
+        return $"{seconds}{T("second")}";
+    }
+
     internal static Order Press(string name, Order input) =>
         input with { Press = name.Contains('/') ? name.Split('/')[1] : name };
 
@@ -61,7 +69,13 @@ internal sealed partial class Board(Harbor game)
         ui.Set("coats", visible: page == 1);
         ui.BindList("trays", stations, Station);
         ui.BindList("coats", plans, Coating);
-        ui.Set("footer", T("footer"), visible: page < 4);
+        bool smallGift = page != 5 && Book.Seconds > 0 && game.Day.Delivered >= 0 &&
+            game.Tick - game.Day.Delivered <= 3 * Harbor.Hz;
+        bool notice = game.Day.SaveFailed || smallGift;
+        ui.Set("footer", T("footer"), visible: page < 4 && !notice);
+        ui.Set("notice", game.Day.SaveFailed ? T("saveWarning") : smallGift ?
+            $"{T("elapsed")}  {Duration(Book.Seconds)}    /    {T("reward")}  +{Number(Book.Gift)}" : "",
+            visible: notice);
         ui.Set("chart", visible: page == 2);
         string port = T(Route.DepartureLabel);
         string bonus = $"{T("permanent")}  ×{game.Bonus + Route.StampBonus}";
@@ -80,7 +94,7 @@ internal sealed partial class Board(Harbor game)
         var (title, first, second) = page switch
         {
             4 => (port, bonus, T("wipe")),
-            5 => (T("gift"), $"{T("elapsed")}   {Number(Book.Seconds)} {T("second")}",
+            5 => (T("gift"), $"{T("elapsed")}   {Duration(Book.Seconds)}",
                 $"{T("reward")}   +{Number(Book.Gift)}"),
             6 => (T("final"), $"{T("total")}   {Number(Book.Lifetime)}", $"{T("stamps")}   {Book.Stamps}"),
             9 => (T("rescued"), T("backup"), T("new")),

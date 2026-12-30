@@ -76,7 +76,10 @@ internal static class Program
             Render = Offscreen.Command(),
             Window = SdlWindow.Command<Harbor, Order>("Dewpost", Canvas, controls, Start, Sounds.Load, images: images)
         };
-        try { return cli.RunApp(args); }
-        finally { desk?.Flush(); }
+        int result;
+        bool saved = true;
+        try { result = cli.RunApp(args); }
+        finally { if (desk != null) saved = desk.Flush(Console.Error); }
+        return !saved && result == 0 ? 1 : result;
     }
 }

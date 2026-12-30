@@ -97,14 +97,14 @@ internal sealed partial class Board
         {
             Color baseColor = !e.Enabled ? Color.FromArgb(36, 53, 85) :
                 warning ? Coral : active ? Mint : e.Hovered ? Color.FromArgb(64, 100, 146) : Blue;
-            f.Rectangle(rect, e.Focused ? Color.White : baseColor);
+            f.Rectangle(rect, e.Focused ? Color.White : name == "back" ? Dim : baseColor);
             f.Rectangle(Rectangle.Inflate(rect, -3, -3), e.Pressed ? Coral : baseColor);
         }
         if (name == "goal") f.Rectangle(rect, Color.FromArgb(36, 50, 74));
         Color ink = !e.Enabled ? Dim : button && (warning || active) ? Night : name switch
         {
             "rate" or "balance" or "title" or "permanent" => Mint,
-            "goal" or "stamps" or "heading" or "port" => Coral,
+            "goal" or "notice" or "stamps" or "heading" or "port" => Coral,
             "footer" or "yield" or "cost" or "help" => Dim,
             _ => Ice
         };
@@ -113,7 +113,7 @@ internal sealed partial class Board
             "balance" or "heading" or "port" => 29,
             "collect" or "line1" => 21,
             "yield" => 15,
-            "footer" or "buy" or "coat" or "cost" => 16,
+            "footer" or "notice" or "buy" or "coat" or "cost" => 16,
             "stamps" or "help" => 17,
             "goal" or "line2" or "voyage" or "name" or "title" => 19,
             "permanent" => 20, _ => 18

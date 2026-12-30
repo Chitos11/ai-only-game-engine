@@ -21,6 +21,7 @@ public sealed partial class Ledger
 
 public sealed partial class Harbor
 {
+    public const long ParcelThreshold = 60;
     public const long MaxAbsence = 8 * 3600;
 
     public void CheckLedger(Ledger book)
@@ -55,11 +56,13 @@ public sealed partial class Harbor
         Day.LastTicket = input.Ticket;
         long duration = Math.Clamp(raw, 0, MaxAbsence);
         if (duration == 0) return;
+        // Only an unread parcel carries over. Small payments are shown in the footer.
+        if (Day.Page != 5) Book.Seconds = Book.Gift = 0;
         long old = Book.Coins;
         Credit((long)Math.Min(Cap, (decimal)duration * Rate));
         Book.Seconds = Math.Min(Cap, Book.Seconds + duration);
         Book.Gift = Math.Min(Cap, Book.Gift + (Book.Coins - old));
-        Day.Page = 5;
+        if (duration >= ParcelThreshold) Day.Page = 5;
         Day.Delivered = Tick;
         Day.SaveNow = true;
     }
@@ -67,8 +70,8 @@ public sealed partial class Harbor
     void Dismiss()
     {
         Book.Gift = Book.Seconds = 0;
-        Day.Rescued = false;
-        Day.Page = 0;
+        if (Day.Page == 9) Day.Rescued = false;
+        Day.Page = Day.Rescued ? 9 : 0;
         Day.SaveNow = true;
     }
 }
@@ -91,7 +94,12 @@ public sealed class Store
         current = new(PathName, 2);
     }
 
-    public void Save(Harbor game, long now) => current.Write(new(game.Book.Copy(), now));
+    public void Save(Harbor game, long now)
+    {
+        var progress = game.Book.Copy();
+        if (game.Day.Page != 5) progress.Gift = progress.Seconds = 0;
+        current.Write(new(progress, now));
+    }
 
     static bool Invalid(Exception ex) => ex is InvalidDataException or System.Text.Json.JsonException or ArgumentException;
 

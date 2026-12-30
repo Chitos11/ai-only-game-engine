@@ -107,7 +107,8 @@
               { "kind": "button", "name": "reset", "x": 144, "y": 491, "width": 400, "height": 66, "fontSize": 18, "wrap": false },
               { "kind": "button", "name": "back", "x": 144, "y": 575, "width": 400, "height": 66, "fontSize": 18, "wrap": false }
             ]
-          }
+          },
+          { "kind": "text", "name": "notice", "x": 18, "y": 833, "width": 652, "height": 40, "fontSize": 16, "align": "center", "wrap": false }
         ]
       }
     ]

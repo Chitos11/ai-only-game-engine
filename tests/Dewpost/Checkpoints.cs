@@ -22,7 +22,10 @@ static partial class Checks
         Test(game.Book.Levels[0] == 1, "purchase checkpoint");
         Compare("purchase");
         game.Step(new(Away: 32));
-        Test(game.Day.Page == 5, "parcel checkpoint");
+        Test(game.Day.Page == 0 && game.Book.Gift == 64, "short return stays on screen");
+        Compare("short return");
+        game.Step(new(Away: 60, Ticket: 1));
+        Test(game.Day.Page == 5 && game.Book.Gift == 120, "parcel checkpoint");
         Compare("parcel");
         game.Step(new("back"));
         game.Step(new("map"));
@@ -32,7 +35,7 @@ static partial class Checks
         game.Step(new("launch"));
         Test(game.Book.Stamps == 1, "departure checkpoint");
         Compare("departure");
-        Console.WriteLine("Four snapshot continuations passed");
+        Console.WriteLine("Five snapshot continuations passed");
     }
 
     static void Gaps()

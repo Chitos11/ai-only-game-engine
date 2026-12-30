@@ -10,7 +10,7 @@ namespace Dewpost;
 public sealed class Desk(Harbor game, Store store, Recording<Order>? tape)
 {
     long lastUpdate, lastSave, ticket;
-    bool dirty;
+    bool dirty, writeFailed;
 
     public static long? MissedSeconds(long lastSettled, long now) =>
         now - lastSettled >= 5000 ? (now - lastSettled - 250) / 1000 : null;
@@ -23,28 +23,48 @@ public sealed class Desk(Harbor game, Store store, Recording<Order>? tape)
         if (game.Tick == 0)
         {
             var saved = store.Open(game, now);
-            input = saved with { Press = saved.Rescued || saved.Away > 0 || saved.Load?.Seconds > 0 ? null : input.Press };
+            bool modal = saved.Rescued || saved.Away >= Harbor.ParcelThreshold || saved.Load?.Seconds > 0;
+            input = saved with { Press = modal ? null : input.Press };
             lastSave = now;
         }
         else if (MissedSeconds(lastUpdate, now) is long elapsed)
-            input = new(Away: elapsed, Ticket: ++ticket);
+            input = new(elapsed >= Harbor.ParcelThreshold || game.Day.Page == 5 ? null : input.Press,
+                Away: elapsed, Ticket: ++ticket);
+        // The result of a write is external to the simulation. Record transitions
+        // on the next input so replay does not depend on the current filesystem.
+        if (writeFailed != game.Day.SaveFailed) input = input with { SaveFailed = writeFailed };
         lastUpdate = now;
         tape?.Append(input);
         game.Step(input);
         levels.Master = game.Book.Volume / 4f;
         dirty |= game.Day.SaveNow;
-        if (input.Away > 0 || input.Press is "launch" or "reset" ||
-            now < lastSave || now - lastSave >= (dirty ? 500 : 15000))
+        bool urgent = input.Away > 0 || input.Press is "launch" or "reset";
+        if ((urgent && !writeFailed) || now < lastSave || now - lastSave >= (dirty ? 500 : 15000))
             Flush();
         return input;
     }
 
-    public void Flush()
+    public bool Flush(TextWriter? errors = null)
     {
-        if (game.Tick == 0) return;
-        store.Save(game, lastUpdate);
+        if (game.Tick == 0) return true;
         lastSave = lastUpdate;
-        dirty = false;
+        try
+        {
+            store.Save(game, lastUpdate);
+            dirty = writeFailed = false;
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            dirty = writeFailed = true;
+            if (errors != null)
+            {
+                string reason = Directory.Exists(store.PathName) ? "destination is a directory" :
+                    ex is UnauthorizedAccessException ? "access denied" : $"I/O error 0x{ex.HResult:X8}";
+                errors.WriteLine($"Dewpost could not save post.json ({reason}).");
+            }
+            return false;
+        }
     }
 
     public PlaySession<Harbor, Order> Session(Action<string> play)

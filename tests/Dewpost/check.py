@@ -47,6 +47,48 @@ def check_limits(data, temp, run):
     print("Affordable order and coating boundaries passed", flush=True)
 
 
+def check_notices(run, replay):
+    for elapsed, ko, en in [([65], "1분 5초", "1m 5s"), ([1], "1초", "1s"),
+                             ([3600], "1시간 0분", "1h 0m"), ([28800], "8시간 0분", "8h 0m"),
+                             ([28800, 28800, 65], "16시간 1분", "16h 1m")]:
+        for full in (True, False):
+            orders = [dict(away=seconds, ticket=i) for i, seconds in enumerate(elapsed)]
+            orders[0]["load"] = dict(full=full, levels=[0]*12, owned=[False]*24)
+            path = replay("duration", *orders)
+            for lang, expected in [("ko", ko), ("en", en)]:
+                field = "notice" if elapsed == [1] else "line1"
+                ui = run("ui", "--name", field, "--language", lang, "--replay", path)
+                text = ui["elements"][0]
+                assert text["visible"] and expected in text["text"], (lang, expected, text["text"])
+    failed = replay("warn", dict(saveFailed=True, away=65))
+    for lang, phrase in [("ko", "저장"), ("en", "save")]:
+        ui = run("ui", "--replay", failed, "--language", lang, "--name", "notice")
+        assert ui["elements"][0]["visible"] and phrase in ui["elements"][0]["text"]
+    print("Duration formatting and save warnings passed", flush=True)
+
+
+def blocked_window(root, temp, binary, run):
+    blocked = temp / "locked"
+    (blocked / "post.json").mkdir(parents=True)
+    steps = [dict(resize=dict(width=720, height=900), ticks=1)]
+    # Reset forces a save regardless of how quickly the renderer advances.
+    for x, y, page in [(612, 242, 3), (300, 710, 7), (360, 540, 8), (360, 540, 0)]:
+        steps.append(dict(pointer=dict(x=x, y=y, button="down"), ticks=1))
+        steps.append(dict(pointer=dict(x=x, y=y, button="up"), ticks=1, expect=dict(page=page)))
+    steps.append(dict(ticks=2, expect=dict(page=0, saveFailed=True)))
+    script = write(temp / "locked-drive.json", dict(format=1, steps=steps))
+    tape = temp / "locked-record.json"
+    result = subprocess.run(["dotnet", binary, "play", "--drive", script, "--vsync", "false",
+                             "--record", tape], cwd=root, text=True, capture_output=True,
+                            env=dict(os.environ, DEWPOST_HOME=str(blocked)), encoding="utf-8", timeout=120)
+    assert result.returncode == 1 and "post.json" in result.stderr and "Unhandled" not in result.stderr, (
+        result.returncode, result.stderr[:240])
+    state = json.loads(result.stdout)
+    assert state["state"]["saveFailed"] and state["tick"] == 11
+    assert run("snapshot", "--replay", tape)["hash"] == state["hash"]
+    print("Blocked window remained playable, recorded warning and returned exit code 1", flush=True)
+
+
 def check(root, temp, seed, *, windows=True):
     data = root / "data"
     binary = root / "bin/Release/net10.0/Dewpost.dll"
@@ -93,6 +135,7 @@ def check(root, temp, seed, *, windows=True):
             assert "languages/" in message and "no-such-entry" in message
     print("Seven invalid data reports passed", flush=True)
     check_limits(data, temp, run)
+    check_notices(run, replay)
 
     limit = 9_000_000_000_000_000
     def stock(size, count):
@@ -108,6 +151,8 @@ def check(root, temp, seed, *, windows=True):
         ("plans", plans, "coats/coat-23/coat"),
         ("depart", replay("depart", late, "map", "sail"), None),
         ("gift", replay("gift", dict(away=90000)), None),
+        ("brief", replay("brief", "settings", dict(away=1)), None),
+        ("warning", replay("warning", dict(away=65, saveFailed=True)), None),
         ("settings", replay("settings", late, "settings"), None),
         ("results", data / "finish.json", None),
     ]
@@ -121,7 +166,7 @@ def check(root, temp, seed, *, windows=True):
             if size == ("1280x720" if name in ("early", "plans", "settings", "results") else "720x1280"):
                 img = temp / (name + ".png")
                 render = run("render", *args, "--language", "ko" if name in
-                             ("early", "plans", "gift", "settings") else "en", "--out", img)
+                             ("early", "plans", "gift", "settings", "brief") else "en", "--out", img)
                 assert img.stat().st_size > 1000 and not any(render.get(key) for key in
                     ("warnings", "truncatedLines", "missingCodePoints", "skippedText", "missingFonts"))
         print("UI passed", size, flush=True)
@@ -150,6 +195,7 @@ def check(root, temp, seed, *, windows=True):
 
     if not windows:
         return
+    blocked_window(root, temp, binary, run)
     save = home / "post.json"
 
     def drive(script, name):
