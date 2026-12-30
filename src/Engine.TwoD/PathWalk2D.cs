@@ -127,13 +127,13 @@ public sealed partial class CollisionSpace2D
             if (!mover.Enabled) mask = 0;
         }
 
-        // Borrow the grid's result for all outgoing edges. Finish those checks
+        // Borrow the current thread's grid result for all outgoing edges. Finish those checks
         // before the next grid query, which reuses the same candidate list.
         internal PathProbe Around(Vector2 min, Vector2 max)
         {
             if (mask == 0) return this;
             var shape = CollisionShape.At(min, Body.Size ?? default, Body.Radius ?? 0);
-            return this with { Nearby = space.grid.Find(shape, max - min) };
+            return this with { Nearby = space.grid.FindArea(shape, max - min) };
         }
 
         // Follow knows the exact tick displacement, so only the two sweeps
@@ -151,7 +151,7 @@ public sealed partial class CollisionSpace2D
             var a = CollisionShape.At(from, Body.Size ?? default, Body.Radius ?? 0);
             var b = CollisionShape.At(to, Body.Size ?? default, Body.Radius ?? 0);
             CollisionTarget2D? hit = null;
-            foreach (var wall in Nearby ?? space.grid.Find(a, to - from))
+            foreach (var wall in Nearby ?? space.grid.FindArea(a, to - from))
             {
                 if (wall == mover || !wall.Enabled || (mask & space.GetRule(wall.Layer).Bit) == 0) continue;
                 if (!a.PathIntersects(b, wall.Shape)) continue;

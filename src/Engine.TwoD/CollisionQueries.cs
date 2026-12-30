@@ -28,15 +28,14 @@ public sealed partial class CollisionSpace2D
     private static float Circle(float radius) => Positive(radius) ? radius :
         throw new ArgumentOutOfRangeException(nameof(radius));
 
-    private List<Entry> Candidates(CollisionShape shape, Vector2 delta, string? layer)
+    private void Prepare(string? layer)
     {
         Sync();
         if (layer != null) GetRule(layer);
-        return grid.Find(shape, delta);
     }
 
-    private static bool Include(Entry e, string? layer, string? exclude) =>
-        e.Enabled && (layer == null || e.Layer == layer) && (exclude == null || e.Id.Entity != exclude);
+    private static bool Include(Entry e, string? exclude) =>
+        e.Enabled && (exclude == null || e.Id.Entity != exclude);
 
     private int Overlap(Vector2 center, Vector2 size, float radius, Span<CollisionTarget2D> results,
         string? layer, string? exclude)
@@ -44,14 +43,17 @@ public sealed partial class CollisionSpace2D
         if (!Finite(center)) throw new ArgumentOutOfRangeException(nameof(center));
         var shape = CollisionShape.At(center, size, radius);
         int count = 0;
-        foreach (var entry in Candidates(shape, default, layer))
+        Prepare(layer);
+        int tested = 0;
+        foreach (var entry in grid.FindArea(shape, layer: layer))
         {
-            if (!Include(entry, layer, exclude)) continue;
-            NarrowPhaseTests++;
+            if (!Include(entry, exclude)) continue;
+            tested++;
             if (!shape.Intersects(entry.Shape)) continue;
             if (count < results.Length) results[count] = entry.Target;
             count++;
         }
+        if (tested != 0) Interlocked.Add(ref narrowPhaseTests, tested);
         return count;
     }
 
@@ -61,10 +63,12 @@ public sealed partial class CollisionSpace2D
         var shape = CollisionShape.At(center, size, radius);
         double nearest = double.PositiveInfinity;
         CollisionHit2D? result = null;
-        foreach (var entry in Candidates(shape, delta, layer))
+        Prepare(layer);
+        int tested = 0;
+        foreach (var entry in grid.FindSegment(shape, delta, layer))
         {
-            if (!Include(entry, layer, exclude)) continue;
-            NarrowPhaseTests++;
+            if (!Include(entry, exclude)) continue;
+            tested++;
             var obstacle = entry.Shape;
             double t = obstacle.Cast(shape, delta, out var normal);
             if (t >= nearest) continue;
@@ -73,6 +77,7 @@ public sealed partial class CollisionSpace2D
             result = new(entry.Target, obstacle.ContactPoint(at, normal), normal, (float)t);
             if (t == 0) break;
         }
+        if (tested != 0) Interlocked.Add(ref narrowPhaseTests, tested);
         return result;
     }
 }

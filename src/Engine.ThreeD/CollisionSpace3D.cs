@@ -26,13 +26,15 @@ public sealed partial class CollisionSpace3D
     private readonly List<Entity> pending = [];
     private readonly CollisionTree tree = new();
     private bool initialized;
+    private volatile bool synced;
+    private long narrowPhaseTests;
     private int tileCount;
     private int registered;
     private List<TouchEvent3D> next = [];
     private readonly List<string> expired = [];
 
     /// <summary>Diagnostic counter for actual shape comparisons. Never saved.</summary>
-    public long NarrowPhaseTests { get; private set; }
+    public long NarrowPhaseTests => Volatile.Read(ref narrowPhaseTests);
     /// <summary>Tree leaf insertions, including moves that change a bound. Never saved.</summary>
     public long GridInsertions => tree.Insertions;
     /// <summary>Number of tree node bounds tested, including rejected subtrees.</summary>
@@ -76,13 +78,32 @@ public sealed partial class CollisionSpace3D
         registered++;
     }
 
+    // World changes are single-writer. The first reader publishes all pending
+    // changes to the others before they can touch the index.
     private void Sync()
+    {
+        if (synced) return;
+        lock (pending)
+        {
+            if (synced) return;
+            ApplyPending();
+            synced = true;
+        }
+    }
+
+    private void Invalidate(Entity entity)
+    {
+        pending.Add(entity);
+        synced = false;
+    }
+
+    private void ApplyPending()
     {
         if (registered < tileLayers.Count)
             throw new InvalidOperationException($"Call RegisterTiles for '{tileLayers[registered]}' after load or restore.");
         if (!initialized)
         {
-            world.ComponentsChanged += pending.Add;
+            world.ComponentsChanged += Invalidate;
             initialized = true;
             foreach (var entity in world.Entities)
                 if (entity.Has<CollisionBody3D>()) pending.Add(entity);
@@ -175,7 +196,7 @@ public sealed partial class CollisionSpace3D
                 foreach (var wall in candidates)
                 {
                     if (!Blocks(wall)) continue;
-                    NarrowPhaseTests++;
+                    narrowPhaseTests++;
                     var obstacle = wall.Shape;
                     if (original.Intersects(obstacle)) { inside = true; continue; }
                     if (amount == 0 || !shape.Stop(obstacle, axis, amount > 0, end, out float at, out int plane))
@@ -200,7 +221,7 @@ public sealed partial class CollisionSpace3D
                             if (!Blocks(tile)) continue;
                             var face = tile.Shape;
                             if (upper != (face.Center[normal] > center[normal])) continue;
-                            NarrowPhaseTests++;
+                            narrowPhaseTests++;
                             if (!shape.OnFlatFace(face, normal)) continue;
                             sliding |= bit;
                             break;
@@ -220,7 +241,7 @@ public sealed partial class CollisionSpace3D
         if (!b.Enabled) return false;
         var other = GetRule(b.Layer);
         if ((rule.Touches & other.Bit) == 0 && (other.Touches & rule.Bit) == 0) return false;
-        NarrowPhaseTests++;
+        narrowPhaseTests++;
         return shape.Intersects(b.Shape, inclusive: true);
     }
 
@@ -238,7 +259,7 @@ public sealed partial class CollisionSpace3D
         {
             if (!Include(other, layer, id)) continue;
             if (Touching(rule, shape, other)) contacts.Add(other.Target);
-            NarrowPhaseTests++;
+            narrowPhaseTests++;
             if (shape.Intersects(other.Shape)) overlaps.Add(other.Target);
         }
     }

@@ -67,10 +67,11 @@ public sealed partial class CollisionSpace3D
 
         private Node? root;
         private readonly Dictionary<Entry, Node> leaves = [];
-        private readonly List<Entry> result = [];
+        private readonly ThreadLocal<List<Entry>> results = new(static () => []);
         public List<Entry> Entries { get; } = [];
         public long Insertions { get; private set; }
-        public long Tests { get; private set; }
+        private long tests;
+        public long Tests => Volatile.Read(ref tests);
 
         public void Add(Entry entry)
         {
@@ -168,18 +169,21 @@ public sealed partial class CollisionSpace3D
 
         public List<Entry> Find(CollisionShape shape, Vector3 delta = default, Entry? after = null)
         {
+            var result = results.Value!;
             result.Clear();
+            int visited = 0;
             Vector3 origin = shape.Center, end = origin + delta, extent = shape.Extent;
             var min = Lower(Vector3.Min(origin, end), extent);
             var max = Upper(Vector3.Max(origin, end), extent);
             bool diagonal = delta.X != 0 && delta.Y != 0 || delta.Z != 0 && (delta.X != 0 || delta.Y != 0);
             if (root != null) Search(root);
+            Interlocked.Add(ref tests, visited);
             result.Sort();
             return result;
 
             void Search(Node node)
             {
-                Tests++;
+                visited++;
                 if (min.X > node.Max.X || max.X < node.Min.X ||
                     min.Y > node.Max.Y || max.Y < node.Min.Y ||
                     min.Z > node.Max.Z || max.Z < node.Min.Z) return;

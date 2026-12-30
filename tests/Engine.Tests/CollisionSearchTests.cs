@@ -140,6 +140,76 @@ public sealed class CollisionSearchTests(ITestOutputHelper log)
     }
 
     [Fact]
+    public void LongSweepsAgreeWithEveryWall()
+    {
+        Random rng = new(1207);
+        Vector2 Point() => new(rng.NextSingle() * 1000 - 500, rng.NextSingle() * 1000 - 500);
+        World world = new();
+        var space = CollisionTests.Space(world);
+        Shape[] walls = Enumerable.Range(0, 1200).Select(i => i % 2 == 0
+            ? new Shape(Point(), new(4, 6), 0) : new Shape(Point(), default, 5)).ToArray();
+        for (int i = 0; i < walls.Length; i++) world.Spawn($"w{i}").Add(walls[i].Body("wall"));
+
+        for (int i = 0; i < 48; i++)
+        {
+            Vector2 from = Point();
+            Vector2 d = (i % 4) switch
+            {
+                0 => new(1500, 0), 1 => new(0, -1500), _ => Point() * 3
+            };
+            Shape shape = (i % 3) switch
+            {
+                0 => new(from, default, 0), 1 => new(from, new(11, 4), 0), _ => new(from, default, 9)
+            };
+            var best = walls.Select((w, j) => (j, t: shape.Cast(w, d)))
+                .Where(x => x.t != null).OrderBy(x => x.t).FirstOrDefault();
+            var hit = (i % 3) switch
+            {
+                0 => space.Raycast(from, d), 1 => space.CastBox(from, 2 * shape.Half, d),
+                _ => space.CastCircle(from, shape.R, d)
+            };
+            Assert.Equal(best.t == null ? null : $"w{best.j}", hit?.Target.Entity);
+            if (hit != null) Assert.InRange(Math.Abs(best.t!.Value - hit.Value.Fraction), 0, .00001);
+        }
+    }
+
+    [Fact]
+    public void SweepsSkipDistantCellsEvenInsideTheBoundingBox()
+    {
+        World world = new();
+        var space = CollisionTests.Space(world);
+        for (int i = 0; i < 1200; i++)
+            world.Spawn($"w{i}").Add(new CollisionBody2D(new(600 + i % 30 * 8, 50 + i / 30 * 8),
+                "wall", size: new(8)));
+        world.Spawn("a").Add(new CollisionBody2D(default, "player", radius: 2) { Velocity = new(3000, 0) });
+        foreach (Vector2 d in new Vector2[] { new(900, 700), new(0, 3000), new(3000, 0) })
+        {
+            Assert.Null(space.Raycast(default, d, "wall"));
+            Assert.Null(space.CastCircle(default, 3, d, "wall"));
+            Assert.Null(space.CastBox(default, new(6), d, "wall"));
+        }
+        Assert.Null(space.Move("a", 1).Horizontal);
+        Assert.Equal(0, space.NarrowPhaseTests);
+    }
+
+    [Fact]
+    public void PathEdgesCheckTheWholeStaircaseRectangle()
+    {
+        World world = new();
+        var space = CollisionTests.Space(world);
+        world.Spawn("a").Add(new CollisionBody2D(new(32), "player", size: new(8)));
+        // Well away from the diagonal, but on the horizontal-first route.
+        world.Spawn("corner").Add(new CollisionBody2D(new(92, 32), "wall", size: new(4)));
+        for (int i = 0; i < 1500; i++)
+            world.Spawn($"w{i}").Add(new CollisionBody2D(new(10000 + 8 * i, 10000), "wall", size: new(4)));
+        PathWalk2D walk = default;
+        var path = new Pathfinder2D(2, 2, 64).Find(space, "a", new(96), ref walk);
+        Assert.True(path.Found);
+        Assert.Equal(20, path.Cost);
+        Assert.Equal(new Vector2(32, 96), walk.Remaining[0]);
+    }
+
+    [Fact]
     public void StableQueriesAllocateNothingAndDoublingAreaScales()
     {
         long Measure(int rows)

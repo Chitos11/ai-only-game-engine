@@ -344,8 +344,35 @@ def trace_cases():
         yield name, tick, name == "random"
 
 
+def record_parallel(target):
+    guide = Path("docs/parallel.md").read_text(encoding="utf-8")
+    program, = re.findall(r"^```csharp\n(.*?)\n```", guide, re.M | re.S)
+    with tempfile.TemporaryDirectory() as root:
+        project = Path(root) / "Lookouts"
+        tool = Path("src/Engine.Tool/bin/Release/net10.0/engine.dll").resolve()
+        cli(tool, "new", "--template", "starter", "--name", "Lookouts", "--out", project)
+        (project / "Program.Windows.cs").unlink()
+        (project / "Program.cs").write_text(program + "\n", encoding="utf-8")
+        build(project, "-p:EngineHeadless=true")
+        app = binary(project, "Lookouts", False)
+        for workers in (1, 2, 4, 8):
+            rows = subprocess.check_output(["dotnet", app, str(workers)], text=True, timeout=90).splitlines()
+            require(len(rows) == 100, len(rows))
+            for tick, row in enumerate(rows, 1):
+                require(re.fullmatch(rf"{tick} [0-9]+ [0-9a-f]{{64}}", row), row)
+            draws = {int(row.split()[1]) for row in rows}
+            require(0 in draws and any(0 < n < 20 for n in draws), draws)
+            if workers == 1:
+                reference = rows
+            require(rows == reference, f"Parallel sight queries differ at {workers} workers")
+        trace = [dict(tick=int(tick), draws=int(n), hash=h) for tick, n, h in (line.split() for line in reference)]
+        target.write_bytes(b"".join(json.dumps(row).encode() + b"\n" for row in trace))
+        print("Sight queries matched serial draws and hashes for 100 ticks at 1, 2, 4 and 8 workers")
+
+
 def record(folder):
     folder.mkdir(parents=True, exist_ok=True)
+    record_parallel(folder / "parallel.jsonl")
     probe = Path("tests/PlatformProbe")
     build(probe)
     for name, tick, _ in trace_cases():
@@ -392,6 +419,9 @@ def record(folder):
 
 
 def compare(before, after):
+    require((before / "parallel.jsonl").read_bytes() == (after / "parallel.jsonl").read_bytes(),
+            "Sight query draws or hashes differ between platforms")
+    print("Sight queries matched across platforms for 100 ticks")
     dock = "dock-queries.jsonl"
     require((before / dock).read_bytes() == (after / dock).read_bytes(), "Dock collision queries differ")
     print("Dock collision queries matched, including blockers, contacts and filtered rays")

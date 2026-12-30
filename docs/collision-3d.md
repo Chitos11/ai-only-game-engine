@@ -1,5 +1,7 @@
 # 3D collision and screen picking
 
+For concurrent casts and overlaps, see [deterministic parallel reads](parallel.md).
+
 Build a dock where a runner jumps onto a raised platform, picks up a coin and
 stops at a closed door. A guard can see the runner when the door opens.
 Start in the repository root with .NET 10 and choose an unused folder.

@@ -51,15 +51,23 @@ public sealed partial class CollisionSpace3D
         if (!Finite(center)) throw new ArgumentOutOfRangeException(nameof(center));
         var shape = new CollisionShape(center, size, radius);
         int count = 0;
-        foreach (var entry in Candidates(shape, default, layer, exclude))
+        int tested = 0;
+        try
         {
-            if (!Include(entry, layer, exclude)) continue;
-            NarrowPhaseTests++;
-            if (!shape.Intersects(entry.Shape)) continue;
-            if (count < results.Length) results[count] = entry.Target;
-            count++;
+            foreach (var entry in Candidates(shape, default, layer, exclude))
+            {
+                if (!Include(entry, layer, exclude)) continue;
+                tested++;
+                if (!shape.Intersects(entry.Shape)) continue;
+                if (count < results.Length) results[count] = entry.Target;
+                count++;
+            }
+            return count;
         }
-        return count;
+        finally
+        {
+            if (tested != 0) Interlocked.Add(ref narrowPhaseTests, tested);
+        }
     }
 
     private CollisionHit3D? Cast(Vector3 center, Vector3 size, float radius, Vector3 delta, string? layer, string? exclude)
@@ -68,19 +76,27 @@ public sealed partial class CollisionSpace3D
         var shape = new CollisionShape(center, size, radius);
         double nearest = double.PositiveInfinity;
         CollisionHit3D? result = null;
-        foreach (var entry in Candidates(shape, delta, layer, exclude))
+        int tested = 0;
+        try
         {
-            if (!Include(entry, layer, exclude)) continue;
-            NarrowPhaseTests++;
-            var obstacle = entry.Shape;
-            double t = obstacle.Cast(shape, delta, out var normal);
-            if (t >= nearest) continue;
-            nearest = t;
-            Vector3 at = new((float)(center.X + t * delta.X), (float)(center.Y + t * delta.Y),
-                (float)(center.Z + t * delta.Z));
-            result = new(entry.Target, obstacle.ContactPoint(at, normal), normal, (float)t);
-            if (t == 0) break;
+            foreach (var entry in Candidates(shape, delta, layer, exclude))
+            {
+                if (!Include(entry, layer, exclude)) continue;
+                tested++;
+                var obstacle = entry.Shape;
+                double t = obstacle.Cast(shape, delta, out var normal);
+                if (t >= nearest) continue;
+                nearest = t;
+                Vector3 at = new((float)(center.X + t * delta.X), (float)(center.Y + t * delta.Y),
+                    (float)(center.Z + t * delta.Z));
+                result = new(entry.Target, obstacle.ContactPoint(at, normal), normal, (float)t);
+                if (t == 0) break;
+            }
+            return result;
         }
-        return result;
+        finally
+        {
+            if (tested != 0) Interlocked.Add(ref narrowPhaseTests, tested);
+        }
     }
 }

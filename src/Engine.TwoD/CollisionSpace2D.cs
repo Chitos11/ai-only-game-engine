@@ -26,13 +26,15 @@ public sealed partial class CollisionSpace2D
     private readonly List<Entity> pending = [];
     private readonly CollisionGrid grid = new();
     private bool initialized;
+    private volatile bool synced;
+    private long narrowPhaseTests;
     private int tileCount;
     private int registered;
     private List<TouchEvent2D> next = [];
     private readonly List<string> expired = [];
 
     /// <summary>Diagnostic counter for actual shape comparisons. Never saved.</summary>
-    public long NarrowPhaseTests { get; private set; }
+    public long NarrowPhaseTests => Volatile.Read(ref narrowPhaseTests);
     /// <summary>Number of grid insertions, including moves to another cell. Never saved.</summary>
     public long GridInsertions => grid.Insertions;
     public ReadOnlySpan<TouchEvent2D> Events => CollectionsMarshal.AsSpan(history.Events);
@@ -76,13 +78,32 @@ public sealed partial class CollisionSpace2D
         registered++;
     }
 
+    // World changes are single-writer. The first reader publishes all pending
+    // changes to the others before they can touch the index.
     private void Sync()
+    {
+        if (synced) return;
+        lock (pending)
+        {
+            if (synced) return;
+            ApplyPending();
+            synced = true;
+        }
+    }
+
+    private void Invalidate(Entity entity)
+    {
+        pending.Add(entity);
+        synced = false;
+    }
+
+    private void ApplyPending()
     {
         if (registered < tileLayers.Count)
             throw new InvalidOperationException($"Call RegisterTiles for '{tileLayers[registered]}' after load or restore.");
         if (!initialized)
         {
-            world.ComponentsChanged += pending.Add;
+            world.ComponentsChanged += Invalidate;
             initialized = true;
             foreach (var entity in world.Entities)
                 if (entity.Has<CollisionBody2D>()) pending.Add(entity);
@@ -164,12 +185,12 @@ public sealed partial class CollisionSpace2D
             if (entry.Enabled && blocks != 0)
             {
                 var path = horizontal ? new Vector2(amount, 0) : new Vector2(0, amount);
-                var candidates = grid.Find(shape, path);
+                var candidates = grid.FindSegment(shape, path);
                 bool? lower = null, upper = null;
                 foreach (var wall in candidates)
                 {
                     if (!Blocks(wall)) continue;
-                    NarrowPhaseTests++;
+                    narrowPhaseTests++;
                     var obstacle = wall.Shape;
                     if (original.Intersects(obstacle)) { inside = true; continue; }
                     if (amount == 0 || !shape.Stop(obstacle, start, end, horizontal, amount > 0, out float at, out bool lip))
@@ -198,7 +219,7 @@ public sealed partial class CollisionSpace2D
                         if (!Blocks(tile)) continue;
                         var face = tile.Shape;
                         if (PositiveSide(face) != positive) continue;
-                        NarrowPhaseTests++;
+                        narrowPhaseTests++;
                         if (shape.OnFlatFace(face, horizontal)) return true;
                     }
                     return false;
@@ -214,7 +235,7 @@ public sealed partial class CollisionSpace2D
         if (!b.Enabled) return false;
         var other = GetRule(b.Layer);
         if ((rule.Touches & other.Bit) == 0 && (other.Touches & rule.Bit) == 0) return false;
-        NarrowPhaseTests++;
+        narrowPhaseTests++;
         return shape.Intersects(b.Shape, inclusive: true);
     }
 
@@ -228,11 +249,11 @@ public sealed partial class CollisionSpace2D
         if (!body.Enabled) return;
         var rule = GetRule(body.Layer);
         var shape = body.Shape;
-        foreach (var other in grid.Find(shape))
+        foreach (var other in grid.FindArea(shape, layer: layer))
         {
-            if (!Include(other, layer, id)) continue;
+            if (!Include(other, id)) continue;
             if (Touching(rule, shape, other)) contacts.Add(other.Target);
-            NarrowPhaseTests++;
+            narrowPhaseTests++;
             if (shape.Intersects(other.Shape)) overlaps.Add(other.Target);
         }
     }
@@ -250,7 +271,7 @@ public sealed partial class CollisionSpace2D
             if (!a.Enabled) continue;
             var rule = GetRule(a.Layer);
             var shape = a.Shape;
-            foreach (var b in grid.Find(shape, after: a))
+            foreach (var b in grid.FindArea(shape, after: a))
                 if (Touching(rule, shape, b)) Merge(a.Target, b.Target);
         }
         while (old < previous.Count) End(previous[old++]);

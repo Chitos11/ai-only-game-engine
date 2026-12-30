@@ -1,5 +1,7 @@
 # Top-down collision and line of sight
 
+See [deterministic parallel reads](parallel.md) to run sight checks together before moving actors.
+
 In this headless game, the hero touches a pickup, slides past a wall, then
 walks into the guard's circular reach. A ray from the guard tests visibility.
 Start from the engine root with the .NET 10 SDK and a fresh output directory.

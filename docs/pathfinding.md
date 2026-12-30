@@ -1,5 +1,8 @@
 # Top-down pathfinding
 
+For simultaneous searches with separate finders and walks, see
+[deterministic parallel reads](parallel.md). Call `Follow` on the writer thread.
+
 A guard patrols the left side of a yard. It sees the player through the upper
 door, follows when that door shuts, and uses the lower passage instead. Close
 both doors to see where the route ends. After losing sight for 12 ticks, the

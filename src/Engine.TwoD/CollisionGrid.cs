@@ -8,25 +8,29 @@ public sealed partial class CollisionSpace2D
     // coarsens the grid for small bodies or forces them to be indexed again.
     private sealed class CollisionGrid
     {
+        // A value key keeps the small, frequent neighbor lookups inexpensive.
+        private readonly record struct CellKey(int X, int Y);
+
         private sealed class Level(int exponent)
         {
-            private readonly double size = Math.ScaleB(1d, exponent);
-            public readonly Dictionary<(int, int), List<Entry>> Cells = [];
+            public readonly double Size = Math.ScaleB(1d, exponent);
+            private readonly double inverseSize = Math.ScaleB(1d, -exponent);
+            public readonly Dictionary<CellKey, List<Entry>> Cells = [];
 
-            public int Cell(double coordinate) => (int)Math.Clamp(Math.Floor(coordinate / size), -1e9, 1e9);
+            public int Cell(double coordinate) => (int)Math.Clamp(Math.Floor(coordinate * inverseSize), -1e9, 1e9);
             // The other object's length is less than two cells. Allow
             // that length twice for a tile's origin and far edge, and
             // round outward for the stored edge and the cell key.
             public double Fringe(double edge) =>
-                (Math.Abs(edge) + 4 * size + CollisionShape.FaceMargin) / (1 << 22) + CollisionShape.FaceMargin;
+                (Math.Abs(edge) + 4 * Size + CollisionShape.FaceMargin) / (1 << 22) + CollisionShape.FaceMargin;
 
-            public (int, int) Key(CollisionShape shape) =>
-                (Cell((shape.Left + shape.Right) / 2), Cell((shape.Top + shape.Bottom) / 2));
+            public CellKey Key(CollisionShape shape) =>
+                new(Cell((shape.Left + shape.Right) / 2), Cell((shape.Top + shape.Bottom) / 2));
         }
 
         private readonly Dictionary<int, Level> levels = [];
         private readonly Stack<List<Entry>> spare = [];
-        private readonly List<Entry> result = [];
+        private readonly ThreadLocal<List<Entry>> results = new(static () => []);
         public List<Entry> Entries { get; } = [];
         public long Insertions { get; private set; }
 
@@ -65,7 +69,7 @@ public sealed partial class CollisionSpace2D
             Insert(level, to, entry);
         }
 
-        private void Insert(Level level, (int, int) key, Entry entry)
+        private void Insert(Level level, CellKey key, Entry entry)
         {
             if (!level.Cells.TryGetValue(key, out var list))
                 level.Cells.Add(key, list = spare.TryPop(out var old) ? old : []);
@@ -73,7 +77,7 @@ public sealed partial class CollisionSpace2D
             Insertions++;
         }
 
-        private void Unlink(Level level, (int, int) key, Entry entry)
+        private void Unlink(Level level, CellKey key, Entry entry)
         {
             var list = level.Cells[key];
             list.Remove(entry);
@@ -82,9 +86,18 @@ public sealed partial class CollisionSpace2D
             spare.Push(list);
         }
 
-        // The caller finishes iterating before issuing another search.
-        public List<Entry> Find(CollisionShape shape, Vector2 delta = default, Entry? after = null)
+        // A path edge can follow any staircase inside the rectangle. Only
+        // a cast or a movement sweep may discard cells outside the segment.
+        public List<Entry> FindArea(CollisionShape shape, Vector2 delta = default, Entry? after = null,
+            string? layer = null) => Find(shape, delta, false, layer, after);
+
+        public List<Entry> FindSegment(CollisionShape shape, Vector2 delta, string? layer = null) =>
+            Find(shape, delta, delta.X != 0 && delta.Y != 0, layer, null);
+
+        // Borrowed until this thread's next search in this space.
+        private List<Entry> Find(CollisionShape shape, Vector2 delta, bool diagonal, string? layer, Entry? after)
         {
+            var result = results.Value!;
             result.Clear();
             double rx = shape.Radius + shape.Error(true) + CollisionShape.FaceMargin;
             double ry = shape.Radius + shape.Error(false) + CollisionShape.FaceMargin;
@@ -96,24 +109,72 @@ public sealed partial class CollisionSpace2D
             {
                 int x0 = level.Cell(left - level.Fringe(left)) - 1, x1 = level.Cell(right + level.Fringe(right)) + 1;
                 int y0 = level.Cell(top - level.Fringe(top)) - 1, y1 = level.Cell(bottom + level.Fringe(bottom)) + 1;
-                // A long ray or huge body can span billions of empty cells.
-                if (((long)x1 - x0 + 1) * ((long)y1 - y0 + 1) > 256)
+                long width = x1 - x0 + 1, height = y1 - y0 + 1;
+                if (!diagonal && width * height <= level.Cells.Count)
                 {
-                    foreach (var list in level.Cells.Values) Collect(list);
+                    for (int y = y0; y <= y1; y++) Scan(y, x0, x1);
+                    continue;
+                }
+                // A clamped row represents an unbounded interval. Fall back to
+                // the bounding box there, and for short or axis-aligned casts.
+                bool trim = diagonal && width > 5 && height > 5 && y0 > -1e9 && y1 < 1e9;
+                double fx = 0, fy = 0, cost = width * height;
+                if (trim)
+                {
+                    fx = level.Fringe(Math.Max(Math.Abs(left), Math.Abs(right)));
+                    fy = level.Fringe(Math.Max(Math.Abs(top), Math.Abs(bottom)));
+                    cost = height * (4 + (shape.Core.Width + 2 * (rx + fx)) / level.Size)
+                         + width * (3 + (shape.Core.Height + 2 * (ry + fy)) / level.Size);
+                }
+
+                // Never walk billions of empty cells, even for huge rays.
+                if (cost > level.Cells.Count)
+                {
+                    foreach (var ((x, y), list) in level.Cells)
+                    {
+                        if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+                        if (trim)
+                        {
+                            var (lo, hi) = Columns(y);
+                            if (x < lo || x > hi) continue;
+                        }
+                        Collect(list);
+                    }
                     continue;
                 }
                 for (int y = y0; y <= y1; y++)
-                for (int x = x0; x <= x1; x++)
-                    if (level.Cells.TryGetValue((x, y), out var list)) Collect(list);
+                {
+                    var (lo, hi) = trim ? Columns(y) : (x0, x1);
+                    Scan(y, lo, hi);
+                }
+
+                void Scan(int y, int lo, int hi)
+                {
+                    for (int x = lo; x <= hi; x++)
+                        if (level.Cells.TryGetValue(new(x, y), out var list)) Collect(list);
+                }
+
+                (int, int) Columns(int row)
+                {
+                    // Objects indexed in this row extend up to one cell on
+                    // either side. Project that slab onto X, expanding by
+                    // the moving shape and both axes' rounding margins.
+                    double a = ((row - 1) * level.Size - (shape.Bottom + ry + fy)) / delta.Y;
+                    double b = ((row + 2) * level.Size - (shape.Top - ry - fy)) / delta.Y;
+                    double dx0 = Math.Clamp(a, 0, 1) * delta.X, dx1 = Math.Clamp(b, 0, 1) * delta.X;
+                    int lo = level.Cell(shape.Left - rx - fx + Math.Min(dx0, dx1)) - 1;
+                    int hi = level.Cell(shape.Right + rx + fx + Math.Max(dx0, dx1)) + 1;
+                    return (Math.Max(lo, x0), Math.Min(hi, x1));
+                }
             }
             result.Sort();
             return result;
 
-            // For contacts, discard the first half of each pair before sorting.
             void Collect(List<Entry> list)
             {
                 foreach (var item in list)
-                    if (after == null || after.CompareTo(item) < 0) result.Add(item);
+                    if ((layer == null || item.Layer == layer) && (after == null || after.CompareTo(item) < 0))
+                        result.Add(item);
             }
         }
     }
