@@ -46,6 +46,15 @@ def instrument(game):
     }}
 
     bool Timed{member}(Piece""")
+    change("Travel","float Clearance(Vector3 direction)", """float Clearance(Vector3 direction)
+    {
+        long t = Stamp();
+        float length = TimedClearance(direction);
+        ReadTime += Stamp()-t;
+        return length;
+    }
+
+    float TimedClearance(Vector3 direction)""")
     change("Watch","public bool NextPoint(Piece", """public bool NextPoint(Piece eye,Vector3 target,out Vector3 aim)
     {
         long t = Stamp();

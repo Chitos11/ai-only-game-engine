@@ -112,7 +112,7 @@ public sealed partial class Loom
         }
         // At hugging distance the opaque head would fill the whole view.
         if (Vector3.DistanceSquared(camera.Position,Focus) > 2.56f)
-            Weaver(brush,P-new Vector3(0,.8f,0),1,-S.Facing*MathF.PI/8,false);
+            Weaver(brush,P-new Vector3(0,.8f,0),1,-S.Facing*MathF.Tau/FullTurn,false);
         Bits(brush,S.Spark,(float)S.Burst.Remaining(Now)/18,Gold,1);
         Bits(brush,P-new Vector3(0,.72f,0),(float)S.Dust.Remaining(Now)/10,Pearl,.3f);
     }

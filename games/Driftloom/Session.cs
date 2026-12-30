@@ -76,6 +76,7 @@ public static partial class Session
             blocked = true;
         }
 
+        var firstInput = saved;
         var audio = Sounds.Start(game);
         string? pick = null;
         var levels = new AudioLevels { Master = (saved?.Volume ?? 4) / 5f };
@@ -97,7 +98,7 @@ public static partial class Session
             if (game.Finished) return;
             if (restart) input = input with { Pause = true };
             restart = false;
-            input = input with { Pick=pick, Load=game.Tick == 0 ? saved : null,
+            input = input with { Pick=pick, Load=game.Tick == 0 ? firstInput : null,
                 Warning=(blocked || failed) == game.T.Warning ? null : blocked || failed };
             pick = null;
             tape?.Append(input);
@@ -108,7 +109,24 @@ public static partial class Session
             levels.Master = game.T.Volume / 5f;
             if (area != game.Scene || paused || failed && game.Tick % 60 == 0) Save();
         }
-        return new(() => game, Step, () => restart = true, Frame)
+        void Restart()
+        {
+            if (!game.Finished)
+            {
+                restart = true;
+                return;
+            }
+            // Only preferences cross into a new run. Record them at tick
+            // one, just like continuing from the save slot.
+            var options = game.Progress();
+            if (!game.RestartScenes()) return;
+            tape?.Clear();
+            audio = Sounds.Start(game);
+            firstInput = options;
+            restart = false;
+            pick = null;
+        }
+        return new(() => game, Step, Restart, Frame)
         {
             Levels = levels,
             Music = () => audio.Music,

@@ -18,8 +18,31 @@ public sealed partial class Loom
         }
     }
 
-    static Vector3 Along(Part route, int elapsed) => elapsed >= route.Travel ? route.To :
-        route.From + (route.To - route.From) * ((float)elapsed / route.Travel);
+    static Vector3 Along(Part route, int elapsed)
+    {
+        if (elapsed >= route.Travel) return route.To;
+        var position = route.From + (route.To - route.From) * ((float)elapsed / route.Travel);
+        if (route.Kind != "boat") return position;
+
+        // Cross the last stretch horizontally. A foot over the lip must
+        // never meet a deck that is still rising above its landing.
+        int flat = Math.Min(10, route.Travel / 4);
+        if (elapsed <= flat) position.Y = route.From.Y;
+        else if (elapsed >= route.Travel-flat) position.Y = route.To.Y;
+        else position.Y = route.From.Y + (route.To.Y-route.From.Y) *
+            ((float)(elapsed-flat)/(route.Travel-2*flat));
+        return position;
+    }
+
+    bool OnDock()
+    {
+        var feet = Hero.Size!.Value / 2;
+        foreach (var p in Pieces)
+            if (p.Kind == "floor" && p.Body.Enabled && Math.Abs(P.Y-feet.Y-p.Top) < .0001f &&
+                Math.Abs(P.X-p.P.X) < feet.X+p.Size.X/2 && Math.Abs(P.Z-p.P.Z) < feet.Z+p.Size.Z/2)
+                return true;
+        return false;
+    }
 
     bool Carry(Piece part, Vector3 destination)
     {
@@ -27,6 +50,8 @@ public sealed partial class Loom
         if (delta == default) return true;
         var cargo = part.Info.Rider is string id ? Get(id) : null;
         bool aboard = S.Grounded && (S.Support == part.Id || cargo != null && S.Support == cargo.Id);
+        // If both surfaces support a foot, boarding requires leaving the dock.
+        if (aboard && part.Kind == "boat" && OnDock()) aboard = false;
         bool pinned = false;
 
         // Check all proposed centers before changing any of them. The

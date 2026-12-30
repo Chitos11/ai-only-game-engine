@@ -5,7 +5,8 @@ partial class Probe
 {
     static void RandomWalk(int seeds)
     {
-        int returns = 0;
+        int returns = 0, cuts = 0, snaps = 0, obstructions = 0, turns = 0;
+        float maximum = 0, maximumCut = 0, maximumRelease = 0;
         for (int seed=0; seed<seeds; seed++)
         {
             var rng = new Random(seed);
@@ -24,7 +25,32 @@ partial class Probe
                         Chance(7) ? Axis() : 0,Chance(6) ? Axis() : 0,Chance(9) ? Axis() : 0,
                         Chance(4),Chance(4));
                 }
+                var scene = g.Scene;
+                var previous = g.Camera().Position;
+                float previousLength = Vector3.Distance(previous,g.Focus);
                 g.Step(input);
+                if (input.Turn!=0) turns++;
+                ClearCamera(g);
+                var current = g.Camera().Position;
+                float step = Vector3.Distance(previous,current);
+                float release = Vector3.Distance(current,g.Focus)-previousLength;
+                if (scene != g.Scene || (g.S.Sounds & (int)Cue.Return) != 0)
+                {
+                    maximumCut = Math.Max(maximumCut,step);
+                    cuts++;
+                }
+                else
+                {
+                    maximum = Math.Max(maximum,step);
+                    maximumRelease = Math.Max(maximumRelease,release);
+                    if (step > 3)
+                    {
+                        snaps++;
+                        var full = Vector3.Normalize(current-g.Focus)*g.S.Distance;
+                        if (release < 0 && g.Space.CastSphere(g.Focus,.18f,full,"solid") != null) obstructions++;
+                    }
+                    Check(release <= .201f,$"camera extended {release} seed {seed} tick {i}");
+                }
                 input = input with { Cycle=false, Use=false };
                 if ((g.S.Sounds & (int)Cue.Return) != 0) returns++;
                 Vector3 p = g.P;
@@ -36,6 +62,7 @@ partial class Probe
             }
             if (seed % 10 == 9) Console.WriteLine($"random {seed+1}/{seeds}");
         }
-        Console.WriteLine($"random ticks={9000*seeds}, returns={returns}");
+        Console.WriteLine($"random ticks={9000*seeds}, returns={returns}, turning={turns}");
+        Console.WriteLine($"camera max={maximum} over3={snaps} occlusionPulls={obstructions} release={maximumRelease} cuts={cuts} maxCut={maximumCut}");
     }
 }

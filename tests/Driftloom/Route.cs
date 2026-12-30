@@ -130,20 +130,17 @@ partial class Probe
                 Until(()=>boat.Info.Phase >= 138,default,"ride");
                 Go(52);
                 Go(55.7f,true);
-                if (risk)
+                if (risk && area == 2)
                 {
-                    if (area == 2)
-                    {
-                        Go(57);
-                        Until(()=>g.T.Caught != 0,default,"catch");
-                    }
+                    Go(57);
+                    Until(()=>g.T.Caught != 0,default,"catch");
+                    Check(Depth()<53, "back before the patrol");
                 }
-                else
-                {
-                    Side(4.8f);
-                    Go(63);
-                    Side(0);
-                }
+                // Once returned, evade the patrol rather than walking
+                // straight at it again when protection runs out.
+                Side(4.8f);
+                Go(63);
+                Side(0);
                 Go(64);
             }
             if (area == 3)

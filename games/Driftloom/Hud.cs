@@ -27,6 +27,8 @@ public static partial class Session
         if (game.Pieces.Any(p=>p.Kind=="guard" && p.Info.Alert==1)) return "chase";
         if (d < 11) return "jump";
         if (game.Pieces.Any(p=>p.Kind=="rail" && p.Info.Active)) return "wait";
+        if (game.Pieces.Any(p=>p.Kind=="rail" && p.Body.Enabled && p.P.X==0 &&
+            d >= -p.P.Z-12 && d <= -p.P.Z+p.Size.Z/2)) return "cross";
         if (game.S.Selected != null && game.Get(game.S.Selected).P.X != 0) return "selected";
         if (game.Pieces.Any(p=>game.Eligible(p) && p.P.X != 0)) return "candidate";
         if (game.Level.Stage >= 2 && d >= 29 && d < 50) return "ferry";

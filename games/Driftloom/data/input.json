@@ -2,7 +2,8 @@
   "format": 1,
   "buttons": {
     "restart": [
-      "R"
+      "R",
+      "Pad.LeftStick"
     ],
     "close": [
       "Escape",

@@ -1,1 +1,1 @@
-[{"tick":1,"scene":"dawn"},{"tick":438,"scene":"port"},{"tick":1070,"scene":"dusk"},{"tick":1805,"scene":"end","expect":{"stage":4,"required":6,"extra":0,"falls":1,"caught":2}}]
+[{"tick":1,"scene":"dawn"},{"tick":438,"scene":"port"},{"tick":1161,"scene":"dusk"},{"tick":1956,"scene":"end","expect":{"stage":4,"required":6,"extra":0,"falls":1,"caught":1}}]

@@ -57,9 +57,9 @@ public sealed class Run
     public int Required { get; set; }
     public int Extra { get; set; }
     public int Yaw { get; set; }
-    public int Tilt { get; set; } = 2;
-    public int Distance { get; set; } = 7;
-    public int TurnWait { get; set; }
+    public float Tilt { get; set; } = 2;
+    public float Distance { get; set; } = 7;
+    public float Arm { get; set; } = 9;
     public string? Selected { get; set; }
     public bool Grounded { get; set; } = true;
     public bool Held { get; set; }

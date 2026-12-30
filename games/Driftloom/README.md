@@ -29,6 +29,7 @@ dotnet bin/Release/net10.0/Driftloom.dll play
 | 일시 정지 / Pause | P | Start |
 | 메뉴 이동, 조절 / Choose, change | 상하, 좌우 화살표 또는 WASD | 방향 패드 |
 | 돌아가기 / Back from menu | Backspace | B |
+| 결과에서 처음부터 / New game from results | R | 왼쪽 스틱 누르기 (L3) |
 | 종료 / Quit | Esc | Back |
 
 Find two diamonds per island, then walk through the arch. Hold jump near the lip of the first gap. At the second gap, select a pointed shuttle under a gold marker, pull it and wait for it to stop. The ferry leaves after a short wait. Stand beside its crate. Spikes flash before rising. Use walls and crates to break sight with the watcher. Hold the map button to see the whole island from the starting platform on the left to the gate on the right.
@@ -38,6 +39,8 @@ Find two diamonds per island, then walk through the arch. Hold jump near the lip
 ## Saves · 저장
 
 `LocalApplicationData/Driftloom/save.json`에 **지역 입구**와 설정을 보관한다. `DRIFTLOOM_HOME`으로 다른 저장 폴더를 선택할 수 있다. 새로 실행하고 시작을 선택하면 저장한 지역으로 돌아간다. 이전 지역의 실패 수집량과 누적 추락·잡힘 횟수가 유지된다. 마지막 문을 통과하면 다음 시작은 첫 지역이다. 언어 전환은 실행 시 고른 언어를 기준으로 저장한다.
+
+From the results screen, R or L3 returns to the title, resets the recording and keeps your settings. Press Enter or A to begin on the first island.
 
 The first live input carries the prior progress into the recording. Playback never opens your slot. A corrupt or incompatible save is moved intact to a uniquely named `.bak` before starting over. An unavailable save or failed backup disables writes for the session. Fix access and restart before relying on progress.
 

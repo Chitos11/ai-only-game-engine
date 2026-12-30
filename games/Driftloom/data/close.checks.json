@@ -1,0 +1,4 @@
+[
+  {"tick":63,"scene":"dawn","expect":{"stage":1,"yaw":48,"falls":0}},
+  {"tick":105,"scene":"dawn","expect":{"stage":1,"yaw":44,"falls":0}}
+]

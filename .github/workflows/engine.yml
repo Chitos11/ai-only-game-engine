@@ -636,5 +636,5 @@ jobs:
           path: artifacts
       - name: Compare Driftloom state hashes for every tick
         run: |
-          test "$(wc -l < artifacts/driftloom-Linux/ticks.txt)" -eq 6481
+          test "$(wc -l < artifacts/driftloom-Linux/ticks.txt)" -eq 6738
           cmp artifacts/driftloom-{Linux,Windows}/ticks.txt

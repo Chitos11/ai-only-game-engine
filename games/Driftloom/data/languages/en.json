@@ -12,6 +12,7 @@
     "jump": "Hold jump across the break. Find two strands of light.",
     "candidate": "Select the pointed shuttle to bridge the gap.",
     "selected": "Pull the shuttle into the gap, then walk across.",
+    "cross": "Cross the bridge on the shuttle.",
     "wait": "Wait for the shuttle to dock.",
     "ferry": "Board the moving deck beside the crate. Ride to the far dock.",
     "watch": "Jump the spikes. Break the watcher's sight behind a wall or crate.",
@@ -32,7 +33,7 @@
     "ending": "The sky is woven",
     "score": "Light   6/6      •      Reels   {n}/6",
     "returns": "Falls   {falls}      •      Caught   {caught}",
-    "exit": "Esc   /   Back      •      Leave",
+    "exit": "R / L3  New game    Esc / Back  Exit",
     "warning": "Can't save progress. Check the save location.",
     "map": "Follow the islands from left to right. Release to return."
   }

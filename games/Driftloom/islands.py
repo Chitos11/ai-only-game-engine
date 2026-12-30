@@ -36,7 +36,7 @@ def island(stage):
         items.append(dict(id=id, prefab=kind, components=props))
 
     def floor(id, start, end, y=0, x=0, w=12):
-        add(id, "floor", x, y-1, (start+end)/2, w, 2, end-start)
+        add(id, "floor", x, y-1, round((start+end)/2, 4), w, 2, round(end-start, 4))
 
     add("hero", "hero", 0, .8, 0, .8, 1.6, .8)
     floor("dock", -5, 3)
@@ -47,7 +47,8 @@ def island(stage):
     side = -1 if stage == 2 else 1
     floor("outcrop", 12, 18, .5, side * 9, 4)
     add("spool-a", "reel", side * 9, 1.35, 15, .8, 1, .8)
-    floor("quay", 28, 36)
+    # A foot exactly 0.4 beyond the painted lip still has support.
+    floor("quay", 28, 36.01 if stage in (2, 3) else 36)
     if stage == 2:
         floor("strand", 22, 28, 0, 0, 4)
     else:
@@ -60,7 +61,7 @@ def island(stage):
         add("ferry", "boat", 0, -.4, 38.7, 5, .8, 5.2, rider="cargo",
             **{"from": point(0,-.4,-38.7), "to": point(0,.6,-47.3), "travel": 90, "dwell": 48})
         add("cargo", "crate", 1.4, .8, 38.7, 1.4, 1.6, 1.4)
-        floor("gallery", 50, 70 if stage == 3 else length+4, 1)
+        floor("gallery", 49.99, 70 if stage == 3 else length+4, 1)
         if stage == 3:
             add("last", "rail", -6, .6, 73, 4, .8, 5.8,
                 **{"from": point(-6,.6,-73), "to": point(0,.6,-73), "travel": 60})

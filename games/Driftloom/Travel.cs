@@ -9,25 +9,47 @@ public enum Cue { Jump = 1, Land = 2, Thread = 4, Rail = 8, Alert = 16, Return =
 
 public sealed partial class Loom
 {
-    // Exact single-precision constants in both builds. Yaw is part of the replay.
-    static readonly Vector3[] Compass =
+    // One turn is 192 steps. Keep even intermediate headings reproducible
+    // without relying on platform-specific trigonometry during simulation.
+    public const int FullTurn = 192;
+    const int Quarter = FullTurn / 4;
+    static readonly float[] Sine =
     [
-        new(0,0,-1), new(.38268343f,0,-.9238795f), new(.70710677f,0,-.70710677f), new(.9238795f,0,-.38268343f),
-        new(1,0,0), new(.9238795f,0,.38268343f), new(.70710677f,0,.70710677f), new(.38268343f,0,.9238795f),
-        new(0,0,1), new(-.38268343f,0,.9238795f), new(-.70710677f,0,.70710677f), new(-.9238795f,0,.38268343f),
-        new(-1,0,0), new(-.9238795f,0,-.38268343f), new(-.70710677f,0,-.70710677f), new(-.38268343f,0,-.9238795f)
+        0f, 0.0327190828f, 0.0654031292f, 0.0980171403f, 0.1305261922f, 0.1628954734f, 0.195090322f,
+        0.227076263f, 0.2588190451f, 0.2902846773f, 0.3214394653f, 0.3522500479f, 0.3826834324f, 0.4127070298f,
+        0.4422886902f, 0.4713967368f, 0.5f, 0.5280678507f, 0.555570233f, 0.5824776969f, 0.608761429f,
+        0.6343932842f, 0.6593458151f, 0.683592302f, 0.7071067812f, 0.7298640727f, 0.7518398075f, 0.7730104534f,
+        0.7933533403f, 0.8128466846f, 0.8314696123f, 0.8492021815f, 0.8660254038f, 0.8819212643f, 0.8968727415f,
+        0.9108638249f, 0.9238795325f, 0.9359059268f, 0.9469301295f, 0.9569403357f, 0.9659258263f, 0.9738769793f,
+        0.9807852804f, 0.9866433321f, 0.9914448614f, 0.9951847267f, 0.9978589232f, 0.9994645875f, 1f
     ];
-    public Vector3 Forward => Compass[S.Yaw];
+    static float Sin(int phase)
+    {
+        phase %= FullTurn;
+        int k = phase % (2 * Quarter);
+        float y = Sine[k <= Quarter ? k : 2 * Quarter - k];
+        return phase < 2 * Quarter ? y : -y;
+    }
+    static Vector3 Direction(int yaw) => new(Sin(yaw),0,-Sin(yaw+Quarter));
+    public Vector3 Forward => Direction(S.Yaw);
     public Vector3 Focus => P + Vector3.UnitY * .32f;
+
+    Vector3 OrbitDirection => Vector3.Normalize(-Forward + Vector3.UnitY * (.20f + S.Tilt * .21f));
+
+    float Clearance(Vector3 direction)
+    {
+        // Below the lowest floor, retract before dropping behind its edge.
+        float fall = Math.Clamp((.8f - P.Y) / 1.95f, 0, 1);
+        float reach = S.Distance - (S.Distance - 1.05f) * fall;
+        var hit = Space.CastSphere(Focus, .18f, direction * reach, "solid");
+        return hit == null ? reach : Math.Max(.001f, hit.Value.Fraction * reach - .015f);
+    }
+
     public Camera3D Camera()
     {
-        var focus = Focus;
-        // Retract on the way down, before the near ledge crosses the sight line.
-        float reach = Math.Clamp(1.05f + (P.Y + 1.15f) * 3.1f, 1.05f, S.Distance);
-        var offset = Vector3.Normalize(-Forward + Vector3.UnitY * (.20f + S.Tilt * .21f)) * reach;
-        var hit = Space.CastSphere(focus, .18f, offset, "solid");
-        float ratio = hit == null ? 1 : Math.Max(.001f, hit.Value.Fraction - .015f / reach);
-        return new(focus + offset * ratio, focus, Vector3.UnitY, near: .035f);
+        var direction = OrbitDirection;
+        float length = Math.Min(S.Arm, Clearance(direction));
+        return new(Focus + direction * length, Focus, Vector3.UnitY, near: .035f);
     }
 
     public void Sound(Cue cue) => S.Sounds |= (int)cue;
@@ -44,6 +66,8 @@ public sealed partial class Loom
         Carriers();
         Walk(input);
         Hazards();
+        // Store recovery in the world, independent of how often frames are drawn.
+        s.Arm = Math.Min(s.Arm + .20f, Clearance(OrbitDirection));
         if (s.Selected != null && !Pieces.Any(p => p.Id == s.Selected && Eligible(p))) s.Selected = null;
         Collect();
     }
@@ -51,12 +75,10 @@ public sealed partial class Loom
     void Turn(Intent input)
     {
         var s = S;
-        if (input.Turn == 0 && input.Look == 0 && input.Zoom == 0) { s.TurnWait = 0; return; }
-        if (s.TurnWait > 0) { s.TurnWait--; return; }
-        s.TurnWait = 7 - T.Speed * 2;
-        s.Yaw = (s.Yaw + Math.Sign(input.Turn) + 16) % 16;
-        s.Tilt = Math.Clamp(s.Tilt + Math.Sign(input.Look) * (T.Invert ? -1 : 1), 0, 4);
-        s.Distance = Math.Clamp(s.Distance + Math.Sign(input.Zoom), 3, 9);
+        int speed = T.Speed;
+        s.Yaw = (s.Yaw + Math.Sign(input.Turn) * speed + FullTurn) % FullTurn;
+        s.Tilt = Math.Clamp(s.Tilt + Math.Sign(input.Look) * (T.Invert ? -1 : 1) * speed / 16f, 0, 4);
+        s.Distance = Math.Clamp(s.Distance + Math.Sign(input.Zoom) * speed / 16f, 3, 9);
     }
 
     void Walk(Intent input)
@@ -68,8 +90,8 @@ public sealed partial class Loom
         if (x != 0 || z != 0)
         {
             int step = x == 0 ? (z > 0 ? 0 : 8) : x * (4 - 2 * z);
-            s.Facing = (s.Yaw + step + 16) % 16;
-            d = Compass[s.Facing] * Level.Speed;
+            s.Facing = (s.Yaw + step * (FullTurn/16) + FullTurn) % FullTurn;
+            d = Direction(s.Facing) * Level.Speed;
             s.Steps++;
         }
         float vy = Hero.Velocity.Y - Level.Gravity * DeltaSeconds;
@@ -97,12 +119,30 @@ public sealed partial class Loom
             {
                 var floor = Get(s.Support);
                 if (floor.Kind == "floor" && Math.Abs(P.X - floor.P.X) < floor.Size.X / 2 - .6f &&
-                    Math.Abs(P.Z - floor.P.Z) < floor.Size.Z / 2 - .6f)
+                    Math.Abs(P.Z - floor.P.Z) < floor.Size.Z / 2 - .6f && CanRest())
                     s.Safe = P;
             }
         }
         else if (!grounded && s.Grace > 0) s.Grace--;
         if (P.Y < -6 || Math.Abs(P.X) > 32 || Math.Abs(P.Z) > Level.Length + 16) Recover(false);
+    }
+
+    bool CanRest()
+    {
+        // Reserve the whole patrol's reach, even during the two-second
+        // shield, so a future turn cannot expose a checkpoint.
+        foreach (var part in Pieces)
+        {
+            if (!part.Body.Enabled) continue;
+            if (part.Kind == "spike" && Math.Abs(part.P.X-P.X) <= part.Size.X/2 + .4f &&
+                Math.Abs(part.P.Z-P.Z) <= part.Size.Z/2 + .4f) return false;
+            if (part.Kind != "guard") continue;
+            var patrol = part.Info;
+            if (patrol.Alert == 1 || Vector3.DistanceSquared(P,part.P) <= 81 ||
+                P.Z >= Math.Min(patrol.From.Z,patrol.To.Z)-9 && P.Z <= Math.Max(patrol.From.Z,patrol.To.Z)+9)
+                return false;
+        }
+        return true;
     }
 
     void Recover(bool caught)

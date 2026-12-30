@@ -9,6 +9,10 @@ for size in ["1280x720","800x800","720x1280"]:
     for name, ticks in [("basic",0),("basic",122),("basic",1834),("menu",2)]:
         command(app, "ui","--language","all","--size",size,"--replay",data/(name+".json"),
                 "--ticks",str(ticks),"--overflow","true")
+for lang,word in [("ko","건너"),("en","Cross")]:
+    ui = command(app,"ui","--language",lang,"--replay",data/"basic.json","--ticks","200")
+    text = next(e["text"] for e in ui["elements"] if e["name"]=="hint" and e["visible"])
+    assert word in text, text
 print("UI passed")
 cues = command(app,"sound","--replay",data/"basic.json")
 expected = {

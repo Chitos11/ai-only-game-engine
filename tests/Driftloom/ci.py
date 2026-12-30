@@ -46,7 +46,7 @@ def traces(app, output):
     data = app.parent / "data"
     output.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory() as temp, output.open("wb") as dst:
-        for plan, end in [("basic",1834),("all",2839),("recover",1805)]:
+        for plan, end in [("basic",1834),("all",2839),("recover",1956),("close",105)]:
             replay = data / (plan+".json")
             command(app,"verify","--replay",replay,"--checks",data/(plan+".checks.json"))
             path = Path(temp) / (plan+".jsonl")
@@ -65,7 +65,7 @@ def traces(app, output):
                 assert count == end+1, count
             print(plan,count,flush=True)
     with output.open("rb") as src:
-        assert sum(1 for line in src if line.endswith(b"\n")) == 6481
+        assert sum(1 for line in src if line.endswith(b"\n")) == 6738
 
 
 def verify(app, output, tmp):

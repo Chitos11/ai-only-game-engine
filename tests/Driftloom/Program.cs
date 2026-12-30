@@ -31,6 +31,7 @@ partial class Probe
             RandomWalk(int.Parse(args[2]));
             return;
         }
+        ReviewCases();
         Movement();
         Rides();
         Picking();
@@ -38,6 +39,27 @@ partial class Probe
         Menus();
         Reload();
         Console.WriteLine("Motion and camera passed");
+    }
+
+    static void ReviewCases()
+    {
+        var failures = new List<string>();
+        void Run(string name, Action test)
+        {
+            try { test(); }
+            catch (Exception e) { failures.Add(name + " " + e.Message); }
+        }
+        Run("spikes", () => SafeReturn(false));
+        Run("sentinel", () => SafeReturn(true));
+        Run("rush", Reckless);
+        Run("near", () => Docks(false));
+        Run("far", () => Docks(true));
+        Run("yaw", Orbit);
+        Run("pitch and zoom", AdjustCamera);
+        Run("wall", WallReturn);
+        Run("ground", ZoomRange);
+        Run("play again", NewGame);
+        Check(failures.Count == 0, string.Join(Environment.NewLine,failures));
     }
 
     static void Movement()
@@ -88,7 +110,7 @@ partial class Probe
         {
             var g = Start(area);
             foreach (var p in new Vector3[] { new(0, .8f, 0), new(-4, .8f, -3), new(1, .8f, -14) })
-            for (int yaw = 0; yaw < 16; yaw++)
+            for (int yaw = 0; yaw < Loom.FullTurn; yaw++)
             for (int tilt = 0; tilt < 5; tilt++)
             {
                 g.Space.Teleport("hero", p);
