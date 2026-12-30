@@ -23,6 +23,7 @@ GAMES = ("engine-platform", "engine-loot", "engine-dash", "engine-trace",
          "engine-rooms", "engine-gate3d", "engine-links")
 SAMPLES = {"engine-dash": "relay", "engine-platform": "sunpost", "engine-gate3d": "skyway"}
 TASKS = ("shared-feature", "shared-bug", "engine-save", *LIBRARY, *HARBOR, *RIDGE, *GAMES)
+MAKE = ("make-arena", "make-idle", "make-loft")
 API = {
     "engine": "Demo의 Input은 Left, Right, Up, Down이고, Player와 Enemy의 X, Y 및 Score, Lives, Won을 유지해.",
     "godot": "Runner의 입력 액션은 left, right, up, down이고, Player와 Enemy의 position 및 루트의 score, lives, won을 유지해.",
@@ -32,6 +33,8 @@ API = {
 def prompt(task, engine):
     prompts = HERE / "prompts"
     text = (prompts / f"{task}.md").read_text(encoding="utf-8")
+    if task in MAKE:
+        return text + "\n" + (prompts / "make.md").read_text(encoding="utf-8")
     if task in HARBOR + RIDGE:
         base = "harbor" if task in HARBOR else "ridge"
         return text + "\n" + (prompts / f"{base}.md").read_text(encoding="utf-8")
@@ -75,11 +78,15 @@ def replace(path, old, new):
 
 def export_engine(session, seed):
     paths = session.call(ROOT, "git", "ls-files", "-z", "--", ".", ":!bench", ":!ai", ":!.github",
+                         ":!games", ":!tests/Bellwake", ":!tests/Dewpost", ":!tests/Driftloom",
                          ":!docs/*roadmap*.md", ":!docs/issue-review.md").stdout
     for name in paths.rstrip("\0").split("\0"):
         path = seed / name
         path.parent.mkdir(parents=True, exist_ok=True)
         data = (ROOT / name).read_bytes()
+        if name in ("README.md", "docs/drive.md"):
+            from manuals import public_text
+            data = public_text(data.decode()).encode()
         # An exported benchmark shouldn't advertise the repository containing the solutions.
         path.write_bytes(data.replace(b"Chitos11/ai-only-game-engine", b"example/delivery"))
 
@@ -195,7 +202,10 @@ def add_game(seed, task, engine):
 
 def prepare(session, directory, task, engine):
     seed = directory / "seed"
-    if task in LIBRARY:
+    if task in MAKE:
+        from make_games import blank
+        blank(session, directory, seed, engine)
+    elif task in LIBRARY:
         export_engine(session, seed)
         if task == "engine-regression":
             replace(seed / CLOCK, "_fraction %= 100;", "if (steps > 0) _fraction = 0;")

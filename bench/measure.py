@@ -14,7 +14,7 @@ import tempfile
 
 from codex_adapter import invoke, private_file, simulator
 from evidence import Evidence
-from fixtures import GODOT, ROOT, TASKS, LIBRARY, GAMES, prepare, prompt
+from fixtures import GODOT, ROOT, TASKS, MAKE, LIBRARY, GAMES, prepare, prompt
 from gateway import SERVICES
 from grade import InvalidAnswer, grade
 from isolation import Assets, Judge, check_tree
@@ -40,7 +40,7 @@ night exchange valid cycle missing self type multiple location""".split())
 
 
 def schedule(plan, preview=False):
-    if (not isinstance(plan, dict) or set(plan) != FIELDS or plan["tool"] != "codex"
+    if (not isinstance(plan, dict) or set(plan) not in (FIELDS, FIELDS | {"timeouts"}) or plan["tool"] != "codex"
             or not isinstance(plan["model"], str) or not isinstance(plan["reasoning"], str)
             or type(plan["seed"]) is not int or type(plan["retries"]) is not int or plan["retries"] < 0
             or not all(positive(plan[f]) for f in ("repeats", "max_attempts", "timeout"))
@@ -52,12 +52,16 @@ def schedule(plan, preview=False):
         if (not re.fullmatch("[A-Za-z0-9][A-Za-z0-9_.-]{0,100}", plan["model"])
                 or plan["reasoning"] not in ("low", "medium", "high", "xhigh", "max", "ultra")):
             raise ValueError("select a model and reasoning effort before running")
+    limits = plan.get("timeouts", {})
+    if not isinstance(limits, dict) or any(k not in plan["tasks"] or not positive(v)
+                                           for k, v in limits.items()):
+        raise ValueError("invalid task timeout")
     rng = random.Random(plan["seed"])
     tasks = sorted(plan["tasks"])
     for task in tasks:
         engines = plan["tasks"][task]
-        allowed = ["engine", "godot"] if task.startswith("shared-") else ["engine"]
-        if (task not in TASKS or not isinstance(engines, list) or not engines
+        allowed = ["engine", "godot"] if task.startswith("shared-") or task in MAKE else ["engine"]
+        if (task not in TASKS + MAKE or not isinstance(engines, list) or not engines
                 or any(e not in allowed for e in engines) or len(set(engines)) != len(engines)):
             raise ValueError("unknown or repeated engine/task")
     pairs = [t for t in tasks if len(plan["tasks"][t]) == 2]
@@ -73,36 +77,49 @@ def schedule(plan, preview=False):
                 engines.reverse()
             for engine in engines:
                 jobs.append(dict(task=t, engine=engine, repeat=repeat, id=f"{t}/{engine}/{repeat}"))
+    if "timeouts" in plan:
+        for job in jobs:
+            job["timeout"] = limits.get(job["task"], plan["timeout"])
     return jobs
 
 
 def evaluate(assets, job, plan, *, fake=None, tool=None, login=None, evidence=None):
     task, engine = job["task"], job["engine"]
-    row = dict(reason="grader_error", success=False, failed=[], tokens=None, commands=None, model=None,
+    plan = dict(plan, timeout=plan.get("timeouts", {}).get(task, plan["timeout"]))
+    row = dict(command_completed=False, reason="grader_error", success=False, failed=[], tokens=None, commands=None, model=None,
                exit_code=None, setup_seconds=None, command_seconds=None, grading_seconds=None)
     with tempfile.TemporaryDirectory(prefix="trial-") as tmp, tempfile.TemporaryDirectory() as private:
         root = Path(tmp)
         stage = "setup"
         try:
             with measure(row, stage):
+                if task in MAKE:
+                    from make_games import rules
+                    row.update(items_total=len(rules(task)), items_passed=0)
                 work = prepare(Session(300), root, task, engine)
                 if task in LIBRARY:
                     # Keep even the isolated repository's initial history free of roadmap material.
                     if any((work / "docs").glob("*roadmap*")):
                         raise RuntimeError("unfiltered engine copy")
                 original = fingerprint(root / "seed")
-                if engine == "godot":
+                if engine == "godot" and task not in MAKE:
                     tools = root / "judge/tools"
                     tools.mkdir(parents=True)
                     shutil.copy2(assets.binary, tools / "godot")
                 text = prompt(task, engine) + DOC_HINT
-                if fake:
+                if fake and task not in MAKE:
                     tool, login = simulator(Path(private), task, engine, fake)
                     plan = dict(plan, hosts=[])
                 metrics = Path(private) / "metrics.json"
             stage = "command"
             with measure(row, stage):
-                response = invoke(assets, work, engine, text, plan, tool, login, metrics, evidence=evidence)
+                if fake and task in MAKE:
+                    from make_games import simulate
+                    response = simulate(assets, work, task, engine, fake, metrics, plan["timeout"])
+                else:
+                    response = invoke(assets, work, engine, text, plan, tool, login, metrics, evidence=evidence)
+                # Capture the adapter's turn outcome before any grading or metrics failure.
+                row["command_completed"] = response["reason"] == "completed"
             counters(row, metrics, None, [])
             row.update(reason=response["reason"], exit_code=response["exit_code"])
             if row["reason"] != "completed":
@@ -122,6 +139,9 @@ def evaluate(assets, job, plan, *, fake=None, tool=None, login=None, evidence=No
                     raise RuntimeError("changed submission")
                 if task in GAMES and not set(failures) <= GAME_LABELS:
                     raise InvalidAnswer("output")
+                if task in MAKE:
+                    row["items_passed"] = row["items_total"] - len(failures)
+                    row["screen"] = "확인하지 못함"
                 row.update(success=not failures, reason="incorrect" if failures else "passed",
                            failed=failures, observation=observation)
         except InvalidAnswer as error:
@@ -202,7 +222,7 @@ def batch(plan, folder, worker, resume=False, *, mode="mock", revision=None,
                 reached = budget()
                 if reached:
                     return stop(reached)
-                row = dict(job, number=len(attempts) + 1, reason="running")
+                row = dict(job, number=len(attempts) + 1, reason="running", command_completed=False)
                 attempts.append(row)
                 state["stop"] = None
                 commit(path, state)
@@ -258,7 +278,10 @@ def main():
     plan = json.loads(args.plan.read_text(encoding="utf-8"))
     jobs = schedule(plan, preview=args.dry_run)
     if args.dry_run:
-        print(json.dumps(dict(jobs=jobs, max_attempts=plan["max_attempts"]), indent=2))
+        listing = dict(jobs=jobs, max_attempts=plan["max_attempts"])
+        if "timeouts" in plan:
+            listing["count"] = len(jobs)
+        print(json.dumps(listing, indent=2))
         return 0
     if not args.out or args.out.is_symlink() or args.out.resolve().is_relative_to(ROOT):
         parser.error("provide --out outside the repository")
@@ -288,10 +311,16 @@ def main():
             service_check(assets)
             private_file(login / "auth.json")
 
+        loaded = False
+
         def worker(job, *, evidence):
-            nonlocal assets
+            nonlocal assets, loaded
             if assets is None:
                 assets = stack.enter_context(Assets())
+            if not loaded and set(plan["tasks"]).intersection(MAKE):
+                from manuals import prepare as manuals
+                manuals(assets, Session(540), folder)
+                loaded = True
             return evaluate(assets, job, plan, fake=args.fake, tool=args.codex, login=args.login_home,
                             evidence=evidence)
 

@@ -5,7 +5,7 @@ from math import exp, isfinite, log1p, sqrt
 import random
 from statistics import fmean, mean, median
 
-from fixtures import LIBRARY, TASKS
+from fixtures import LIBRARY, MAKE, TASKS
 
 VALID = {"passed", "incorrect", "timeout"}
 SHARED = sorted(t for t in TASKS if t.startswith("shared-"))
@@ -181,6 +181,64 @@ def verdict(success, tokens):
     return "구분되지 않음"
 
 
+def completion(rows):
+    """Only adapter-confirmed turns with an actual grade form the denominator."""
+    reasons = Counter(r["reason"] for r in rows)
+    excluded = Counter()
+    seen = set()
+    wrong = graded = finished = retries = 0
+    known = True
+    for r in rows:
+        key = r.get("id")
+        if key is None and {"task", "engine", "repeat"} <= r.keys():
+            key = (r["task"], r["engine"], r["repeat"])
+        if key is not None:
+            retries += key in seen
+            seen.add(key)
+        done = r.get("command_completed")
+        if type(done) is not bool:
+            known = False
+        if done is True:
+            finished += 1
+            if r["reason"] in ("passed", "incorrect"):
+                graded += 1
+                wrong += r["reason"] == "incorrect"
+                continue
+        excluded[r["reason"] if r["reason"] not in ("passed", "incorrect")
+                 else "unconfirmed"] += 1
+    return dict(started=len(rows), completed=finished if known else None,
+                **{k: reasons[k] for k in ("passed", "incorrect", "timeout", "service_error",
+                                          "grader_error", "interrupted", "quota", "running")},
+                retries=retries, numerator=wrong, denominator=graded, excluded=dict(excluded),
+                wrong_rate=wrong / graded if graded and known else None)
+
+
+def creation(rows):
+    tasks = {}
+    for name in MAKE:
+        subset = [r for r in rows if r["task"] == name]
+        if not subset:
+            continue
+        data = tasks[name] = {}
+        pairs = defaultdict(dict)
+        for engine in ("engine", "godot"):
+            part = [r for r in subset if r["engine"] == engine]
+            scores = []
+            for r in part:
+                if r["reason"] in VALID:
+                    pairs[r["repeat"]][engine] = r
+                if r["reason"] in ("passed", "incorrect") and r.get("items_total"):
+                    scores.append(r["items_passed"] / r["items_total"])
+            data[engine] = dict(stats(part), completion=completion(part),
+                                items=fmean(scores) if scores else None, item_attempts=len(scores))
+        logs = {k: [] for k in METRICS}
+        excluded = Counter()
+        for pair in pairs.values():
+            collect_ratios(pair, logs, excluded)
+        data.update({k: ratio_stats([v]) for k, v in logs.items()}, excluded=dict(excluded))
+    return tasks
+
+
 def aggregate(rows):
     report = {"comparison": comparison(rows), "attempts": dict(Counter(r["reason"] for r in rows))}
     report["ratios"] = paired_ratios(rows)
@@ -196,6 +254,8 @@ def aggregate(rows):
                 groups["kinds"][f"{KIND[t]}/{e}"].append(row)
         report[group] = {name: {k: stats(v) for k, v in sorted(values.items())}
                          for name, values in groups.items()}
+    if any(r["task"] in MAKE for r in rows):
+        report["make"] = creation(rows)
     return report
 
 
@@ -270,7 +330,48 @@ def table(report):
         yield "|" + "|".join([name, *counts]) + "|"
 
 
+    if "make" in report:
+        yield "\n## 새 게임 제작 과제별 관측값"
+        yield "\n두 엔진 모두 M0보다 많은 문서를 제공했다. 과제 간 우열은 판정하지 않는다."
+        yield "\n화면은 확인하지 못함. 두 환경에서 같은 방식으로 창을 캡처할 수 없다."
+        for task, values in report["make"].items():
+            yield f"\n### {task}"
+            for engine in ("engine", "godot"):
+                v = values[engine]
+                yield (f'\n- {engine} 합격 {v["passed"]}/{v["n"]}, 항목 비율 {show(v["items"])}, '
+                       f'명령 시간(초) {metric(v["command_seconds"])}')
+            for k, unit in (("tokens", "토큰"), ("command_seconds", "시간")):
+                value = values[k]["ratio"]
+                direction = ("미확인" if value is None else "같음" if value == 1 else
+                             "우리 쪽이 작음" if value < 1 else "고도 쪽이 작음")
+                yield f'\n- {unit} 우리/고도 {show(value)} ({values[k]["pairs"]}쌍, {direction})'
+        yield "\n정상 종료 후 오답률 및 제외 사유는 [시도 집계](completion.md)에 있다."
+
+
+def completion_table(rows):
+    groups = {"전체": rows}
+    for row in rows:
+        groups.setdefault(row["task"] + "/" + row["engine"], []).append(row)
+    lines = ["# 정상 종료 후 오답률", "",
+             "|구분|시작|정상 종료|합격|오답|시간 초과|서비스 오류|채점 오류|중단|재시도|오답률|제외 사유와 건수|",
+             "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    summary = {}
+    for group, part in groups.items():
+        c = summary[group] = completion(part)
+        columns = [group] + [str(c[k]) if c[k] is not None else "미확인"
+                             for k in ("started", "completed", "passed", "incorrect", "timeout",
+                                       "service_error", "grader_error", "interrupted", "retries")]
+        columns.append("미확인" if c["wrong_rate"] is None else
+                       f'{c["numerator"]}/{c["denominator"]} ({c["wrong_rate"]:.1%})')
+        columns.append(", ".join(f"{k} {n}" for k, n in sorted(c["excluded"].items())) or "—")
+        lines.append("|" + "|".join(columns) + "|")
+    return summary, "\n".join(lines) + "\n"
+
+
 def save(folder, rows, *, mode="mock", stop="complete"):
+    counts, rendered = completion_table(rows)
+    (folder / "completion.json").write_text(json.dumps(counts, ensure_ascii=False, indent=2) + "\n")
+    (folder / "completion.md").write_text(rendered)
     report = aggregate(rows)
     report.update(mode=mode, stop=stop, known_tokens=sum(total(r) or 0 for r in rows),
                   unknown_usage=sum(total(r) is None for r in rows))

@@ -1,0 +1,102 @@
+{
+  "tool": "codex",
+  "model": "",
+  "reasoning": "",
+  "repeats": 3,
+  "seed": 20261224,
+  "timeout": 1800,
+  "max_attempts": 204,
+  "max_tokens": "unlimited",
+  "retries": 1,
+  "hosts": [
+    "chatgpt.com",
+    "auth.openai.com"
+  ],
+  "tasks": {
+    "shared-feature": [
+      "engine",
+      "godot"
+    ],
+    "shared-bug": [
+      "engine",
+      "godot"
+    ],
+    "shared-gate": [
+      "engine",
+      "godot"
+    ],
+    "shared-sight": [
+      "engine",
+      "godot"
+    ],
+    "shared-crate": [
+      "engine",
+      "godot"
+    ],
+    "shared-save": [
+      "engine",
+      "godot"
+    ],
+    "shared-shield": [
+      "engine",
+      "godot"
+    ],
+    "shared-stage": [
+      "engine",
+      "godot"
+    ],
+    "engine-save": [
+      "engine"
+    ],
+    "engine-platform": [
+      "engine"
+    ],
+    "engine-loot": [
+      "engine"
+    ],
+    "engine-dash": [
+      "engine"
+    ],
+    "engine-trace": [
+      "engine"
+    ],
+    "engine-rooms": [
+      "engine"
+    ],
+    "engine-gate3d": [
+      "engine"
+    ],
+    "engine-links": [
+      "engine"
+    ],
+    "engine-regression": [
+      "engine"
+    ],
+    "engine-order": [
+      "engine"
+    ],
+    "engine-memo": [
+      "engine"
+    ],
+    "engine-longdiff": [
+      "engine"
+    ],
+    "make-arena": [
+      "engine",
+      "godot"
+    ],
+    "make-idle": [
+      "engine",
+      "godot"
+    ],
+    "make-loft": [
+      "engine",
+      "godot"
+    ]
+  },
+  "timeouts": {
+    "make-arena": 3600,
+    "make-idle": 3600,
+    "make-loft": 3600
+  }
+}

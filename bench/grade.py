@@ -8,7 +8,7 @@ import shutil
 import sys
 from xml.etree import ElementTree
 
-from fixtures import GAMES, HERE, LIBRARY, TESTS, godot
+from fixtures import MAKE, GAMES, HERE, LIBRARY, TESTS, godot
 from scenarios import CASES, challenge
 
 PROBES = HERE / "probes"
@@ -328,6 +328,9 @@ def grade(session, work, task, engine, play_limit):
     seed = work.parent / "seed"
 
     def evaluate(copy):
+        if task in MAKE:
+            from make_games import assess
+            return assess(session, seed, copy, task, engine, play_limit)
         if task in LIBRARY:
             return regression(session, seed, work, copy, task)
         if task in GAMES:
