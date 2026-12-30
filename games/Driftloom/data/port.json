@@ -1,0 +1,563 @@
+{
+  "format": 1,
+  "resources": {
+    "loom.island": {
+      "stage": 2,
+      "next": "dusk",
+      "speed": 4.8,
+      "jump": 8,
+      "gravity": 20,
+      "length": 74,
+      "sky": 1665937,
+      "mist": 10478556,
+      "fog": 0.025
+    },
+    "loom.clock": {},
+    "engine.layers3d": {
+      "layers": [
+        {
+          "name": "hero",
+          "blocks": [
+            "solid"
+          ],
+          "touches": []
+        },
+        {
+          "name": "solid",
+          "blocks": [],
+          "touches": []
+        },
+        {
+          "name": "prize",
+          "blocks": [],
+          "touches": []
+        },
+        {
+          "name": "guard",
+          "blocks": [
+            "solid"
+          ],
+          "touches": []
+        },
+        {
+          "name": "hazard",
+          "blocks": [],
+          "touches": []
+        }
+      ]
+    }
+  },
+  "prefabs": {
+    "hero": {
+      "components": {
+        "loom.part": {
+          "kind": "hero"
+        },
+        "engine.collision3d": {
+          "layer": "hero"
+        }
+      }
+    },
+    "floor": {
+      "components": {
+        "loom.part": {
+          "kind": "floor"
+        },
+        "engine.collision3d": {
+          "layer": "solid"
+        }
+      }
+    },
+    "wall": {
+      "components": {
+        "loom.part": {
+          "kind": "wall"
+        },
+        "engine.collision3d": {
+          "layer": "solid"
+        }
+      }
+    },
+    "thread": {
+      "components": {
+        "loom.part": {
+          "kind": "thread"
+        },
+        "engine.collision3d": {
+          "layer": "prize"
+        }
+      }
+    },
+    "reel": {
+      "components": {
+        "loom.part": {
+          "kind": "reel"
+        },
+        "engine.collision3d": {
+          "layer": "prize"
+        }
+      }
+    },
+    "boat": {
+      "components": {
+        "loom.part": {
+          "kind": "boat"
+        },
+        "engine.collision3d": {
+          "layer": "solid"
+        }
+      }
+    },
+    "crate": {
+      "components": {
+        "loom.part": {
+          "kind": "crate"
+        },
+        "engine.collision3d": {
+          "layer": "solid"
+        }
+      }
+    },
+    "spike": {
+      "components": {
+        "loom.part": {
+          "kind": "spike"
+        },
+        "engine.collision3d": {
+          "layer": "hazard"
+        }
+      }
+    },
+    "guard": {
+      "components": {
+        "loom.part": {
+          "kind": "guard"
+        },
+        "engine.collision3d": {
+          "layer": "guard"
+        }
+      }
+    },
+    "gate": {
+      "components": {
+        "loom.part": {
+          "kind": "gate"
+        },
+        "engine.collision3d": {
+          "layer": "prize"
+        }
+      }
+    }
+  },
+  "entities": [
+    {
+      "id": "hero",
+      "prefab": "hero",
+      "components": {
+        "engine.collision3d": {
+          "center": {
+            "x": 0,
+            "y": 0.8,
+            "z": 0
+          },
+          "size": {
+            "x": 0.8,
+            "y": 1.6,
+            "z": 0.8
+          }
+        }
+      }
+    },
+    {
+      "id": "dock",
+      "prefab": "floor",
+      "components": {
+        "engine.collision3d": {
+          "center": {
+            "x": 0,
+            "y": -1,
+            "z": 1.0
+          },
+          "size": {
+            "x": 12,
+            "y": 2,
+            "z": 8
+          }
+        }
+      }
+    },
+    {
+      "id": "rim",
+      "prefab": "floor",
+      "components": {
+        "engine.collision3d": {
+          "center": {
+            "x": 0,
+            "y": -1,
+            "z": -5.5
+          },
+          "size": {
+            "x": 12,
+            "y": 2,
+            "z": 5
+          }
+        }
+      }
+    },
+    {
+      "id": "screen",
+      "prefab": "wall",
+      "components": {
+        "engine.collision3d": {
+          "center": {
+            "x": -5,
+            "y": 1.7,
+            "z": -3.4
+          },
+          "size": {
+            "x": 1,
+            "y": 3.4,
+            "z": 5
+          }
+        }
+      }
+    },
+    {
+      "id": "loom",
+      "prefab": "floor",
+      "components": {
+        "engine.collision3d": {
+          "center": {
+            "x": 0,
+            "y": -1,
+            "z": -16.0
+          },
+          "size": {
+            "x": 12,
+            "y": 2,
+            "z": 12
+          }
+        }
+      }
+    },
+    {
+      "id": "light-a",
+      "prefab": "thread",
+      "components": {
+        "engine.collision3d": {
+          "center": {
+            "x": 0,
+            "y": 0.85,
+            "z": -13
+          },
+          "size": {
+            "x": 0.8,
+            "y": 1,
+            "z": 0.8
+          }
+        }
+      }
+    },
+    {
+      "id": "outcrop",
+      "prefab": "floor",
+      "components": {
+        "engine.collision3d": {
+          "center": {
+            "x": -9,
+            "y": -0.5,
+            "z": -15.0
+          },
+          "size": {
+            "x": 4,
+            "y": 2,
+            "z": 6
+          }
+        }
+      }
+    },
+    {
+      "id": "spool-a",
+      "prefab": "reel",
+      "components": {
+        "engine.collision3d": {
+          "center": {
+            "x": -9,
+            "y": 1.35,
+            "z": -15
+          },
+          "size": {
+            "x": 0.8,
+            "y": 1,
+            "z": 0.8
+          }
+        }
+      }
+    },
+    {
+      "id": "quay",
+      "prefab": "floor",
+      "components": {
+        "engine.collision3d": {
+          "center": {
+            "x": 0,
+            "y": -1,
+            "z": -32.0
+          },
+          "size": {
+            "x": 12,
+            "y": 2,
+            "z": 8
+          }
+        }
+      }
+    },
+    {
+      "id": "strand",
+      "prefab": "floor",
+      "components": {
+        "engine.collision3d": {
+          "center": {
+            "x": 0,
+            "y": -1,
+            "z": -25.0
+          },
+          "size": {
+            "x": 4,
+            "y": 2,
+            "z": 6
+          }
+        }
+      }
+    },
+    {
+      "id": "ferry",
+      "prefab": "boat",
+      "components": {
+        "engine.collision3d": {
+          "center": {
+            "x": 0,
+            "y": -0.4,
+            "z": -38.7
+          },
+          "size": {
+            "x": 5,
+            "y": 0.8,
+            "z": 5.2
+          }
+        },
+        "loom.part": {
+          "rider": "cargo",
+          "from": {
+            "x": 0,
+            "y": -0.4,
+            "z": -38.7
+          },
+          "to": {
+            "x": 0,
+            "y": 0.6,
+            "z": -47.3
+          },
+          "travel": 90,
+          "dwell": 48
+        }
+      }
+    },
+    {
+      "id": "cargo",
+      "prefab": "crate",
+      "components": {
+        "engine.collision3d": {
+          "center": {
+            "x": 1.4,
+            "y": 0.8,
+            "z": -38.7
+          },
+          "size": {
+            "x": 1.4,
+            "y": 1.6,
+            "z": 1.4
+          }
+        }
+      }
+    },
+    {
+      "id": "gallery",
+      "prefab": "floor",
+      "components": {
+        "engine.collision3d": {
+          "center": {
+            "x": 0,
+            "y": 0,
+            "z": -64.0
+          },
+          "size": {
+            "x": 12,
+            "y": 2,
+            "z": 28
+          }
+        }
+      }
+    },
+    {
+      "id": "thorns",
+      "prefab": "spike",
+      "components": {
+        "engine.collision3d": {
+          "center": {
+            "x": 0,
+            "y": 1.15,
+            "z": -54
+          },
+          "size": {
+            "x": 4,
+            "y": 0.3,
+            "z": 1.5
+          }
+        },
+        "loom.part": {
+          "travel": 90
+        }
+      }
+    },
+    {
+      "id": "cover",
+      "prefab": "wall",
+      "components": {
+        "engine.collision3d": {
+          "center": {
+            "x": -2,
+            "y": 2.4,
+            "z": -57
+          },
+          "size": {
+            "x": 2.6,
+            "y": 2.8,
+            "z": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "chest",
+      "prefab": "crate",
+      "components": {
+        "engine.collision3d": {
+          "center": {
+            "x": 2.5,
+            "y": 1.9,
+            "z": -59
+          },
+          "size": {
+            "x": 1.6,
+            "y": 1.8,
+            "z": 1.6
+          }
+        }
+      }
+    },
+    {
+      "id": "eye",
+      "prefab": "guard",
+      "components": {
+        "engine.collision3d": {
+          "center": {
+            "x": -4,
+            "y": 1.8,
+            "z": -62
+          },
+          "size": {
+            "x": 0.7,
+            "y": 1.6,
+            "z": 0.7
+          }
+        },
+        "loom.part": {
+          "from": {
+            "x": -4,
+            "y": 1.8,
+            "z": -62
+          },
+          "to": {
+            "x": 4,
+            "y": 1.8,
+            "z": -62
+          },
+          "travel": 120
+        }
+      }
+    },
+    {
+      "id": "roost",
+      "prefab": "floor",
+      "components": {
+        "engine.collision3d": {
+          "center": {
+            "x": 9,
+            "y": 0.6000000000000001,
+            "z": -63.0
+          },
+          "size": {
+            "x": 4,
+            "y": 2,
+            "z": 6
+          }
+        }
+      }
+    },
+    {
+      "id": "spool-b",
+      "prefab": "reel",
+      "components": {
+        "engine.collision3d": {
+          "center": {
+            "x": 9,
+            "y": 2.45,
+            "z": -63
+          },
+          "size": {
+            "x": 0.8,
+            "y": 1,
+            "z": 0.8
+          }
+        }
+      }
+    },
+    {
+      "id": "light-b",
+      "prefab": "thread",
+      "components": {
+        "engine.collision3d": {
+          "center": {
+            "x": 0,
+            "y": 1.85,
+            "z": -65
+          },
+          "size": {
+            "x": 0.8,
+            "y": 1,
+            "z": 0.8
+          }
+        }
+      }
+    },
+    {
+      "id": "gate",
+      "prefab": "gate",
+      "components": {
+        "engine.collision3d": {
+          "center": {
+            "x": 0,
+            "y": 2,
+            "z": -74
+          },
+          "size": {
+            "x": 2,
+            "y": 2,
+            "z": 0.4
+          }
+        }
+      }
+    }
+  ]
+}

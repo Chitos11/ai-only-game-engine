@@ -1,0 +1,67 @@
+using Driftloom;
+using Engine.Core;
+using Engine.ThreeD;
+using System.Numerics;
+
+var root = args[0];
+string Load(string name) => File.ReadAllText(Path.Combine(root,name));
+var scenes = SceneList.Parse(Load("list.json"),Load)!;
+var tape = Replay<Intent>.Read(Path.Combine(root,"basic.json"));
+var keys = tape.Inputs.SelectMany(s=>Enumerable.Repeat(s.Input,s.Ticks)).ToArray();
+var g = Loom.FromScenes(scenes,text=>new Loom(text));
+var view = new Counter();
+for (int i=0;i<1399;i++) g.Step(keys[i]);
+var before = g.SaveSnapshot();
+var rows = new List<(double step,double read,double camera,long draws,long paths)>();
+for (int pass=0;pass<9;pass++)
+{
+    g.RestoreSnapshot(before);
+    long steps=0,reads=0,camera=0,calls=0,paths=0;
+    for (int tick=1400;tick<=1580;tick++)
+    {
+        Loom.ReadTime=Loom.Calls=Loom.Paths=0;
+        long start = Loom.Stamp();
+        g.Step(keys[tick-1]);
+        steps+=Loom.Stamp()-start;
+        reads+=Loom.ReadTime;
+        paths+=Loom.Paths;
+        start=Loom.Stamp();
+        var pos=g.Camera().Position;
+        camera+=Loom.Stamp()-start;
+        if (!float.IsFinite(pos.X)) throw new Exception("camera");
+        g.Draw(view);
+        calls+=Loom.Calls;
+    }
+    if (g.StateHash()!=args[1]) throw new Exception("instrumentation changed the state");
+    double scale = 1e6 / System.Diagnostics.Stopwatch.Frequency / 181;
+    if (pass>1) rows.Add((steps*scale,reads*scale,camera*scale,calls,paths));
+}
+var row = rows.OrderBy(r=>r.step).ElementAt(3);
+Console.WriteLine($"objects={g.Pieces.Length} tick={row.step:F3}us reads={row.read:F3}us " +
+    $"camera={row.camera:F3}us queries={100*row.read/row.step:F1}% " +
+    $"includingCamera={100*(row.read+row.camera)/(row.step+row.camera):F1}% " +
+    $"draws={row.draws/181.0:F2} paths={row.paths}");
+
+namespace Driftloom
+{
+    public sealed partial class Loom
+    {
+        public static long Calls,ReadTime,Paths;
+        public static long Stamp()=>System.Diagnostics.Stopwatch.GetTimestamp();
+    }
+
+    sealed class Counter : IRenderer3D
+    {
+        public int Width=>960;
+        public int Height=>540;
+        public bool CullBackFaces { get; set; }
+        public float TimeSeconds { get; set; }
+        public float FogDensity { get; set; }
+        public float Ambient { get; set; }
+        public Vector4 Material { get; set; }
+        public ReadOnlySpan<int> Pixels=>default;
+        public void Begin(Camera3D camera,int skyTop,int skyBottom) {}
+        public void Draw(Mesh3D mesh,Matrix4x4 model,int color,bool lit=true) {}
+        public void Dispose() {}
+    }
+}

@@ -1,0 +1,31 @@
+{
+  "format": 1,
+  "sounds": {
+    "jump": "audio/jump.wav",
+    "land": "audio/land.wav",
+    "thread": "audio/thread.wav",
+    "rail": "audio/rail.wav",
+    "alert": "audio/alert.wav",
+    "return": "audio/return.wav"
+  },
+  "music": {
+    "dawn": {
+      "file": "audio/dawn.wav",
+      "loop": true,
+      "fadeMs": 380,
+      "volume": 0.64
+    },
+    "port": {
+      "file": "audio/port.wav",
+      "loop": true,
+      "fadeMs": 380,
+      "volume": 0.64
+    },
+    "dusk": {
+      "file": "audio/dusk.wav",
+      "loop": true,
+      "fadeMs": 380,
+      "volume": 0.64
+    }
+  }
+}

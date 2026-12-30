@@ -1,0 +1,107 @@
+{
+  "format": 1,
+  "steps": [
+    {
+      "ticks": 1,
+      "down": [
+        "Enter"
+      ],
+      "expect": {
+        "stage": 2
+      }
+    },
+    {
+      "ticks": 44,
+      "up": [
+        "Enter"
+      ],
+      "down": [
+        "W"
+      ]
+    },
+    {
+      "ticks": 25,
+      "down": [
+        "Space"
+      ]
+    },
+    {
+      "ticks": 150,
+      "up": [
+        "Space"
+      ]
+    },
+    {
+      "ticks": 57,
+      "up": [
+        "W"
+      ]
+    },
+    {
+      "ticks": 22,
+      "down": [
+        "W"
+      ]
+    },
+    {
+      "ticks": 116,
+      "up": [
+        "W"
+      ]
+    },
+    {
+      "ticks": 31,
+      "down": [
+        "W"
+      ]
+    },
+    {
+      "ticks": 23,
+      "down": [
+        "Space"
+      ]
+    },
+    {
+      "ticks": 30,
+      "up": [
+        "Space",
+        "W"
+      ],
+      "down": [
+        "D"
+      ]
+    },
+    {
+      "ticks": 46,
+      "up": [
+        "D"
+      ],
+      "down": [
+        "W"
+      ]
+    },
+    {
+      "ticks": 30,
+      "up": [
+        "W"
+      ],
+      "down": [
+        "A"
+      ]
+    },
+    {
+      "ticks": 60,
+      "up": [
+        "A"
+      ],
+      "down": [
+        "W"
+      ],
+      "expect": {
+        "stage": 3,
+        "falls": 0,
+        "caught": 0
+      }
+    }
+  ]
+}

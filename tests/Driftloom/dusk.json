@@ -1,0 +1,167 @@
+{
+  "format": 1,
+  "steps": [
+    {
+      "ticks": 1,
+      "down": [
+        "Enter"
+      ],
+      "expect": {
+        "stage": 3
+      }
+    },
+    {
+      "ticks": 44,
+      "up": [
+        "Enter"
+      ],
+      "down": [
+        "W"
+      ]
+    },
+    {
+      "ticks": 25,
+      "down": [
+        "Space"
+      ]
+    },
+    {
+      "ticks": 50,
+      "up": [
+        "Space"
+      ]
+    },
+    {
+      "ticks": 1,
+      "up": [
+        "W"
+      ],
+      "down": [
+        "Tab"
+      ]
+    },
+    {
+      "ticks": 1,
+      "up": [
+        "Tab"
+      ],
+      "down": [
+        "F"
+      ]
+    },
+    {
+      "ticks": 59,
+      "up": [
+        "F"
+      ]
+    },
+    {
+      "ticks": 122,
+      "down": [
+        "W"
+      ]
+    },
+    {
+      "ticks": 112,
+      "up": [
+        "W"
+      ]
+    },
+    {
+      "ticks": 31,
+      "down": [
+        "W"
+      ]
+    },
+    {
+      "ticks": 23,
+      "down": [
+        "Space"
+      ]
+    },
+    {
+      "ticks": 30,
+      "up": [
+        "Space",
+        "W"
+      ],
+      "down": [
+        "D"
+      ]
+    },
+    {
+      "ticks": 46,
+      "up": [
+        "D"
+      ],
+      "down": [
+        "W"
+      ]
+    },
+    {
+      "ticks": 30,
+      "up": [
+        "W"
+      ],
+      "down": [
+        "A"
+      ]
+    },
+    {
+      "ticks": 24,
+      "up": [
+        "A"
+      ],
+      "down": [
+        "W"
+      ]
+    },
+    {
+      "ticks": 1,
+      "up": [
+        "W"
+      ],
+      "down": [
+        "Tab"
+      ]
+    },
+    {
+      "ticks": 1,
+      "up": [
+        "Tab"
+      ],
+      "down": [
+        "F"
+      ]
+    },
+    {
+      "ticks": 59,
+      "up": [
+        "F"
+      ]
+    },
+    {
+      "ticks": 94,
+      "down": [
+        "W"
+      ]
+    },
+    {
+      "ticks": 24,
+      "down": [
+        "Space"
+      ]
+    },
+    {
+      "ticks": 18,
+      "up": [
+        "Space"
+      ],
+      "expect": {
+        "stage": 4,
+        "falls": 0,
+        "caught": 0
+      }
+    }
+  ]
+}

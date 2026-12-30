@@ -1,0 +1,128 @@
+{
+  "format": 1,
+  "buttons": {
+    "restart": [
+      "R"
+    ],
+    "close": [
+      "Escape",
+      "Pad.Back"
+    ],
+    "jump": [
+      "Space",
+      "Pad.A"
+    ],
+    "pause": [
+      "P",
+      "Pad.Start"
+    ],
+    "cycle": [
+      "Tab",
+      "Pad.Y"
+    ],
+    "use": [
+      "F",
+      "Pad.X"
+    ],
+    "accept": [
+      "Enter",
+      "Pad.A"
+    ],
+    "cancel": [
+      "Backspace",
+      "Pad.B"
+    ],
+    "menuUp": [
+      "W",
+      "Up",
+      "Pad.Up"
+    ],
+    "menuDown": [
+      "S",
+      "Down",
+      "Pad.Down"
+    ],
+    "less": [
+      "A",
+      "Left",
+      "Pad.Left"
+    ],
+    "more": [
+      "D",
+      "Right",
+      "Pad.Right"
+    ],
+    "pad": [
+      "Pad.A",
+      "Pad.B",
+      "Pad.X",
+      "Pad.Y",
+      "Pad.Up",
+      "Pad.Down",
+      "Pad.Left",
+      "Pad.Right",
+      "Pad.Start",
+      "Pad.LeftShoulder",
+      "Pad.RightShoulder",
+      "Pad.RightStick"
+    ],
+    "map": [
+      "M",
+      "Pad.RightStick"
+    ]
+  },
+  "axes": {
+    "walk": {
+      "negative": [
+        "A",
+        "Pad.Left"
+      ],
+      "positive": [
+        "D",
+        "Pad.Right"
+      ],
+      "stick": "Pad.LeftX"
+    },
+    "depth": {
+      "negative": [
+        "W",
+        "Pad.Up"
+      ],
+      "positive": [
+        "S",
+        "Pad.Down"
+      ],
+      "stick": "Pad.LeftY"
+    },
+    "yaw": {
+      "negative": [
+        "Q",
+        "Left"
+      ],
+      "positive": [
+        "E",
+        "Right"
+      ],
+      "stick": "Pad.RightX"
+    },
+    "tilt": {
+      "negative": [
+        "Up"
+      ],
+      "positive": [
+        "Down"
+      ],
+      "stick": "Pad.RightY"
+    },
+    "zoom": {
+      "negative": [
+        "Z",
+        "Pad.LeftShoulder"
+      ],
+      "positive": [
+        "X",
+        "Pad.RightShoulder"
+      ]
+    }
+  }
+}

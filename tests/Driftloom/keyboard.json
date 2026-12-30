@@ -1,0 +1,136 @@
+{
+  "format": 1,
+  "steps": [
+    {
+      "ticks": 1,
+      "down": [
+        "Enter"
+      ],
+      "expect": {
+        "stage": 1
+      }
+    },
+    {
+      "ticks": 1,
+      "up": [
+        "Enter"
+      ],
+      "down": [
+        "P"
+      ],
+      "expect": {
+        "paused": true
+      }
+    },
+    {
+      "ticks": 1,
+      "up": [
+        "P"
+      ],
+      "down": [
+        "S"
+      ],
+      "expect": {
+        "menu": 1
+      }
+    },
+    {
+      "ticks": 1,
+      "up": [
+        "S"
+      ]
+    },
+    {
+      "ticks": 1,
+      "down": [
+        "S"
+      ],
+      "expect": {
+        "menu": 2
+      }
+    },
+    {
+      "ticks": 1,
+      "up": [
+        "S"
+      ],
+      "down": [
+        "A"
+      ],
+      "expect": {
+        "volume": 3
+      }
+    },
+    {
+      "ticks": 1,
+      "up": [
+        "A"
+      ],
+      "down": [
+        "P"
+      ],
+      "expect": {
+        "paused": false
+      }
+    },
+    {
+      "ticks": 44,
+      "up": [
+        "P"
+      ],
+      "down": [
+        "W"
+      ]
+    },
+    {
+      "ticks": 25,
+      "down": [
+        "Space"
+      ]
+    },
+    {
+      "ticks": 50,
+      "up": [
+        "Space"
+      ]
+    },
+    {
+      "ticks": 1,
+      "up": [
+        "W"
+      ],
+      "down": [
+        "Tab"
+      ],
+      "expect": {
+        "selected": "shuttle"
+      }
+    },
+    {
+      "ticks": 1,
+      "up": [
+        "Tab"
+      ],
+      "down": [
+        "F"
+      ]
+    },
+    {
+      "ticks": 59,
+      "up": [
+        "F"
+      ]
+    },
+    {
+      "ticks": 224,
+      "down": [
+        "W"
+      ],
+      "expect": {
+        "stage": 2,
+        "falls": 0,
+        "caught": 0
+      }
+    }
+  ]
+}

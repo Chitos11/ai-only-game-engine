@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "start": "title",
+  "scenes": {
+    "title": "title.json",
+    "dawn": "dawn.json",
+    "port": "port.json",
+    "dusk": "dusk.json",
+    "end": "end.json"
+  }
+}

@@ -1,0 +1,136 @@
+{
+  "format": 1,
+  "steps": [
+    {
+      "ticks": 1,
+      "down": [
+        "Pad.A"
+      ],
+      "expect": {
+        "stage": 1
+      }
+    },
+    {
+      "ticks": 1,
+      "up": [
+        "Pad.A"
+      ],
+      "down": [
+        "Pad.Start"
+      ],
+      "expect": {
+        "paused": true
+      }
+    },
+    {
+      "ticks": 1,
+      "up": [
+        "Pad.Start"
+      ],
+      "down": [
+        "Pad.Down"
+      ],
+      "expect": {
+        "menu": 1
+      }
+    },
+    {
+      "ticks": 1,
+      "up": [
+        "Pad.Down"
+      ]
+    },
+    {
+      "ticks": 1,
+      "down": [
+        "Pad.Down"
+      ],
+      "expect": {
+        "menu": 2
+      }
+    },
+    {
+      "ticks": 1,
+      "up": [
+        "Pad.Down"
+      ],
+      "down": [
+        "Pad.Left"
+      ],
+      "expect": {
+        "volume": 3
+      }
+    },
+    {
+      "ticks": 1,
+      "up": [
+        "Pad.Left"
+      ],
+      "down": [
+        "Pad.Start"
+      ],
+      "expect": {
+        "paused": false
+      }
+    },
+    {
+      "ticks": 44,
+      "up": [
+        "Pad.Start"
+      ],
+      "down": [
+        "Pad.Up"
+      ]
+    },
+    {
+      "ticks": 25,
+      "down": [
+        "Pad.A"
+      ]
+    },
+    {
+      "ticks": 50,
+      "up": [
+        "Pad.A"
+      ]
+    },
+    {
+      "ticks": 1,
+      "up": [
+        "Pad.Up"
+      ],
+      "down": [
+        "Pad.Y"
+      ],
+      "expect": {
+        "selected": "shuttle"
+      }
+    },
+    {
+      "ticks": 1,
+      "up": [
+        "Pad.Y"
+      ],
+      "down": [
+        "Pad.X"
+      ]
+    },
+    {
+      "ticks": 59,
+      "up": [
+        "Pad.X"
+      ]
+    },
+    {
+      "ticks": 224,
+      "down": [
+        "Pad.Up"
+      ],
+      "expect": {
+        "stage": 2,
+        "falls": 0,
+        "caught": 0
+      }
+    }
+  ]
+}

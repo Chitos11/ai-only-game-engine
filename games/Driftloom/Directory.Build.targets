@@ -1,0 +1,5 @@
+<Project>
+  <ItemGroup>
+    <Compile Remove="Sky*.cs;Program.Windows.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,240 @@
+{
+  "format": 1,
+  "steps": [
+    {
+      "ticks": 1,
+      "down": [
+        "Enter"
+      ],
+      "expect": {
+        "stage": 1
+      }
+    },
+    {
+      "ticks": 1,
+      "up": [
+        "Enter"
+      ],
+      "down": [
+        "P"
+      ],
+      "expect": {
+        "paused": true
+      }
+    },
+    {
+      "ticks": 1,
+      "up": [
+        "P"
+      ],
+      "down": [
+        "S"
+      ],
+      "expect": {
+        "menu": 1
+      }
+    },
+    {
+      "ticks": 1,
+      "up": [
+        "S"
+      ]
+    },
+    {
+      "ticks": 1,
+      "down": [
+        "S"
+      ],
+      "expect": {
+        "menu": 2
+      }
+    },
+    {
+      "ticks": 1,
+      "up": [
+        "S"
+      ],
+      "down": [
+        "A"
+      ],
+      "expect": {
+        "volume": 3
+      }
+    },
+    {
+      "ticks": 1,
+      "up": [
+        "A"
+      ],
+      "down": [
+        "P"
+      ],
+      "expect": {
+        "paused": false
+      }
+    },
+    {
+      "ticks": 44,
+      "up": [
+        "P"
+      ],
+      "down": [
+        "W"
+      ]
+    },
+    {
+      "ticks": 25,
+      "down": [
+        "Space"
+      ]
+    },
+    {
+      "ticks": 50,
+      "up": [
+        "Space"
+      ]
+    },
+    {
+      "ticks": 0,
+      "resize": {
+        "width": 1024,
+        "height": 576
+      },
+      "up": [
+        "W"
+      ]
+    },
+    {
+      "ticks": 1,
+      "pointer": {
+        "x": 698,
+        "y": 203,
+        "button": "down"
+      },
+      "expect": {
+        "selected": "shuttle"
+      }
+    },
+    {
+      "ticks": 0,
+      "pointer": {
+        "x": 698,
+        "y": 203,
+        "button": "up"
+      }
+    },
+    {
+      "ticks": 1,
+      "pointer": {
+        "x": 3,
+        "y": 4,
+        "button": "down"
+      },
+      "expect": {
+        "selected": null
+      }
+    },
+    {
+      "ticks": 0,
+      "pointer": {
+        "x": 3,
+        "y": 4,
+        "button": "up"
+      }
+    },
+    {
+      "ticks": 0,
+      "resize": {
+        "width": 780,
+        "height": 780
+      }
+    },
+    {
+      "ticks": 1,
+      "pointer": {
+        "x": 698,
+        "y": 203,
+        "button": "down"
+      },
+      "expect": {
+        "selected": "shuttle"
+      }
+    },
+    {
+      "ticks": 0,
+      "pointer": {
+        "x": 698,
+        "y": 203,
+        "button": "up"
+      }
+    },
+    {
+      "ticks": 1,
+      "pointer": {
+        "x": 3,
+        "y": 4,
+        "button": "down"
+      },
+      "expect": {
+        "selected": null
+      }
+    },
+    {
+      "ticks": 0,
+      "pointer": {
+        "x": 3,
+        "y": 4,
+        "button": "up"
+      }
+    },
+    {
+      "ticks": 0,
+      "resize": {
+        "width": 612,
+        "height": 900
+      }
+    },
+    {
+      "ticks": 1,
+      "pointer": {
+        "x": 698,
+        "y": 203,
+        "button": "down"
+      },
+      "expect": {
+        "selected": "shuttle"
+      }
+    },
+    {
+      "ticks": 0,
+      "pointer": {
+        "x": 698,
+        "y": 203,
+        "button": "up"
+      }
+    },
+    {
+      "ticks": 1,
+      "down": [
+        "F"
+      ]
+    },
+    {
+      "ticks": 59,
+      "up": [
+        "F"
+      ]
+    },
+    {
+      "ticks": 224,
+      "down": [
+        "W"
+      ],
+      "expect": {
+        "stage": 2,
+        "falls": 0,
+        "caught": 0
+      }
+    }
+  ]
+}
