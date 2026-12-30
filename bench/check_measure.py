@@ -303,6 +303,7 @@ folder = Path('/opt/lavapipe')
 assert os.statvfs(folder).f_flag & os.ST_RDONLY
 assert not (folder/'private').exists()
 assert os.environ['LD_LIBRARY_PATH'] == str(folder)
+assert os.environ['VK_ICD_FILENAMES'] == os.environ['VK_DRIVER_FILES']
 manifest = json.loads(Path(os.environ['VK_DRIVER_FILES']).read_bytes())
 library = Path(manifest['ICD']['library_path'])
 assert library == folder/'libvulkan_lvp.so' and library.is_file()
@@ -310,6 +311,7 @@ assert (folder/'libLLVM.so.19.1').is_file()
 """
         with patch.dict(os.environ):
             os.environ.pop("PILOT_VULKAN_DIR", None)
+            os.environ.pop("PILOT_GLIBC_DIR", None)
             prepare_driver(root)
             self.assertFalse((root / "lavapipe").exists())
             system = next(iter(sorted(Path("/usr/share/vulkan/icd.d").glob("lvp_icd*.json"))), "")
@@ -326,10 +328,14 @@ assert (folder/'libLLVM.so.19.1').is_file()
             prepare_driver(root)
             result = isolated(assets, work, "engine", ["python3", "-I", "-c", code])
             self.assertEqual(result.returncode, 0, result.stdout[-300:])
+            # The Jammy CI probe requires a matching loader, libc and libm together.
+            os.environ["PILOT_GLIBC_DIR"] = str(driver)
+            with self.assertRaises(ValueError):
+                isolated(assets, work, "engine", ["true"])
             for engine in ("godot", "engine"):
                 if engine == "engine":
                     bridge.unlink()
-                check = "test ! -e /opt/lavapipe && test -z \"$LD_LIBRARY_PATH$VK_DRIVER_FILES\""
+                check = "test ! -e /opt/lavapipe && test -z \"$LD_LIBRARY_PATH$VK_DRIVER_FILES$VK_ICD_FILENAMES\""
                 self.assertEqual(isolated(assets, work, engine, ["sh", "-ec", check]).returncode, 0)
 
     def test_preflight_diagnostics(self):

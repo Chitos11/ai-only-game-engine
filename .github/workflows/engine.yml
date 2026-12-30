@@ -444,7 +444,15 @@ jobs:
           fi
           if [[ "${{ matrix.suite }}" == "check_codex.py" ]]; then
             binary=$(sh bench/prepare_codex.sh)
-            python3 -u bench/check_codex.py "$binary"
+            # Jammy permits nested isolation. SDL needs GLIBC_2.38.
+            # Use a verified Debian 13 runtime only in the offline starter.
+            runtime=$(mktemp -d)
+            curl -q -fsSL --retry 2 --proto '=https' --proto-redir '=https' \
+              'https://snapshot.debian.org/archive/debian/20261117T190000Z/pool/main/g/glibc/libc6_2.41-12+deb13u4_amd64.deb' \
+              -o "$runtime/libc6.deb"
+            echo "967aa62605721081c3eb2a17650611a792aa802d76a6511d1840242623d204c9  $runtime/libc6.deb" | sha256sum -c -
+            dpkg-deb -x "$runtime/libc6.deb" "$runtime"
+            PILOT_GLIBC_DIR="$runtime/usr/lib/x86_64-linux-gnu" python3 -u bench/check_codex.py "$binary"
           else
             python3 -u bench/${{ matrix.suite || 'check.py' }} ${{ matrix.tests }}
           fi

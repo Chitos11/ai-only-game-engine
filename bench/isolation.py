@@ -186,6 +186,18 @@ def isolated(assets, work, engine, command, *, stdin="", timeout=60, gateway=Non
                     mount(driver)
                     env["VK_DRIVER_FILES"] = str(driver)
                     break
+            if "VK_DRIVER_FILES" in env:
+                # Ubuntu 22.04's Vulkan loader predates VK_DRIVER_FILES.
+                env["VK_ICD_FILENAMES"] = env["VK_DRIVER_FILES"]
+            # Jammy supports the nested CLI sandbox but its glibc 2.35 cannot
+            # load the stock SDL binaries. Keep this override in the starter.
+            if "PILOT_GLIBC_DIR" in os.environ:
+                runtime = Path(os.environ["PILOT_GLIBC_DIR"])
+                for name in ("ld-linux-x86-64.so.2", "libc.so.6", "libm.so.6"):
+                    lib = runtime / name
+                    if not lib.is_absolute() or lib.is_symlink() or not lib.is_file():
+                        raise ValueError("expected a matching x64 loader, libc and libm")
+                    mount(lib, "/usr/lib/x86_64-linux-gnu/" + name)
         mount(assets.root / "global.json", "/global.json")
         for name in ("dotnet", "host", "sdk", "shared", "packs", "sdk-manifests", "templates"):
             if (assets.sdk / name).exists():
