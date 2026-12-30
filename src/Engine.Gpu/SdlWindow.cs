@@ -22,6 +22,11 @@ public sealed record PlaySession<TGame, TInput>(Func<TGame> Current, Action<Cont
     public Action<string>? WindowButton { get; init; }
     public Action<PointF>? Click { get; init; }
     public Action<PointF?>? Pointer { get; init; }
+    /// <summary>SDL only. Elapsed absence and reason immediately before the next live Step.
+    /// Include any simulation effect in that input to make it replayable.</summary>
+    public Action<TimeSpan, ResumeReason>? Resumed { get; init; }
+    /// <summary>SDL only. Called once after a normal exit, after the last drive check.</summary>
+    public Action? Closed { get; init; }
 }
 
 public static class SdlWindow
@@ -72,6 +77,8 @@ internal sealed partial class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TIn
     internal SdlAudio? Audio => audio;
     internal WindowSurface Surface { get; }
     internal Func<TimeSpan> NextFrame { get; set; }
+    internal Func<System.DateTime> UtcNow { get; set; } = static () => System.DateTime.UtcNow;
+    WindowActivity? activity;
     public UiSession<TGame, TInput>? Ui { private get; set; }
     public CanvasExpansion? Expansion { private get; set; }
     internal Action<FramePixels>? Captured { get; set; }
@@ -163,12 +170,18 @@ internal sealed partial class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TIn
         while (PollEvent(out var ev))
         {
             if (drive != null && !SdlDrive.Accept(ev)) continue;
+            // A second SDL window can take focus. Its gain must not undo our loss.
+            if (drive == null && activity != null && ev.Window.WindowID != 0 &&
+                (EventType)ev.Type is (EventType.WindowMinimized or EventType.WindowRestored or
+                    EventType.WindowMaximized or EventType.WindowFocusLost or EventType.WindowFocusGained or
+                    EventType.WindowCloseRequested) && ev.Window.WindowID != GetWindowID(Surface.Handle)) continue;
             switch ((EventType)ev.Type)
             {
                 case EventType.Quit:
                 case EventType.WindowCloseRequested: return false;
                 case EventType.WindowMinimized:
                 case EventType.WindowFocusLost:
+                    if (drive == null) activity?.Leave(UtcNow());
                     if ((EventType)ev.Type == EventType.WindowMinimized) minimized = true;
                     else focused = false;
                     click = null;
@@ -270,23 +283,33 @@ internal sealed partial class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TIn
     public void Play(Recording<TInput>? tape)
     {
         session ??= start(initial, tape, name => audio?.Play(name));
+        if (session.Resumed != null) activity = new(initial.TickRate, session.Resumed);
+        Run(session);
+        session.Closed?.Invoke();
+    }
+
+    void Run(PlaySession<TGame, TInput> session)
+    {
         Ui?.Actions.Validate(input.State);
         if (drive != null && Expansion != null) RefreshDrivenView();
         else Ui?.Refresh(Game);
         if (audio != null) audio.Mixer.Levels = session.Levels;
         SyncAudio();
         watch.Restart();
+        if (drive == null) activity?.Frame(UtcNow(), true);
         while (Volatile.Read(ref stopping) == 0)
         {
             long startFrame = Stopwatch.GetTimestamp();
-            if (drive != null && !drive.Begin(Game.Tick)) return;
+            if (drive != null && !drive.Begin(Game.Tick, Ui?.Layout, activity)) return;
             TimeSpan elapsed = drive == null ? NextFrame() : TimeSpan.Zero;
             if (!Events()) return;
+            if (drive == null) activity?.Frame(UtcNow(), focused && !minimized);
             SyncAudio();
             bool redraw = false;
             if (scenes != null && scenes.Pump(Environment.TickCount64, session.Replace!, session.Current, out bool imagesOnly))
             {
                 SyncAudio();
+                activity?.Edited();
                 if (imagesOnly)
                 {
                     // This redraw consumes no tick. Leave clicks and taps for the next live step.
@@ -373,6 +396,7 @@ internal sealed partial class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TIn
                 var resolved = profile.Resolve(input.State);
                 if (Ui != null) resolved = Ui.Tick(Game, input.State, resolved, session.WindowButton);
                 SyncEditor();
+                activity?.Dispatch();
                 session.Step(input.State, resolved);
                 SyncAudio();
             }

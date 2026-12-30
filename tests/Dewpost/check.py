@@ -198,13 +198,33 @@ def check(root, temp, seed, *, windows=True):
     blocked_window(root, temp, binary, run)
     save = home / "post.json"
 
-    def drive(script, name):
+    def drive(script, name, hashes=None):
         tape = temp / (name + ".json")
         result = run("play", "--drive", script, "--vsync", "false", "--record", tape)
         assert run("snapshot", "--replay", tape)["hash"] == result["hash"]
+        if hashes is not None:
+            hashes.add(result["hash"])
         print(name, result["tick"], result["hash"], flush=True)
         return result["state"], json.loads(tape.read_bytes())["inputs"]
 
+    # A minute of simulated absence straddles multiple focus changes. Never
+    # convert a partial step separately or let it advance the game clock.
+    for ticks in (9, 10, 599, 600, 99998):
+        script = write(temp / "pause.json", dict(format=1, steps=[
+            dict(ticks=1), dict(focus=False, ticks=7, tick=1),
+            dict(minimized=True, ticks=ticks-9, tick=1),
+            dict(focus=True, ticks=2, tick=1), dict(minimized=False, ticks=0, tick=1),
+            dict(ticks=1, tick=2, expect=dict(page=5 if ticks >= 600 else 0,
+                                             gift=ticks//10, seconds=ticks//10))]))
+        records = []
+        hashes = set()
+        for i in range(3 if ticks == 600 else 1):
+            save.unlink(missing_ok=True)
+            _, tape = drive(script, f"pause-{ticks}-{i}", hashes)
+            records.append(tape)
+            assert [row["input"]["away"] for row in tape if row["input"].get("away")] == (
+                [ticks//10] if ticks >= 10 else [])
+        assert len(hashes) == 1 and all(t == records[0] for t in records)
     for style in ("keyboard", "pad", "mouse"):
         shutil.copyfile(seed, save)
         state, _ = drive(here / (style + ".json"), style)
@@ -220,9 +240,10 @@ def check(root, temp, seed, *, windows=True):
         write(save, doc)
         state, tape = drive(here / "resume.json", "resume" + str(index))
         assert tape[0]["input"]["load"] == previous and tape[0]["input"]["away"] > 28800
-        assert state["coins"] == previous["coins"] + 57605 + (previous["carry"] + 8) // 10
+        assert state["coins"] == previous["coins"] + 57605 + 12 + (previous["carry"] + 8) // 10
         assert state["volume"] == 4 and state["stamps"] == 1
-        assert state["page"] == 0 and state["seconds"] == 0
+        assert state["page"] == 0 and state["seconds"] == 6 and state["gift"] == 12
+        assert tape[-1]["input"]["away"] == 6
     print("Verified three window restarts and three control methods", flush=True)
 
 

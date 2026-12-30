@@ -38,6 +38,8 @@ Both systems support `describe`, `validate`, `run`, `verify`, `inspect`, `snapsh
 
 In games with a window use `dotnet run -- play --record round.json` to save a new v2 recording. Replay it on either system with `dotnet run -- run --replay round.json`. Keep the original scene. The bundled v1 input arrays also work. See [recording and replay](docs/hybrid.md#recording-and-replay) for the file format, compatibility checks and seed support.
 
+Use [saving progress and replaying a return](docs/saves.md) to resume a game, retry failed saves and record time away.
+
 Try [3D collision and picking](docs/collision-3d.md) to jump onto a platform, inspect a blocked guard ray and select a door with the camera.
 
 See [top-down pathfinding](docs/pathfinding.md) for a guard that chases the player around walls. Use `path --entity guard --goal 55,15` to inspect its route and see which door blocks it.
@@ -322,6 +324,8 @@ dotnet run --project samples/Relay -- inspect --scene artifacts/health.json --co
 ### 실행 오류와 입력 기록
 
 게임 실행 중 처리 가능한 예외가 발생하면 CLI는 종료 코드 3과 함께 표준 오류에 JSON 한 줄을 쓴다. `phase`, `exception`, `error`, `tick`, `stackTrace`를 확인한다. 업데이트 실패 시 `tick`은 실패한 입력의 순번이며 첫 입력이 1이다. 입력 파일과 명령 오류는 기존과 같이 코드 2, 검증 불일치는 코드 1이다.
+
+[진행 저장과 복귀 재생 예제](docs/saves.md)에서 SDL 창이 돌아올 때의 시간 정산, 저장 재시도, 이전 버전 파일 읽기를 확인할 수 있다.
 
 `play --record`는 예외로 끝난 판도 저장을 시도한다. 게임에서 `Step`을 호출하기 전에 `recording?.Append(input)`으로 기록하고 Windows에서는 `window.Run()`으로 메시지 루프를 실행한다. `recordingSaved`가 false라면 `recordingError`를 확인한다. 강제 종료나 전원 손실은 복구할 수 없다. 스택과 메시지에 개인 경로가 포함될 수 있으므로 공개 이슈에는 검토한 초안만 사용한다.
 

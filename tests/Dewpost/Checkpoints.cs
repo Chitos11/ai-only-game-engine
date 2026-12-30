@@ -1,4 +1,5 @@
 using Dewpost;
+using Engine.Gpu;
 
 static partial class Checks
 {
@@ -45,12 +46,24 @@ static partial class Checks
         {
             var game = New();
             var desk = new Desk(game, slot, null);
-            Test(Desk.MissedSeconds(10000, 14900) == null, "4.9s active");
-            Test(Desk.MissedSeconds(10000, 15000) == 4, "5s away");
-            Test(Desk.MissedSeconds(10000, 15250) == 5, "5.25s away");
-            Test(Desk.MissedSeconds(10000, 1000) == null, "clock reversal is not suspension");
+            // The SDL clock tests cover the 4.9/5s boundary and subtract catch-up once.
+            // The game only rounds supplied durations, never infers them from UTC.
+            foreach (var (duration, seconds) in new[] { (0, 0), (4750, 4), (5000, 5) })
+            {
+                var test = new Desk(New(), slot, null);
+                test.Advance(default, 10000);
+                test.Resume(TimeSpan.FromMilliseconds(duration), ResumeReason.Stalled);
+                Test((test.Advance(default, 10000).Away ?? 0) == seconds, "reported stall duration");
+                File.Delete(slot.PathName);
+            }
+            var early = new Desk(New(), slot, null);
+            early.Resume(TimeSpan.FromSeconds(1), ResumeReason.Inactive);
+            Test(early.Advance(default, 1000).Away == 1, "inactive before first step");
+            Test(early.Advance(default, 100000).Away == null, "no notification, no award");
+            File.Delete(slot.PathName);
             desk.Advance(default, 1000);
             Test(desk.Advance(default, 3500).Away == null, "slow active frame counted as absence");
+            desk.Resume(TimeSpan.FromMilliseconds(61250), ResumeReason.Stalled);
             var resume = desk.Advance(default, 65000);
             Test(game.Book.Gift == 61 && resume.Away == 61 && game.Day.Page == 5, "first active input");
             desk.Advance(new("back"), 65100);
@@ -58,6 +71,7 @@ static partial class Checks
             Test(game.Book.Gift == 0 && game.Book.Coins == 61, "only one payment");
             var backward = desk.Advance(default, 50000);
             Test(backward.Away == null && game.Day.Page == 0, "ignore reversed interval");
+            desk.Resume(TimeSpan.FromSeconds(100 * Harbor.MaxAbsence), ResumeReason.Inactive);
             var capped = desk.Advance(default, 50250 + 100000 * Harbor.MaxAbsence);
             Test(capped.Away == Harbor.MaxAbsence * 100 && game.Book.Gift == Harbor.MaxAbsence, "raw long time");
             var replay = New();

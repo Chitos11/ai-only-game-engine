@@ -158,9 +158,12 @@ public sealed class FixedStepClock
     /// <summary>Residual part of a tick for optional display interpolation.</summary>
     public double Fraction => _remainder / (double)TimeSpan.TicksPerSecond;
 
+    /// <summary>Maximum elapsed time consumed by one interactive frame.</summary>
+    public static TimeSpan MaxFrameTime { get; } = TimeSpan.FromMilliseconds(250);
+
     /// <summary>Bound catch-up after a host stall. Offline stepping uses Advance directly.</summary>
     public int AdvanceFrame(TimeSpan elapsed) =>
-        Advance(elapsed > TimeSpan.FromMilliseconds(250) ? TimeSpan.FromMilliseconds(250) : elapsed);
+        Advance(elapsed > MaxFrameTime ? MaxFrameTime : elapsed);
 
     public int Advance(TimeSpan elapsed)
     {

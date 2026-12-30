@@ -62,7 +62,8 @@ def starter(app):
         if busy.is_alive():
             busy.join()
     assert len(set(results)) == 1
-    assert "999" in drive(app, [steps[0], {"ticks": 1, "tick": 999}], "wrong-tick", failure=True)
+    error = drive(app, [steps[0], {"ticks": 1, "tick": 999}], "wrong-tick", failure=True)
+    assert "999" in error and "focus" not in error, error
     assert "state.x" in drive(app, [steps[0], {"ticks": 1, "expect": {"x": 999}}], "wrong-state", failure=True)
     assert "missing" in drive(app, [steps[0], {"ticks": 1, "expect": {"oops": 1}}], "missing", failure=True)
     # No SDL device should be opened while validating a later step.
@@ -101,6 +102,16 @@ def examples(tool, root):
         {"resize": {"width": 640, "height": 480}, "ticks": 12},
         point(274, 181, "down"), point(274, 181, "up", expect={"asking": True})
     ], "shop")
+    error = drive(app, [{"ticks": 8}, {"down": ["Left"], "ticks": 1, "expect": {"coins": 1234}}],
+                  "button-focus", failure=True)
+    assert "focus before: accent, after: buy" in error, error
+    layout = app.parent / "data" / "ui.json"
+    # Keep the shop UI and bindings, but move the action buttons offscreen.
+    doc = json.loads(layout.read_bytes())
+    doc["root"]["children"][0]["x"] = -1000
+    layout.write_text(json.dumps(doc), encoding="utf-8")
+    error = drive(app, [{"ticks": 1}, {"ticks": 1, "tick": 1234}], "no-focus", failure=True)
+    assert "focus before: none, after: none" in error, error
     expanded(tool, root / "expanded")
     app = shop(tool, root / "list", scrolling=True)
     drive(app, [
@@ -108,6 +119,9 @@ def examples(tool, root):
         {"pointer": {"x": 400, "y": 225, "wheel": -60}, "ticks": 1},
         point(600, 372, "down"), point(600, 372, "up", expect={"last": "kit-50", "coins": 4})
     ], "wheel")
+    error = drive(app, [{"ticks": 1}, {"down": ["Down"], "ticks": 1, "tick": 1000}],
+                  "row-focus", failure=True)
+    assert "focus before: kits/kit-01/buy, after: kits/kit-02/buy" in error, error
     app = form(tool, root / "form")
     drive(app, [
         {"resize": {"width": 800, "height": 450}, "ticks": 1},

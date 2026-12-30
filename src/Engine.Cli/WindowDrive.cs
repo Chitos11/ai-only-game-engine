@@ -125,7 +125,7 @@ internal sealed record WindowDrive(int Format, DriveStep[] Steps)
             ["format"] = new JsonObject { ["const"] = 1 },
             ["steps"] = new JsonObject { ["type"] = "array", ["minItems"] = 1, ["maxItems"] = MaxSteps, ["items"] = step }
         }, "format", "steps");
-        schema["description"] = $"play --drive FILE. Up to {MaxTicks} ticks total. Apply window changes, up, down, sticks, logical pointer and text before ticks. Check tick and expect against the resulting state. Inactive steps consume no game ticks.";
+        schema["description"] = $"play --drive FILE. Up to {MaxTicks} ticks total. Apply window changes, up, down, sticks, logical pointer and text before ticks. Check tick and expect against the resulting state. Inactive steps consume no game ticks. Their combined ticks at the game's tick rate give the Inactive duration to PlaySession.Resumed before the next Step.";
         return schema;
     }
 

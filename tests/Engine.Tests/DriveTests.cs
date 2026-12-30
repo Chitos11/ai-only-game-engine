@@ -27,6 +27,7 @@ public sealed class DriveTests : IDisposable
         Assert.Contains("--drive", info["commands"]!["play"]!.ToJsonString());
         Assert.Contains("Pad.LeftX", info["drive"]!.ToJsonString());
         Assert.Contains("Pad.A", info["drive"]!.ToJsonString());
+        Assert.Contains("PlaySession.Resumed", info["drive"]!.ToJsonString());
     }
 
     [Theory]

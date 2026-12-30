@@ -170,17 +170,32 @@ internal sealed class SdlDrive(WindowDrive script, Func<JsonElement> inspect, ni
         }
     }
 
-    public bool Begin(long tick)
+    UiLayout? ui;
+    string? before;
+
+    void Check(long tick)
+    {
+        try { script.Check(index, tick, inspect); }
+        catch (InvalidDataException error) when (ui != null)
+        {
+            throw new InvalidDataException($"{error.Message} UI focus before: {before ?? "none"}, after: {ui.FocusedName ?? "none"}.", error);
+        }
+    }
+
+    public bool Begin(long tick, UiLayout? layout = null, WindowActivity? activity = null)
     {
         // The previous pump has now consumed the pointer in SDL_TextInputEvent.
         if (text != 0) { Marshal.FreeCoTaskMem(text); text = 0; }
         if (remaining == 0)
         {
-            if (index >= 0) script.Check(index, tick, inspect);
+            if (index >= 0) Check(tick);
             if (++index == script.Steps.Length) return false;
             var step = script.Steps[index];
+            ui = layout;
+            before = ui?.FocusedName;
             Apply(step);
             remaining = focused && !minimized ? step.Ticks : 0;
+            if (!focused || minimized) activity?.Skip(step.Ticks);
         }
         // Never share a presentation interval across input or assertion boundaries.
         Ticks = Math.Min(remaining, 5);
@@ -190,7 +205,7 @@ internal sealed class SdlDrive(WindowDrive script, Func<JsonElement> inspect, ni
 
     public void Close(long tick)
     {
-        script.Check(index, tick, inspect);
+        Check(tick);
         if (index + 1 != script.Steps.Length || remaining != 0)
             throw new InvalidDataException($"Drive step {index + 1} closed the window before the script ended.");
     }

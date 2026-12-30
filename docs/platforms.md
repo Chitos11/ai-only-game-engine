@@ -16,7 +16,7 @@ Use the .NET 10 SDK. Each sample or generated game targets one framework per bui
 
 ### Interactive window
 
-Use [`play --drive FILE`](drive.md) to test mapped keyboard, pointer, text and virtual pad input on a desktop. The same guide shows how to replay settings across restarts.
+Use [`play --drive FILE`](drive.md) to test mapped keyboard, pointer, text and virtual pad input on a desktop. The same guide shows how to replay settings across restarts. See [saving progress](saves.md) for a counter that records time away and retries writes.
 
 On a Linux or Windows x64 desktop run `dotnet run --project samples/Relay -- play --record round.json`.
 SDL is the default. Use `--help` to list commands. Without a display use

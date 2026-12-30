@@ -51,12 +51,14 @@ jobs:
               kill -0 "$manager"
               python3 -B tests/check_batches.py
               dotnet run --project tests/GpuProbe -c Release --no-build -- window
+              dotnet run --project tests/GpuProbe -c Release --no-build -- lifecycle
               python3 -B -X utf8 tests/check_desktop.py
             '
             xvfb-run -a python3 -B -X utf8 tests/check_window.py
           else
             python -B tests/check_batches.py
             dotnet run --project tests/GpuProbe -c Release --no-build -- window
+            dotnet run --project tests/GpuProbe -c Release --no-build -- lifecycle
             python -B -X utf8 tests/check_desktop.py
             python -B -X utf8 tests/check_window.py
           fi
@@ -548,8 +550,10 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then
             export SDL_VIDEO_DRIVER=x11
             xvfb-run -a python3 -B -X utf8 tests/Dewpost/ci.py artifacts/dewpost/ticks.txt
+            xvfb-run -a python3 -B -X utf8 tests/check_saves.py
           else
             python -B -X utf8 tests/Dewpost/ci.py artifacts/dewpost/ticks.txt
+            python -B -X utf8 tests/check_saves.py
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

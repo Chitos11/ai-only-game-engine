@@ -1,4 +1,5 @@
 using Dewpost;
+using Engine.Gpu;
 
 static partial class Checks
 {
@@ -45,6 +46,7 @@ static partial class Checks
             var brief = new Desk(start, slot, null);
             brief.Advance(new("settings"), 2000);
             Test(start.Day.Page == 3 && start.Book.Gift == 1, "short startup accepts input");
+            brief.Resume(TimeSpan.FromMilliseconds(5250), ResumeReason.Inactive);
             brief.Advance(new("volume"), 7250);
             Test(start.Day.Page == 3 && start.Book.Volume == 4 && start.Book.Gift == 5, "brief pause accepts input");
             start.Step(new(Away: 60, Ticket: 2));

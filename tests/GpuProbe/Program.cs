@@ -59,6 +59,12 @@ if (args is ["batch-cost"])
     BatchProbe.Timings();
     return;
 }
+if (args is ["lifecycle"])
+{
+    WindowProbe.Lifecycle();
+    return;
+}
+
 if (args is ["window"] or ["drive"])
 {
     WindowProbe.Drive();

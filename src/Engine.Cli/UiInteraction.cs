@@ -5,6 +5,7 @@ namespace Engine.Cli;
 public sealed partial class UiLayout
 {
     private UiElement? focused, hovered, held;
+    internal string? FocusedName => focused?.Name;
     internal readonly record struct Activation(UiElement Target, UiElement? Field, string? Value);
     private readonly Queue<Activation> pending = new();
     internal UiElement? Editing { get; private set; }

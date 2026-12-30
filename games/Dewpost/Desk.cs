@@ -6,28 +6,36 @@ using Engine.Gpu;
 namespace Dewpost;
 
 // The window resolves files and the clock into ordinary replay inputs.
-// On resume SDL catches up at most 250 ms. Never grant that time a second time.
 public sealed class Desk(Harbor game, Store store, Recording<Order>? tape)
 {
-    long lastUpdate, lastSave, ticket;
+    long lastUpdate, lastSave, ticket, pending;
+    long? openedAt;
     bool dirty, writeFailed;
 
-    public static long? MissedSeconds(long lastSettled, long now) =>
-        now - lastSettled >= 5000 ? (now - lastSettled - 250) / 1000 : null;
+    public bool WriteFailed => writeFailed;
+
+    // The engine has already subtracted catch-up from a stalled frame.
+    public void Resume(TimeSpan elapsed, ResumeReason reason) =>
+        pending = elapsed.Ticks / TimeSpan.TicksPerSecond;
+
     readonly AudioLevels levels = new();
 
     static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
     public Order Advance(Order input, long now)
     {
+        long elapsed = pending;
+        pending = 0;
         if (game.Tick == 0)
         {
-            var saved = store.Open(game, now);
+            // A pause before the first input belongs to the session, not the prior save.
+            var saved = store.Open(game, openedAt ?? now);
+            if (elapsed > 0) saved = saved with { Away = Math.Max(0, saved.Away ?? 0) + elapsed };
             bool modal = saved.Rescued || saved.Away >= Harbor.ParcelThreshold || saved.Load?.Seconds > 0;
             input = saved with { Press = modal ? null : input.Press };
             lastSave = now;
         }
-        else if (MissedSeconds(lastUpdate, now) is long elapsed)
+        else if (elapsed > 0)
             input = new(elapsed >= Harbor.ParcelThreshold || game.Day.Page == 5 ? null : input.Press,
                 Away: elapsed, Ticket: ++ticket);
         // The result of a write is external to the simulation. Record transitions
@@ -69,6 +77,7 @@ public sealed class Desk(Harbor game, Store store, Recording<Order>? tape)
 
     public PlaySession<Harbor, Order> Session(Action<string> play)
     {
+        openedAt = Now();
         var audio = Program.Sounds.Start(game);
         void Step(ControlState actions, Order order)
         {
@@ -88,7 +97,9 @@ public sealed class Desk(Harbor game, Store store, Recording<Order>? tape)
         {
             Levels = levels,
             Music = () => audio.Music,
-            Replace = Replace
+            Replace = Replace,
+            Resumed = Resume,
+            Closed = () => Flush(Console.Error)
         };
     }
 }
