@@ -210,6 +210,66 @@ public sealed class CollisionSearchTests(ITestOutputHelper log)
     }
 
     [Fact]
+    public void ADispersedCrowdLeavesOnlyLiveCellsToScan()
+    {
+        World world = new();
+        var space = CollisionTests.Space(world);
+        for (int i = 0; i < 10000; i++)
+            world.Spawn($"b{i}").Add(new CollisionBody2D(new(i % 100 * 16, i / 100 * 16), "wall", radius: 4));
+        Assert.Equal(10000, space.OverlapBox(new(800), new(1700), []));
+        // Leave holes throughout the index, including near its beginning.
+        for (int i = 9999; i >= 0; i--)
+            if (i % 500 != 0) world.Remove($"b{i}");
+        var hits = new CollisionTarget2D[20];
+        Assert.Equal(20, space.OverlapBox(new(800), new(1700), hits));
+        for (int i = 0; i < 20; i++)
+        {
+            string id = $"b{i * 500}";
+            Assert.Equal(id, hits[i].Entity);
+            Assert.Equal(id, space.Raycast(new(-12, 80 * i - 6), new(60, 30)).GetValueOrDefault().Target.Entity);
+        }
+
+        // NarrowPhaseTests cannot see empty slots traversed by a dictionary
+        // enumerator. Inspect the scan range without exposing grid internals
+        // as a game API or depending on wall time in CI.
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance |
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+        static object Field(object obj, string name) => obj.GetType().GetField(name, flags)!.GetValue(obj)!;
+        var levels = (System.Collections.IDictionary)Field(Field(space, "grid"), "levels");
+        object level = Assert.Single(levels.Values.Cast<object>());
+        var cells = Assert.IsAssignableFrom<System.Collections.IList>(Field(level, "Cells"));
+        Assert.Equal(20, cells.Count);
+    }
+
+    [Fact]
+    public void RepeatedlyFillingAndVacatingCellsReusesStorage()
+    {
+        AllocationCheck.Zero(Measure, log.WriteLine);
+
+        static long Measure()
+        {
+            World world = new();
+            var space = CollisionTests.Space(world);
+            var ids = Enumerable.Range(0, 256).Select(i => $"b{i}").ToArray();
+            for (int i = 0; i < ids.Length; i++)
+                world.Spawn(ids[i]).Add(new CollisionBody2D(new(i * 16, 0), "wall", radius: 4));
+
+            void Cycle()
+            {
+                for (int i = 20; i < ids.Length; i++) space.Teleport(ids[i], new(i % 20 * 16, 0));
+                space.Raycast(new(-10, 0), new(60, 30));
+                for (int i = 20; i < ids.Length; i++) space.Teleport(ids[i], new(i * 16, 0));
+                space.Raycast(new(-10, 0), new(5000, 0));
+            }
+
+            for (int i = 0; i < 4; i++) Cycle();
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 32; i++) Cycle();
+            return GC.GetAllocatedBytesForCurrentThread() - start;
+        }
+    }
+
+    [Fact]
     public void StableQueriesAllocateNothingAndDoublingAreaScales()
     {
         long Measure(int rows)

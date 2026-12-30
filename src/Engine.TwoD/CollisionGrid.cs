@@ -15,7 +15,11 @@ public sealed partial class CollisionSpace2D
         {
             public readonly double Size = Math.ScaleB(1d, exponent);
             private readonly double inverseSize = Math.ScaleB(1d, -exponent);
-            public readonly Dictionary<CellKey, List<Entry>> Cells = [];
+            // Dictionary enumeration walks deleted slots too. Keep the scan
+            // range dense even after a crowd disperses, and reuse capacity
+            // when it returns. Result order comes from the final sort.
+            public readonly Dictionary<CellKey, int> Index = [];
+            public readonly List<(CellKey Key, List<Entry> Items)> Cells = [];
 
             public int Cell(double coordinate) => (int)Math.Clamp(Math.Floor(coordinate * inverseSize), -1e9, 1e9);
             // The other object's length is less than two cells. Allow
@@ -71,18 +75,31 @@ public sealed partial class CollisionSpace2D
 
         private void Insert(Level level, CellKey key, Entry entry)
         {
-            if (!level.Cells.TryGetValue(key, out var list))
-                level.Cells.Add(key, list = spare.TryPop(out var old) ? old : []);
-            list.Add(entry);
+            if (!level.Index.TryGetValue(key, out int slot))
+            {
+                slot = level.Cells.Count;
+                level.Index.Add(key, slot);
+                level.Cells.Add((key, spare.TryPop(out var old) ? old : []));
+            }
+            level.Cells[slot].Items.Add(entry);
             Insertions++;
         }
 
         private void Unlink(Level level, CellKey key, Entry entry)
         {
-            var list = level.Cells[key];
+            int slot = level.Index[key];
+            var list = level.Cells[slot].Items;
             list.Remove(entry);
             if (list.Count != 0) return;
-            level.Cells.Remove(key);
+            level.Index.Remove(key);
+            int last = level.Cells.Count - 1;
+            if (slot != last)
+            {
+                var moved = level.Cells[last];
+                level.Cells[slot] = moved;
+                level.Index[moved.Key] = slot;
+            }
+            level.Cells.RemoveAt(last);
             spare.Push(list);
         }
 
@@ -151,7 +168,7 @@ public sealed partial class CollisionSpace2D
                 void Scan(int y, int lo, int hi)
                 {
                     for (int x = lo; x <= hi; x++)
-                        if (level.Cells.TryGetValue(new(x, y), out var list)) Collect(list);
+                        if (level.Index.TryGetValue(new(x, y), out int slot)) Collect(level.Cells[slot].Items);
                 }
 
                 (int, int) Columns(int row)

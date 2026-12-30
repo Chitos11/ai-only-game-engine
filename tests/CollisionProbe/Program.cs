@@ -23,9 +23,14 @@ else if (args is ["bench", var baseline])
     foreach (string library in new[] { "Engine.Core.dll", "Engine.TwoD.dll" })
         context.LoadFromAssemblyPath(Path.GetFullPath(Path.Combine(baseline, library)));
     var assembly = context.LoadFromAssemblyPath(typeof(Scene).Assembly.Location);
-    var old = assembly.GetType(nameof(Scene))!.GetMethod(nameof(Scene.Batch))!
-        .CreateDelegate<Func<int, Action<Vector2>>>();
+    Func<int, Action<Vector2>> Baseline(string method) =>
+        assembly.GetType(nameof(Scene))!.GetMethod(method)!.CreateDelegate<Func<int, Action<Vector2>>>();
+    var old = Baseline(nameof(Scene.Batch));
     foreach (int count in new[] { 20, 1020, 3000, 6000 }) Measure(count, old(count), Scene.Batch(count));
+
+    var burst = Baseline(nameof(Scene.Burst));
+    foreach (int peak in new[] { 20, 10000, 50000 })
+        Measure(peak, burst(peak), Scene.Burst(peak), burst: true);
 }
 else throw new ArgumentException("Expected compare PREFIX or bench BASELINE_DIRECTORY");
 
@@ -107,13 +112,15 @@ static void Paths(TextWriter output)
     }
 }
 
-static void Measure(int count, Action<Vector2> before, Action<Vector2> after)
+static void Measure(int count, Action<Vector2> before, Action<Vector2> after, bool burst = false)
 {
-    foreach (var d in new Vector2[] { new(60, 30), new(200, 90), new(900, 700), new(3000, 0), new(0, 3000), default })
+    Vector2[] directions = burst ? [new(60, 30), default]
+        : [new(60, 30), new(200, 90), new(900, 700), new(3000, 0), new(0, 3000), default];
+    foreach (var d in directions)
     {
         const int samples = 15;
         double[] a = new double[samples], b = new double[samples];
-        int repeats = count == 20 || d.X == 60 || d == default ? 12 : 1;
+        int repeats = burst ? 3 : count == 20 || d.X == 60 || d == default ? 12 : 1;
         for (int i = -2; i < samples; i++)
         {
             double first = Time((i & 1) == 0 ? before : after);
@@ -123,6 +130,7 @@ static void Measure(int count, Action<Vector2> before, Action<Vector2> after)
         Array.Sort(a);
         Array.Sort(b);
         double left = a[samples / 2], right = b[samples / 2];
+        if (burst) Console.Write("burst ");
         Console.WriteLine($"{count} {d.X} {d.Y} {left:F4} {right:F4} {right / left:F3}");
 
         double Time(Action<Vector2> batch)
@@ -139,6 +147,37 @@ static class Scene
     public const int Origins = 128;
     public static CollisionSpace2D Space(World world) => CollisionSpace2D.Create(world,
         new CollisionLayer2D("actor", ["wall"], []), new CollisionLayer2D("wall", [], []));
+
+    // Identical surviving bodies and rays, with and without an earlier crowd.
+    public static Action<Vector2> Burst(int peak)
+    {
+        Random rng = new(627);
+        Vector2 Position() => new(rng.NextSingle() * 8000, rng.NextSingle() * 8000);
+        Vector2[] origins = Enumerable.Range(0, Origins).Select(_ => Position()).ToArray();
+        World world = new();
+        var space = CollisionSpace2D.Create(world, new CollisionLayer2D("body", ["body"], []));
+        // Start with both edges on cell boundaries. As the actor moves,
+        // some short sweeps cover more grid cells than there are survivors.
+        var actor = new CollisionBody2D(new(44, 44), "body", radius: 4);
+        world.Spawn("b0").Add(actor);
+        for (int i = 1; i < peak; i++)
+            world.Spawn($"b{i}").Add(new CollisionBody2D(Position(), "body", radius: 4));
+        space.Raycast(default, new(60, 30));
+        for (int i = peak - 1; i >= 20; i--) world.Remove($"b{i}");
+        space.Raycast(default, new(60, 30));
+        return d =>
+        {
+            foreach (var p in origins)
+            {
+                if (d != default) space.Raycast(p, d);
+                else
+                {
+                    actor.Velocity = new(60, 30);
+                    space.Move("b0", 1f / 60);
+                }
+            }
+        };
+    }
 
     public static Action<Vector2> Batch(int count)
     {
