@@ -5,6 +5,11 @@ using Engine.TwoD;
 
 namespace Engine.Tests;
 
+// Keep the eight-worker filesystem stress out of other collections' allocation measurements.
+[CollectionDefinition("CLI verification", DisableParallelization = true)]
+public sealed class CliVerificationCollection;
+
+[Collection("CLI verification")]
 public sealed class CliWorkflowTests : IDisposable
 {
     readonly string root = Directory.CreateTempSubdirectory().FullName;
@@ -22,18 +27,18 @@ public sealed class CliWorkflowTests : IDisposable
     GameCli<Counter, int> Cli(bool missing = false, bool mutate = false, bool fail = false) => new()
     {
         DefaultScene = "counter",
-        Load = _ => { loads++; return new Counter(); },
+        Load = _ => { Interlocked.Increment(ref loads); return new Counter(); },
         Inspect = (g, _) => new { g.Tick },
         DrawFrame = (g, frame) =>
         {
-            draws++;
+            Interlocked.Increment(ref draws);
             frame.Begin(32, 16);
             if (mutate) g.Step(1);
         },
         Render = missing ? new RenderCommand("Vulkan unavailable") : new RenderCommand(typeof(string),
             (game, _, _, _, stream) =>
             {
-                writes++;
+                Interlocked.Increment(ref writes);
                 stream.WriteByte((byte)((Counter)game).Tick);
                 if (fail) throw new InvalidDataException("Vulkan unavailable");
                 return new("test", "test");
@@ -207,6 +212,78 @@ public sealed class CliWorkflowTests : IDisposable
         Assert.Equal("keep", File.ReadAllText(first));
         Assert.Equal("reserved", File.ReadAllText(Path.Combine(Images, "3")));
         Assert.Equal(11, Directory.GetFileSystemEntries(Images).Length);
+    }
+
+    // Use dedicated workers so a one-core test runner still overlaps reservations.
+    static async Task Together(Action<int> call)
+    {
+        const int count = 8;
+        using var start = new Barrier(count);
+        await Task.WhenAll(Enumerable.Range(0, count).Select(i => Task.Factory.StartNew(() =>
+        {
+            start.SignalAndWait();
+            call(i);
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ConcurrentEmptyReservationsCanDisappearBeforeTheNextOpen(bool existingRoot)
+    {
+        if (existingRoot) Directory.CreateDirectory(Images);
+        await Together(_ =>
+        {
+            for (int i = 0; i < 120; i++)
+            {
+                using var reservation = new VerificationImages(Images, ["one"]);
+            }
+        });
+        if (existingRoot) Assert.True(Directory.Exists(Images));
+        if (Directory.Exists(Images)) Assert.Empty(Directory.EnumerateFileSystemEntries(Images));
+    }
+
+    [Fact]
+    public async Task ConcurrentVerificationKeepsImagesAndFailedDrawResults()
+    {
+        File.WriteAllText(Cases, Two);
+        var saved = new System.Collections.Concurrent.ConcurrentBag<string>();
+        await Together(worker =>
+        {
+            for (int i = 0; i < 12; i++)
+            {
+                bool missing = (worker + i) % 2 == 0;
+                var result = Read(Cli(missing), missing ? 2 : 0,
+                    "verify", "--cases", Cases, "--case", "one", "--render", Images);
+                Assert.True(result.ContainsKey("results"), result.ToString());
+                Assert.Equal(!missing, (bool)result["ok"]!);
+                Assert.Equal(0, (int)result["failed"]!);
+                var row = Assert.Single(result["results"]!.AsArray())!;
+                Assert.True((bool)row["ok"]!);
+                Assert.Equal(2, (int)row["observations"]![0]!["state"]!["tick"]!);
+                if (missing)
+                {
+                    Assert.Contains("Vulkan", (string)result["imageError"]!);
+                    Assert.False(row.AsObject().ContainsKey("image"));
+                }
+                else
+                {
+                    Assert.False(result.ContainsKey("imageError"));
+                    saved.Add((string)row["image"]!);
+                }
+            }
+        });
+        Assert.Equal(48, saved.Distinct().Count());
+        Assert.Equal(saved.Count, Directory.GetFileSystemEntries(Images).Length);
+        Assert.All(saved, path => Assert.Equal(new byte[] { 2 }, File.ReadAllBytes(path)));
+    }
+
+    [Fact]
+    public void ReservationPropagatesAnInvalidRoot()
+    {
+        File.WriteAllText(Images, "preserve");
+        Assert.ThrowsAny<IOException>(() => new VerificationImages(Images, ["one"]));
+        Assert.Equal("preserve", File.ReadAllText(Images));
     }
 
     [Fact]

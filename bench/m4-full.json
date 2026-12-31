@@ -95,6 +95,10 @@
     ]
   },
   "timeouts": {
+    "engine-regression": 3600,
+    "engine-order": 3600,
+    "engine-memo": 3600,
+    "engine-longdiff": 3600,
     "make-arena": 3600,
     "make-idle": 3600,
     "make-loft": 3600

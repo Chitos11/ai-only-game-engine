@@ -33,11 +33,29 @@ internal sealed class VerificationImages : IDisposable
         folder = Reserve(root);
     }
 
+    // The winner may already have removed both the marker and the empty directory.
+    // FileStream reports a Win32 HRESULT on Windows and raw errno on Unix.
+    private static bool AlreadyExists(IOException error) => OperatingSystem.IsWindows()
+        ? error.HResult is unchecked((int)0x80070050) or unchecked((int)0x800700B7) // FILE_EXISTS, ALREADY_EXISTS
+        : error.HResult == 17; // EEXIST
+
+    private static void EnsureRoot(string root)
+    {
+        // mkdir can observe an existing directory that disappears before .NET can
+        // confirm its type. Limit retries here because a real file at root must fail.
+        const int maxRetries = 8;
+        for (int retry = 0; ; retry++)
+        {
+            try { Directory.CreateDirectory(root); return; }
+            catch (IOException error) when (AlreadyExists(error) && retry < maxRetries) { }
+        }
+    }
+
     // CreateNew arbitrates between processes. Recheck the directory while owning the
     // reservation since another writer could have finished between the first two checks.
     private static string Reserve(string root)
     {
-        Directory.CreateDirectory(root);
+        EnsureRoot(root);
         for (long i = 1; ; i++)
         {
             string path = Path.Combine(root, i.ToString(CultureInfo.InvariantCulture));
@@ -46,13 +64,14 @@ internal sealed class VerificationImages : IDisposable
             if (Path.Exists(marker)) continue;
             FileStream claim;
             try { claim = new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.None); }
-            catch (DirectoryNotFoundException) when (!Directory.Exists(root))
+            catch (IOException error) when (error is DirectoryNotFoundException or FileNotFoundException)
             {
-                // An invocation with no images removed its own empty root.
-                Directory.CreateDirectory(root);
+                // CreateNew needs only the parent to exist. If the empty root reappears
+                // before .NET checks it, the same failed open can report FileNotFound.
+                EnsureRoot(root);
                 continue;
             }
-            catch (IOException) when (Path.Exists(marker) || Path.Exists(path)) { continue; }
+            catch (IOException error) when (AlreadyExists(error)) { continue; }
             try
             {
                 if (Path.Exists(path)) continue;

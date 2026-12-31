@@ -21,7 +21,7 @@ def plan(name):
 
 class Contracts(unittest.TestCase):
     def test_plans(self):
-        from fixtures import MAKE
+        from fixtures import LIBRARY, MAKE
         for name, count in (("make-trial", 6), ("m4-full", 102)):
             p = plan(name)
             self.assertEqual((p["model"], p["reasoning"]), ("", ""))
@@ -30,13 +30,39 @@ class Contracts(unittest.TestCase):
             self.assertEqual(jobs, schedule(p, preview=True))
             self.assertEqual(len(p["tasks"]), 3 if count == 6 else 23)
             self.assertGreaterEqual(p["max_attempts"], count)
+            extended = set(MAKE) | (set(LIBRARY) if name == "m4-full" else set())
             for job in jobs:
-                self.assertEqual(job["timeout"], 3600 if job["task"] in MAKE else 1800)
+                self.assertEqual(job["timeout"], 3600 if job["task"] in extended else 1800, job["id"])
             for bad in (None, {"other": 1}, {"make-loft": True}, {"make-idle": 0}):
                 with self.assertRaises(ValueError):
                     schedule(dict(p, timeouts=bad), preview=True)
         self.assertEqual(len(TASKS), 20)
         self.assertEqual(plan("full")["tasks"], {t: p["tasks"][t] for t in TASKS})
+
+    def test_grading_limits(self):
+        from grade import build_game, suite
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "game"
+            output = project / "bin/pilot"
+            output.mkdir(parents=True)
+            (output / "Game.runtimeconfig.json").write_text("{}")
+            session = Mock(diagnostics=False)
+            session.call.return_value.returncode = 0
+            build_game(session, project)
+            self.assertEqual(session.call.call_args.kwargs["limit"], 120)
+
+            def write_trx(cwd, *args, **kwargs):
+                folder = args[args.index("--results-directory") + 1]
+                (folder / "checks.trx").write_text(
+                    '<TestRun><UnitTestResult testName="example" outcome="Passed"/></TestRun>')
+                return session.call.return_value
+
+            session.call.side_effect = write_trx
+            for label in ("trusted", "fixed", "faulty"):
+                with self.subTest(label=label):
+                    self.assertEqual(suite(session, project, label), ({"example"}, set()))
+                    self.assertEqual(session.call.call_args.kwargs["limit"], 900)
 
     def test_creation_usage(self):
         from results import creation, table

@@ -181,7 +181,7 @@ def suite(session, copy, label, existing=None):
     results.mkdir()
     run = session.call(copy, "dotnet", "test", TESTS, "-c", "Release", "--disable-build-servers",
                        "--logger", "trx;LogFileName=checks.trx", "--results-directory", results,
-                       check=False, limit=240)
+                       check=False, limit=900)
     trx = results / "checks.trx"
     if not trx.exists():
         if "error CS" in run.stdout:

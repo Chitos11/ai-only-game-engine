@@ -391,6 +391,7 @@ jobs:
             suite: check_measure.py
             tests: Sandbox.test_games
           - group: isolated-engine
+            timeout: 25
             suite: check_measure.py
             tests: Sandbox.test_engine
           - group: make-engine
