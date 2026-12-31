@@ -55,6 +55,7 @@ internal sealed class ReplayDiagnostics
     }
 
     public CanvasView? View { get; set; }
+    public VerificationImages? VerificationImages { get; set; }
 
     public string Serialize(object result)
     {

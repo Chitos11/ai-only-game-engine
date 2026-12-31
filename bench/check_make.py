@@ -209,6 +209,11 @@ class Contracts(unittest.TestCase):
             self.assertNotIn("SDL3", (work / "Bridge.cs").read_text())
             self.assertFalse((work / "data/win.json").exists())
             self.assertTrue((work / "AGENTS.md").is_file())
+            guide = (work / "AGENTS.md").read_text()
+            self.assertIn("verify --cases data/cases.json --render out", guide)
+            for command in ("inspect", "trace", "snapshot", "diff"):
+                self.assertNotIn("dotnet run -- " + command, guide)
+            self.assertNotIn("data/win.json", guide)
             reporting = (work / "REPORTING.md").read_text()
             for removed in ("data/win.json", "data/checks.json", "data/hit.json"):
                 self.assertNotIn(removed, reporting)

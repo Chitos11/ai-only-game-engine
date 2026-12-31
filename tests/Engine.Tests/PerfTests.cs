@@ -162,7 +162,16 @@ public class PerfTests
     {
         var run = Call(cli, code, ["run", .. args]);
         var perf = Call(cli, code, ["perf", .. args]);
-        Assert.Equal(((string)run["error"]!).Replace(" for run.", " for perf."), (string?)perf["error"]);
+        string Message(JsonNode result, string command)
+        {
+            string message = (string)result["error"]!;
+            if (args[0] != "--bogus") return message;
+            var flags = Call(cli, 0, "--help")["commands"]![command]!.AsArray();
+            string choices = " Allowed options are " + string.Join(", ", flags.Select(f => (string)f!)) + ".";
+            Assert.EndsWith(choices, message);
+            return message[..^choices.Length];
+        }
+        Assert.Equal(Message(run, "run").Replace(" for run.", " for perf."), Message(perf, "perf"));
         foreach (var key in new[] { "errors", "errorCount", "tick", "exception", "issueGuide" })
             Assert.True(JsonNode.DeepEquals(run[key], perf[key]), key);
         return perf;

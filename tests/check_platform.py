@@ -16,7 +16,7 @@ GAMES = {
     "Sunpost": {"win": (410, "delivered"), "fall": (103, "fell")},
     "Skyway": {"win": (380, "won"), "fall": (87, "fell")},
 }
-COMMANDS = {"describe", "validate", "assets", "scene", "run", "verify", "inspect", "snapshot", "trace", "diff", "report", "frame", "input", "perf"}
+COMMANDS = {"api", "describe", "validate", "assets", "scene", "run", "verify", "inspect", "snapshot", "trace", "diff", "report", "frame", "input", "perf"}
 
 
 def require(condition, message):
@@ -136,12 +136,19 @@ def check_repository_guide():
             require(paths and all(Path(p).is_file() for p in paths), cell)
 
 
-def check_guide(project, template, extra):
+def check_guide(project, template, extra, blank=False):
     guide = (project / "AGENTS.md").read_text(encoding="utf-8")
-    limit = {"starter": 3151, "relay": 3167, "sunpost": 3151, "skyway": 3666}[template]
+    limit = {"starter": 3103, "relay": 3078, "sunpost": 3135, "skyway": 3525}[template]
     if extra:
         limit += len("\nSee ACTION2D.md for physics on both systems and Windows-only audio and D3D11.")
-    require(len(guide) <= limit, (template, len(guide), limit))
+    require(len(guide.encode()) <= limit, (template, len(guide.encode()), limit))
+    intro = "\n".join(guide.splitlines()[:30])
+    for name in ("CollisionSpace", "Pathfinder2D", "SaveSlot", "GameClock", "UiProfile", "SoundProfile",
+                 "Rectangle(", "Down(", "Pressed(", "dotnet run -- api", "dotnet run -- verify --cases data/cases.json --render out"):
+        require(name in intro, (template, name))
+    snippets = re.findall(r"^```csharp\n(.*?)\n```", guide, re.M | re.S)
+    require(snippets and len(snippets) == guide.count("```csharp"), "Missing C# examples")
+    (project / "GuideExamples.cs").write_text("\n".join(snippets), encoding="utf-8")
     require("dotnet publish -c Release -o ../game-build" in guide, "Missing publish command")
     for phrase in ("World", "Load", "static", "files", "--case ", "leak"):
         require(phrase in guide, f"{template} needs case isolation guidance: {phrase}")
@@ -150,32 +157,81 @@ def check_guide(project, template, extra):
     require(any(all(word in line for word in ("GameCli.Ui", "button", "layout", "docs/ui.md"))
                 for line in guide.splitlines()), "Missing button layout and UI registration guidance")
     if template != "skyway":
-        require("collision --entity" in guide, "Missing opt-in collision query guidance")
+        require("collision --entity" not in guide, "Disabled collision example")
         require(any("GameCli.Collision" in line and "docs/collision-2d.md" in line
                     for line in guide.splitlines()), "Missing collision registration guidance")
     require("Only starter and RELAY" not in guide, "Stale frame guidance")
-    require("dotnet run -- frame --replay data/win.json --ticks 15 --groups true" in guide, "Missing group example")
+    tape = "" if blank else "--replay data/win.json "
+    require(f"dotnet run -- frame {tape}--ticks 15 --groups true" in guide, "Missing group example")
     require("--entity" in guide and "--name" in guide, "Missing group selectors")
     require((project / "lib/Engine.Rendering.dll").is_file(), "Missing portable drawing library")
     require((project / "lib/Engine.Controls.dll").is_file(), "Missing portable input library")
     require("data/input.json" in guide and "input --keys" in guide, "Missing input guidance")
     linux, heading, windows = guide.partition("## Windows")
     commands = [shlex.split(line.strip()) for line in linux.splitlines() if line.startswith("    dotnet ")]
-    require("dotnet run -c Release -- perf --replay data/win.json".split() in commands, "Missing Release CPU example")
+    perf = "--ticks 30" if blank else "--replay data/win.json"
+    require(f"dotnet run -c Release -- perf {perf}".split() in commands, "Missing Release CPU example")
     require(heading and "EngineHeadless=false" in windows and "mktemp" not in linux, template)
     require(commands and commands[0] == "dotnet run -- verify --cases data/cases.json".split(), commands)
+    require("dotnet run -- verify --cases data/cases.json --render out".split() in commands, commands)
     expected = COMMANDS | ({"sound"} if template != "starter" else {"images"})
     expected.add("render")
+    if blank:
+        expected -= {"inspect", "snapshot", "trace", "diff"}
     def game_command(cmd):
         return cmd[:3] == ["dotnet", "run", "--"] or cmd[:5] == ["dotnet", "run", "-c", "Release", "--"]
 
     require({cmd[cmd.index("--") + 1] for cmd in commands if game_command(cmd)} == expected, commands)
-    if not WINDOWS and not extra:
+    if not WINDOWS and (not extra or blank):
         for cmd in commands:
             run = subprocess.run(cmd, cwd=project, capture_output=True, encoding="utf-8", timeout=120)
             require(run.returncode == 0, (template, cmd, run.stderr[-500:]))
             if game_command(cmd):
                 require(json.loads(run.stdout.splitlines()[-1])["ok"], (template, cmd))
+
+
+def check_workflow(project, app, template):
+    """Check the live game's own API, then render the final tick through both commands."""
+    output = []
+    collision = "CollisionSpace3D" if template == "skyway" else "CollisionSpace2D"
+    types = [collision, "SaveSlot", "GameClock", "Frame2D", "ControlState", "UiProfile", "SoundProfile"]
+    if template != "skyway":
+        types.append("Pathfinder2D")
+    for args in [[], ["--find", "recTangle"], *[[t] for t in types]]:
+        line = subprocess.check_output(["dotnet", app, "api", *args], timeout=90)
+        require(len(line.decode()) <= 4000 and line.endswith(b"\n"), args)
+        page = json.loads(line)
+        require(page["ok"] and page["items"], args)
+        if len(args) == 1:
+            require(Path(page["guide"]).is_file() and page["guide"].startswith("docs/"), page)
+        output.append(line)
+    with tempfile.TemporaryDirectory() as tmp:
+        def query(*args):
+            return json.loads(subprocess.check_output(["dotnet", app.resolve(), *args], cwd=project, timeout=90))
+
+        flags = ["verify", "--cases", "data/cases.json", "--case", "win"]
+        original = query(*flags)
+        combined = query(*flags, "--render", tmp)
+        row, = combined["results"]
+        image = Path(row.pop("image"))
+        require(combined == original and image == Path(tmp) / "win.png", combined)
+        other = Path(tmp) / "other.png"
+        query("render", "--replay", "data/win.json", "--ticks", str(row["tick"]), "--out", other)
+        require(image.read_bytes().startswith(b"\x89PNG") and image.read_bytes() == other.read_bytes(), template)
+    return hashlib.sha256(b"".join(output)).hexdigest()
+
+
+def check_blank(tool, directory):
+    import sys
+    from unittest.mock import patch
+    sys.path.insert(0, str(Path("bench").resolve()))
+    from make_games import blank
+    from processes import Session
+    directory.mkdir()
+    project = directory / "blank"
+    with patch.dict(os.environ, PILOT_ENGINE_TOOL=str(tool)):
+        blank(Session(180), directory, project, "engine")
+    check_guide(project, "starter", ["action2d"], blank=True)
 
 
 def samples():
@@ -279,6 +335,8 @@ def projects():
         check_portable(tool, tool=True)
         templates = cli(tool, "templates")["templates"]
         require(set(templates) == {"starter", "relay", "sunpost", "skyway"}, templates)
+        if not WINDOWS:
+            check_blank(tool, Path(temp) / "blank-guide")
         manifest = {}
         from check_scenes import check
         from check_assets import check_assets
@@ -304,6 +362,7 @@ def projects():
             data = project / "data"
             replay = data / "win.json"
             cli(app, "validate")
+            queries[key + "-api"] = check_workflow(project, app, template)
             queries[key] = prefab_queries(app, data / "level.json", Path(temp) / f"{key}-scene.json")
             state = cli(app, "run", "--replay", replay)
             verify(app, data, template == "relay")

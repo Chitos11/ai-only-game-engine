@@ -27,10 +27,13 @@ def blank(session, directory, seed, engine):
         (seed / "data/cases.json").write_text(json.dumps([
             dict(name="empty", inputs=[dict(ticks=1, input={})], observe=[0, 1])]))
         guide = seed / "AGENTS.md"
-        guide.write_text(guide.read_text().replace('"replay":"data/win.json"', '"inputs":[{"ticks":1,"input":{}}]')
-                         .replace("run --replay data/win.json", "run --ticks 30")
+        # This starter has neither a recorded game nor registered state to inspect or trace.
+        disabled = ("inspect", "snapshot", "trace", "diff")
+        lines = (line for line in guide.read_text().splitlines(keepends=True)
+                 if not any(line.strip().startswith("dotnet run -- " + name + " ") for name in disabled))
+        guide.write_text("".join(lines).replace('"replay":"data/win.json"', '"inputs":[{"ticks":1,"input":{}}]')
                          .replace("--replay data/win.json --ticks", "--ticks")
-                         .replace("data/win.json", "round.json"))
+                         .replace("--replay data/win.json", "--ticks 30"))
         reporting = seed / "REPORTING.md"
         reporting.write_text(reporting.read_text()
                              .replace("report --replay data/win.json --checks data/checks.json", "report")

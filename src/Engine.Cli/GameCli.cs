@@ -71,14 +71,31 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         try
         {
             var result = Execute(args, diagnostics, error);
+            if (diagnostics.VerificationImages is { } images)
+            {
+                var verification = JsonObject.Create(GameJson.ToElement(result))!;
+                images.Attach(verification, VerificationImages.Single);
+                if (images.Error != null)
+                {
+                    verification["ok"] = false;
+                    verification["imageError"] = images.Error;
+                }
+                output.WriteLine(diagnostics.Serialize(verification));
+                return Math.Max(images.ExitCode, result is Mismatch ? 1 : 0);
+            }
             string json = diagnostics.Serialize(result);
-            if (args.FirstOrDefault() is "frame" or "input" or "sound" or "perf" or "scene" or "images" or "particles" or "assets" or "collision" or "path" or "ui" or "translations" ||
+            if (args.FirstOrDefault() is "api" or "frame" or "input" or "sound" or "perf" or "scene" or "images" or "particles" or "assets" or "collision" or "path" or "ui" or "translations" ||
                 args.FirstOrDefault() == "validate" && result is JsonObject body && body.ContainsKey("images")) output.Write(json + "\n");
             else output.WriteLine(json);
             if (args.FirstOrDefault() == "ui" && result is JsonObject page && page["ok"]?.GetValue<bool>() == false)
                 return 1;
             if (result is VerificationSummary summary) return summary.ExitCode;
             return result is Mismatch or UiRejected or TraceComparison { Ok: false } or AssetPage { Ok: false } or TranslationReport { Ok: false } ? 1 : 0;
+        }
+        catch (ApiQuery.NameError ex)
+        {
+            error.Write(GameJson.Write(ex.Details) + "\n");
+            return 2;
         }
         catch (GameFailure failure) when (failure.Error is SpriteImageException sprite)
         {
@@ -220,13 +237,63 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         }
     }
 
+    private string? DisabledReason(string command) => command switch
+    {
+        "inspect" or "snapshot" or "trace" or "diff" =>
+            "Register components via GameCli.RegisterComponents. For state now use observe in verify --cases FILE.",
+        "collision" => "Set GameCli.Collision to CollisionQuery2D.Read or CollisionQuery3D.Read.",
+        "path" => "Set GameCli.Pathfinding to call PathQuery2D.Read with a Pathfinder2D.",
+        "ui" => "Set GameCli.Ui to a UiProfile with a layout and input mapping.",
+        "translations" => "Set GameCli.Ui and UiProfile.Languages.",
+        "input" => "Set GameCli.Controls to an InputProfile.",
+        "images" => "Set GameCli.Images to an ImageProfile.",
+        "sound" => "Set GameCli.Sounds to a SoundProfile.",
+        "particles" => "Set GameCli.Particles to a ParticleProfile.",
+        "frame" => "Set GameCli.DrawFrame or GameCli.Ui.",
+        "render" => Render?.Unavailable ?? "Set GameCli.Render and supply GameCli.DrawFrame or GameCli.Ui.",
+        "play" => "Set GameCli.Window for SDL or supply a Windows build with GameCli.Play or GameCli.OpenView.",
+        "capture" => "Supply a Windows build with GameCli.Capture or GameCli.OpenView.",
+        _ => null
+    };
+
+    private static string Usage(string command) => command switch
+    {
+        "api" => "api [TYPE] lists engine types or signatures. Use api --find TEXT to search names and --from N --limit N to page.",
+        "describe" => "List schemas or use describe --command NAME for one command.",
+        "verify" => "Use --checks FILE with optional --replay FILE or --cases FILE [--case NAME] with checks or observe ticks. Add --render DIR for final PNGs in a new directory.",
+        "render" => "Save one frame to --out NEW.png after --ticks N updates.",
+        "frame" => FrameQuery.Description,
+        "perf" => PerfQuery.Description,
+        "report" => "Draft a local issue in --out NEW.md. Review private data before sharing.",
+        "play" => "Open the game window. Use --record NEW.json to save input.",
+        "capture" => "Save a Windows view to --out NEW.png.",
+        "validate" => "Check the scene, assets and optional replay before running.",
+        "scene" => "Inspect scene entities, prefab contents and sources.",
+        "assets" => "List scene references and filter by kind, name or entity.",
+        "run" => "Advance the game by --ticks N or a replay and return its state.",
+        "inspect" => "Read registered components and resources at the selected tick.",
+        "snapshot" => "Hash game state and optionally save it to --out NEW.json.",
+        "trace" => "Write a trace to --out NEW.jsonl. Select ticks with --from N --to N --every N.",
+        "diff" => "Compare --before FILE with --after FILE or a new replay.",
+        "input" => "Resolve bindings with --keys KEY,KEY or --stick X,Y.",
+        "images" => "List sprite images, regions and clips.",
+        "particles" => "List effects or inspect one using --name NAME.",
+        "sound" => "List sounds or mix a replay to --out NEW.wav.",
+        "collision" => "Inspect contacts with --entity ID or test a ray with --ray.",
+        "path" => "Inspect a saved walk or find a path for --entity ID with --goal.",
+        "ui" => "Inspect the layout or activate a control with --press NAME.",
+        "translations" => "Check language entries and font coverage.",
+        _ => throw new ArgumentException($"Unknown command '{command}'. Use --help.")
+    };
+
     private object Execute(string[] args, ReplayDiagnostics diagnostics, TextWriter? error = null)
     {
         var commands = new Dictionary<string, string[]>
         {
-            ["describe"] = [],
+            ["describe"] = ["--command"],
+            ["api"] = ["--find", "--from", "--limit"],
             ["report"] = ["--out", "--scene", "--replay", "--checks", "--entity", "--ticks"],
-            ["verify"] = ["--scene", "--replay", "--checks", "--entity", "--cases", "--case"],
+            ["verify"] = ["--scene", "--replay", "--checks", "--entity", "--cases", "--case", "--render"],
             ["validate"] = ["--scene", "--replay"],
             ["assets"] = ["--scene", "--kind", "--name", "--entity", "--unused", "--from", "--limit"],
             ["scene"] = ["--scene", "--prefab", "--entity", "--from", "--limit"],
@@ -311,8 +378,18 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             export = "sound --out NEW.wav mixes music and effects to stereo PCM at 48000 Hz.",
             verify = "Check music by name or null at a tick. Each case can specify startScene."
         };
+        string[] Flags(string name)
+        {
+            if (commands.TryGetValue(name, out var flags)) return flags;
+            throw new ArgumentException(DisabledReason(name) is { } reason
+                ? $"Disabled command '{name}'. {reason}" : $"Unknown command '{name}'. Use --help.");
+        }
         if (args.Length == 0 || args[0] is "help" or "--help")
-            return new { ok = true, commands, assets = AssetQuery.Description(Ui?.Languages != null, Particles != null), audio = audioHelp, support = IssueReport.Support, defaultScene = DefaultScene,
+        {
+            string[] optional = ["inspect", "snapshot", "trace", "diff", "collision", "path", "ui", "translations",
+                "input", "images", "sound", "particles", "frame", "render", "play", "capture"];
+            var disabled = optional.Where(name => !commands.ContainsKey(name)).ToDictionary(name => name, DisabledReason);
+            return new { ok = true, commands, disabled, assets = AssetQuery.Description(Ui?.Languages != null, Particles != null), audio = audioHelp, support = IssueReport.Support, defaultScene = DefaultScene,
                 perf = PerfQuery.Description,
                 cases = "verify --cases FILE [--case NAME] checks and observes independent replays in one invocation.",
                 workflow = commands.ContainsKey("trace")
@@ -323,29 +400,30 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 replay = new { formats = new[] { 1, 2 }, recordFormat = 2, sceneMismatch = "--scene-mismatch allow",
                     seed = LoadWithSeed == null ? null : new { minimum = 0, maximum = RandomStreams.MaxSeed, defaultValue = 0 } },
                 renderers, captureRequires = commands.ContainsKey("capture") ? "--out FILE.png" : null };
-
-        string command = args[0];
-        if (!commands.TryGetValue(command, out var allowed))
-        {
-            if (command == "render" && Render?.Unavailable is { } reason) throw new ArgumentException(reason);
-            if (command is "play" or "capture")
-                throw new ArgumentException($"'{command}' requires a Windows build with presentation support.");
-            throw new ArgumentException($"Unknown command '{command}'. Use --help.");
         }
+        string command = args[0];
+        var allowed = Flags(command);
+        string Choices() => " Allowed options are " + string.Join(", ", commands[command]) + ".";
+        string? apiName = command == "api" && args.Length > 1 && !args[1].StartsWith("--", StringComparison.Ordinal)
+            ? args[1] : null;
         // Unsupported hosts still provide a specific diagnostic for an explicit request.
         if (command == "play" && !allowed.Contains("--watch")) allowed = [.. allowed, "--watch"];
         var options = new Dictionary<string, string>();
-        for (int i = 1; i < args.Length; i += 2)
+        for (int i = apiName == null ? 1 : 2; i < args.Length; i += 2)
         {
             string key = args[i];
             if (key == "--shader" && Window != null && (command == "render" || (command is "play" or "capture") && OpenView == null))
-                throw new ArgumentException("SDL uses precompiled shaders. Use a Windows D3D11 view with --renderer warp --shader FILE.");
-            if (!allowed.Contains(key)) throw new ArgumentException($"Invalid option '{key}' for {command}.");
+                throw new ArgumentException("SDL uses precompiled shaders. Use a Windows D3D11 view with --renderer warp --shader FILE." + Choices());
+            if (!allowed.Contains(key)) throw new ArgumentException($"Invalid option '{key}' for {command}.{Choices()}");
             if (i + 1 == args.Length || key != "--text" && (args[i + 1].StartsWith("--", StringComparison.Ordinal) ||
                 string.IsNullOrWhiteSpace(args[i + 1])))
-                throw new ArgumentException($"Missing value for {key}.");
-            if (!options.TryAdd(key, args[i + 1])) throw new ArgumentException($"Duplicate option '{key}'.");
+                throw new ArgumentException($"Missing value for {key}.{Choices()}");
+            if (!options.TryAdd(key, args[i + 1])) throw new ArgumentException($"Duplicate option '{key}'.{Choices()}");
         }
+
+        if (command == "api") return ApiQuery.Read(apiName, options);
+        if (options.TryGetValue("--command", out var target))
+            return new { ok = true, command = target, options = Flags(target), description = Usage(target) };
 
         bool submit = options.ContainsKey("--submit"), draft = options.ContainsKey("--draft");
         if (submit && (draft || options.ContainsKey("--press")) || (submit || draft) != options.ContainsKey("--text"))
@@ -448,12 +526,15 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
 
         if (options.TryGetValue("--cases", out var suite))
         {
-            if (options.Keys.Any(key => key is not ("--cases" or "--case" or "--start-scene" or "--data" or "--size" or "--reveal" or "--language")))
-                throw new ArgumentException("Use --cases only with --case NAME or --start-scene NAME.");
+            if (options.Keys.Any(key => key is not ("--cases" or "--case" or "--render" or "--start-scene" or "--data" or "--size" or "--reveal" or "--language")))
+                throw new ArgumentException("Use --cases with --case NAME, --start-scene NAME or --render DIR.");
             return VerifyCases(suite, options.GetValueOrDefault("--case"), options.GetValueOrDefault("--start-scene"),
-                diagnostics.View, options.GetValueOrDefault("--reveal"), options.GetValueOrDefault("--language"));
+                diagnostics.View, options.GetValueOrDefault("--reveal"), options.GetValueOrDefault("--language"),
+                options.GetValueOrDefault("--render"));
         }
         if (options.ContainsKey("--case")) throw new ArgumentException("--case requires --cases FILE.");
+        if (options.TryGetValue("--render", out var folder))
+            diagnostics.VerificationImages = new(folder, [VerificationImages.Single]);
 
         if (options.TryGetValue("--scene-mismatch", out string? policy) &&
             (policy != "allow" || !options.ContainsKey("--replay")))
@@ -492,9 +573,11 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         return StartGame(command, options, diagnostics, requestedSeed, watchOutput: watch ? error : null);
     }
 
-    private VerificationSummary VerifyCases(string path, string? selected, string? start, CanvasView? view, string? reveal, string? language)
+    private VerificationSummary VerifyCases(string path, string? selected, string? start, CanvasView? view,
+        string? reveal, string? language, string? folder)
     {
         var cases = VerificationCase<TInput>.Read(path, selected, LoadWithSeed != null, Sounds?.Names);
+        var images = folder == null ? null : new VerificationImages(folder, cases.Select(c => c.Name));
         var results = new JsonObject[cases.Length];
         int failed = 0, exitCode = 0;
         for (int i = 0; i < cases.Length; i++)
@@ -503,7 +586,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             if (start != null) test.Options.TryAdd("--start-scene", start);
             if (reveal != null) test.Options.Add("--reveal", reveal);
             if (language != null) test.Options.Add("--language", language);
-            var diagnostics = new ReplayDiagnostics { View = view };
+            var diagnostics = new ReplayDiagnostics { View = view, VerificationImages = images };
             var observations = test.Observe.Length > 0 ? new JsonArray() : null;
             JsonObject row;
             int code;
@@ -513,6 +596,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                     observations: observations);
                 row = JsonObject.Create(GameJson.ToElement(result))!;
                 row.Remove("issueGuide");
+                images?.Attach(row, test.Name);
                 code = result is Mismatch ? 1 : 0;
             }
             catch (GameFailure failure)
@@ -561,7 +645,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             if (code != 0) failed++;
             exitCode = Math.Max(code, exitCode);
         }
-        return new(results, failed, exitCode);
+        return new(results, failed, Math.Max(exitCode, images?.ExitCode ?? 0)) { ImageError = images?.Error };
     }
 
     private object StartGame(string command, Dictionary<string, string> options, ReplayDiagnostics diagnostics,
@@ -858,11 +942,25 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             }
         }
         JsonElement State() => GameJson.ToElement(Inspect(game, options.GetValueOrDefault("--entity")));
+        RenderResult SaveFrame(string image, out bool hashChecked, out int width, out int height)
+        {
+            if (!CanRender) throw new InvalidDataException(DisabledReason("render"));
+            var frame = FrameQuery.Record<TGame, TInput>(game, draw!, out hashChecked, Images?.Load());
+            if (ui?.Layout.TextError is { } error) throw new InvalidDataException(error);
+            var output = fitted?.Window ?? RenderCommand.Size(options.GetValueOrDefault("--size"), new(frame.Width, frame.Height), "render");
+            width = output.Width;
+            height = output.Height;
+            var info = Render!.Save(game, frame, width, height, image);
+            foreach (string warning in info.Warnings) diagnostics.Warn("render", warning);
+            return info;
+        }
         if (command == "verify")
         {
             var result = Checks.Verify(game, Advance, State, checks, test?.Observe ?? [], observations,
                 draw == null ? null : () => FrameQuery.Record<TGame, TInput>(game, draw, out _, Images?.Load()), log,
                 ui == null ? null : () => ui.Layout);
+            diagnostics.VerificationImages?.Capture(test?.Name ?? VerificationImages.Single,
+                file => SaveFrame(file, out _, out _, out _));
             if (ui == null || result is Mismatch) return result;
             var body = JsonObject.Create(GameJson.ToElement(result))!;
             body["hash"] = game.StateHash();
@@ -882,13 +980,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         if (command == "render" || command == "capture" && UsePortable(command, options))
         {
             string image = Path.GetFullPath(path!);
-            var frame = FrameQuery.Record<TGame, TInput>(game, draw!, out bool hashChecked, Images?.Load());
-            if (ui?.Layout.TextError is { } error) throw new InvalidDataException(error);
-            var output = fitted?.Window ?? RenderCommand.Size(options.GetValueOrDefault("--size"), new(frame.Width, frame.Height), "render");
-            int width = output.Width, height = output.Height;
             var current = State();
-            var info = Render!.Save(game, frame, width, height, image);
-            foreach (string warning in info.Warnings) diagnostics.Warn("render", warning);
+            var info = SaveFrame(image, out bool hashChecked, out int width, out int height);
             return new
             {
                 ok = true, game.Tick, game.Finished, state = current, hashChecked, image, width, height,

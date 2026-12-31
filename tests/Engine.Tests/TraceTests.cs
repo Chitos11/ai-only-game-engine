@@ -91,7 +91,13 @@ public sealed partial class TraceTests : IDisposable
             DefaultScene = "empty", RegisterComponents = _ => { },
             Load = _ => new Probe(null), Inspect = (_, _) => new { }
         };
-        string json = Invoke(empty, 0, "--help").ToJsonString();
+        var disabled = Invoke(empty, 0, "--help");
+        Assert.Null(disabled["workflow"]);
+        string json = disabled["commands"]!.ToJsonString();
+        Assert.Contains("RegisterComponents", disabled["disabled"]!["trace"]!.ToString());
+        Assert.Contains("RegisterComponents", disabled["disabled"]!["diff"]!.ToString());
+        var bad = Invoke(Cli(), 2, "trace", "--ticks", "3");
+        Assert.Contains("--to", bad["error"]!.ToString());
         Assert.DoesNotContain("trace", json);
         Assert.DoesNotContain("diff", json);
         Invoke(empty, 2, "trace", "--out", Before);

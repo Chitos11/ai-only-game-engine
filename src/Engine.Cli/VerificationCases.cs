@@ -7,7 +7,9 @@ namespace Engine.Cli;
 
 internal sealed record VerificationSummary(JsonObject[] Results, int Failed, [property: JsonIgnore] int ExitCode)
 {
-    public bool Ok => Failed == 0;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ImageError { get; init; }
+    public bool Ok => Failed == 0 && ImageError == null;
     public int Count => Results.Length;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public object? IssueGuide => Ok ? null : IssueReport.Support;

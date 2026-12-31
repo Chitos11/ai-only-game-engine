@@ -188,118 +188,69 @@ internal static class Program
         Use warp for D3D11 software rendering, or cpu to bypass HLSL. Keep THIRD-PARTY-NOTICES.txt with the game.
         """;
 
-    private const string ImageInstructions = """
-        List PNGs in data/images.json. Draw with frame.SpriteRegion or frame.SpriteClip.
-
-            dotnet run -- images
-
-        """;
-
-    private const string SoundInstructions = """
-        Check sounds in data/sounds.json.
-
-            dotnet run -- sound --replay data/win.json
-
-        """;
-
-    private const string RenderInstructions = """
-        Check edits in a new PNG. Set fonts in data/fonts.json.
-
-            dotnet run -- render --replay data/win.json --ticks 15 --out check.png
-
-        """;
-
     private static string Instructions(string template) => $$"""
-        # Developing this game
+        # Edit and check (.NET 10)
 
-        Use .NET 10.
+        dotnet run builds changes. No separate build. For PNGs use a fresh folder each run.
 
             dotnet run -- verify --cases data/cases.json
+            dotnet run -- verify --cases data/cases.json --render out
 
-        Append to data/cases.json to see two states.
+        Check the engine before writing your own. Look up signatures like this.
 
-            {"name":"start","replay":"data/win.json","observe":[0,1]}
+            dotnet run -- api Frame2D
 
-        Use unique names and relative paths. Pair replay or inputs with checks or observe.
-        Initialize World in Load. Avoid static state and shared files. Check --case start for leaks.
+        | Built in | Purpose | Query |
+        |---|---|---|
+        | Collision | Contacts and rays | api CollisionSpace{{(template == "skyway" ? "3" : "2")}}D |
+        | Paths | {{(template == "skyway" ? "Pathfinder2D needs Engine.TwoD | api --find Path" : "Grid routes | api Pathfinder2D")}} |
+        | Saves | Versioned files | api SaveSlot |
+        | Time | Pause and speed | api GameClock |
+        | UI | Bind button layout | api UiProfile |
+        | Sound | Effects and music | api SoundProfile |
 
-        ## Linux and Windows
+        ```csharp
+        static class Guide {
+            public static void Draw(Engine.Rendering.Frame2D f, Engine.Controls.ControlState keys) {
+                f.Begin(320, 180);
+                if (keys.Down("restart")) f.Rectangle(new(0, 0, 8, 8), System.Drawing.Color.Red);
+                _ = keys.Pressed("restart");
+            }
+        }
+        ```
 
-        List schemas.
+        Append {"name":"start","replay":"data/win.json","observe":[0,1]} to data/cases.json.
+        Reset World in Load. Avoid static state and shared files. Use --case start to check leaks.
+        Set GameCli.Ui for button layout (docs/ui.md).
+        {{(template == "skyway" ? "Set GameCli.Collision for contacts (docs/collision-3d.md)." : "Set GameCli.Collision for contacts (docs/collision-2d.md).")}}
+        Edit data/input.json and data/fonts.json. Filter frames by --entity ID or --name NAME.
 
-            dotnet run -- describe
-
-        Edit data/input.json and control hints.
-
+            dotnet run -- describe --command verify
             dotnet run -- input --keys D,Space
-
-        {{(template == "starter" ? ImageInstructions : SoundInstructions) + "\n"}}Check data/level.json. Keep spawn order.
-        Lists use --scene LIST --start-scene NAME (docs/scenes.md).
-
+            dotnet run -- {{(template == "starter" ? "images" : "sound --replay data/win.json")}}
             dotnet run -- validate --scene data/level.json
-
             dotnet run -- assets
-
-        Prefabs share components. Use --entity ID for sources.
-
             dotnet run -- scene
-
-        Runs can report losses.
-
             dotnet run -- run --replay data/win.json
-
-        Filter with --entity ID.
-
             dotnet run -- inspect --replay data/win.json --ticks 15
-
-        Replace --groups true with --entity ID or --name NAME plus --detail true.
-        Use --at X,Y for hits. Missing visible means true. SKYWAY has one scene3d image.
-
             dotnet run -- frame --replay data/win.json --ticks 15 --groups true
-
-        {{RenderInstructions + "\n"}}Hash the state.
-
+            dotnet run -- render --replay data/win.json --ticks 15 --out check.png
             dotnet run -- snapshot --replay data/win.json --ticks 15
-
-        Compare CPU on one host. Bytes vary less than time.
-
             dotnet run -c Release -- perf --replay data/win.json
-
-        Trace before edits. Keep scenes, inputs and seeds private.
-
             dotnet run -- trace --replay data/win.json --out before.jsonl
-
-        Find the first change. Exit 0 if equal.
-
             dotnet run -- diff --before before.jsonl --replay data/win.json
-
-        Draft a local issue.
-
             dotnet run -- report --out issue.md
-
-        Read [REPORTING.md](REPORTING.md). Redact private data. Check for duplicates.
-        Submit only with permission via {{IssueReport.Form}}
-
-        Publish to a new sibling directory.
-
             dotnet publish -c Release -o ../game-build
 
-        SDL is the default. Alt+Enter toggles fullscreen. --vsync false disables sync.
-        `dotnet run -- play --record round.json`
-        `dotnet run -- play --data data --watch true`
-        `play --scene FILE --watch true` for scenes only.
-        Set `GameCli.Ui` for button layout and `ui --press NAME` (docs/ui.md).
-        {{(template == "skyway" ? "" : "Set `GameCli.Collision` for `collision --entity ID` (docs/collision-2d.md).\n")}}{{(template == "sunpost" ? "Use an existing absolute ENGINE_SAVE_DIR for test saves.\n" : "")}}
+        Keep inputs private. See REPORTING.md. Redact and ask before submitting via {{IssueReport.Form}}
+        SDL is the default. Alt+Enter toggles fullscreen.
+        `dotnet run -- play --data data --watch true` or `play --scene FILE --watch true`.
+        {{(template == "sunpost" ? "Use an existing absolute ENGINE_SAVE_DIR for test saves.\n" : "")}}
         ## Windows
-
-        Capture uses render. For the old view use --renderer {{(template == "skyway" ? "auto" : "winforms")}}.
 
             dotnet run -- capture --replay data/win.json --ticks 15 --out preview.png
 
         EngineHeadless=false needs Microsoft.WindowsDesktop.App.Ref.
-        Keep Directory.Build.props, lib and ENGINE-LICENSE.txt. Use *.Windows.cs for desktop code.
-
-        V2 checks scene hash, tick rate and seed. Use --scene-mismatch allow only for deliberate edits.
         This template has no random resource. To support --seed, supply GameCli.LoadWithSeed and
         initialize engine.random from the supplied seed. V2 restores it automatically.
         """;
