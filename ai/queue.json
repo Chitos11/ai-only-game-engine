@@ -1,13 +1,13 @@
 {
   "format": 1,
   "current": {
-    "id": "M4-8c",
+    "id": "M4-8d",
     "status": "ready",
     "round": 1,
-    "task": "ai/tasks/M4-8c.md",
+    "task": "ai/tasks/M4-8d.md",
     "review": null,
-    "branch": "engine/M4-8c",
-    "base_commit": "f12a43d78fb2e57b780a36c2898294a7e60b8d4a",
+    "branch": "engine/M4-8d",
+    "base_commit": "17968c153a8594c61ed1d0fa1e51bea6aa9a0471",
     "question": null
   },
   "next": [],
@@ -286,6 +286,10 @@
     {
       "id": "M4-8b3",
       "commit": "f12a43d78fb2e57b780a36c2898294a7e60b8d4a"
+    },
+    {
+      "id": "M4-8c",
+      "commit": "17968c153a8594c61ed1d0fa1e51bea6aa9a0471"
     }
   ]
 }
