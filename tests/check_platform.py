@@ -205,6 +205,13 @@ def check_workflow(project, app, template):
         if len(args) == 1:
             require(Path(page["guide"]).is_file() and page["guide"].startswith("docs/"), page)
         output.append(line)
+    # FrameDevice is present in every template. Its 3D hook requires an optional assembly.
+    has_scene = (project / "lib/Engine.ThreeD.dll").exists()
+    device = cli(app, "api", "FrameDevice", "--limit", "500")
+    require(any(" RegisterImage(" in item for item in device["items"]), device)
+    require(any(" RegisterScene(" in item for item in device["items"]) == has_scene, device)
+    hits = cli(app, "api", "--find", "RegisterScene")
+    require(("Engine.Gpu.FrameDevice.RegisterScene" in hits["items"]) == has_scene, hits)
     with tempfile.TemporaryDirectory() as tmp:
         def query(*args):
             return json.loads(subprocess.check_output(["dotnet", app.resolve(), *args], cwd=project, timeout=90))

@@ -43,10 +43,26 @@ internal static class ApiQuery
     private static IEnumerable<MemberInfo> Members(Type type)
     {
         const BindingFlags flags = BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly;
-        foreach (var member in type.GetMembers(flags))
-            if (member is PropertyInfo or EventInfo or ConstructorInfo or FieldInfo { IsSpecialName: false }
-                or MethodInfo { IsSpecialName: false } && !member.Name.StartsWith('<'))
-                yield return member;
+        // GetMembers also resolves nested types. A private renderer can implement an interface
+        // from a geometry library that a 2D game deliberately does not ship.
+        IEnumerable<MemberInfo> members = type.GetConstructors(flags);
+        members = members.Concat(type.GetProperties(flags)).Concat(type.GetEvents(flags))
+            .Concat(type.GetFields(flags)).Concat(type.GetMethods(flags));
+        foreach (var member in members)
+        {
+            if (member is MethodInfo { IsSpecialName: true } or FieldInfo { IsSpecialName: true } ||
+                member.Name.StartsWith('<')) continue;
+            try
+            {
+                // Both discovery and signature lookup must omit an unusable overload, not its type.
+                if (member is MethodBase method) _ = method.GetParameters();
+            }
+            catch (FileNotFoundException ex) when (ex.FileName?.StartsWith("Engine.", StringComparison.Ordinal) == true)
+            {
+                continue;
+            }
+            yield return member;
+        }
     }
 
     internal static object Read(string? name, Dictionary<string, string> options)
