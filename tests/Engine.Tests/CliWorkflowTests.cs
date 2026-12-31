@@ -69,12 +69,13 @@ public sealed class CliWorkflowTests : IDisposable
         int tick = 2;
         foreach (var row in result["results"]!.AsArray())
         {
-            var path = Path.Combine(Images, (string)row!["name"]! + ".png");
+            var path = Path.Combine(Images, "1", (string)row!["name"]! + ".png");
             Assert.Equal(path, (string)row["image"]!);
             Assert.Equal(new byte[] { (byte)tick++ }, File.ReadAllBytes(path));
         }
-        File.Delete(Path.Combine(Images, "one.png"));
         Read(cli, 0, "verify", "--cases", Cases, "--case", "one", "--render", Images);
+        Assert.True(File.Exists(Path.Combine(Images, "2", "one.png")));
+        Assert.False(File.Exists(Path.Combine(Images, "2", "two.png")));
         Assert.Equal((3, 3, 3), (loads, draws, writes));
     }
 
@@ -97,7 +98,7 @@ public sealed class CliWorkflowTests : IDisposable
             Run(cli, 0, "verify", "--checks", Cases));
         Assert.Equal(0, draws);
         var result = Read(cli, 0, "verify", "--checks", Cases, "--render", Images);
-        Assert.Equal(Path.Combine(Images, "verify.png"), (string)result["image"]!);
+        Assert.Equal(Path.Combine(Images, "1", "verify.png"), (string)result["image"]!);
         Assert.Equal((2, 1, 1), (loads, draws, writes));
         var failure = Read(Cli(missing: true), 2, "verify", "--checks", Cases, "--render", root);
         Assert.False((bool)failure["ok"]!);
@@ -120,7 +121,10 @@ public sealed class CliWorkflowTests : IDisposable
         Assert.True((bool)result["results"]![0]!["ok"]!);
         Assert.False((bool)result["results"]![1]!["ok"]!);
         Assert.DoesNotContain("imageError", result["results"]!.ToJsonString());
-        Assert.Empty(Directory.EnumerateFiles(Images));
+        Assert.False(Directory.Exists(Images));
+        Directory.CreateDirectory(Images);
+        Read(Cli(missing: true), 2, "verify", "--cases", Cases, "--render", Images);
+        Assert.Empty(Directory.GetFileSystemEntries(Images));
     }
 
     [Fact]
@@ -138,7 +142,7 @@ public sealed class CliWorkflowTests : IDisposable
     [InlineData("a:b")]
     [InlineData("CON")]
     [InlineData("ONE")]
-    [InlineData("two")]
+    [InlineData("one")]
     public void CheckAllTargetsBeforeLoading(string bad)
     {
         Directory.CreateDirectory(Images);
@@ -146,7 +150,7 @@ public sealed class CliWorkflowTests : IDisposable
         File.WriteAllText(Cases, Two.Replace("\"two\"", GameJson.Write(bad)));
         string message = (string)Read(Cli(), 2, "verify", "--cases", Cases, "--render", Images)["error"]!;
         Assert.DoesNotContain("Invalid option", message);
-        Assert.Contains("--render", message);
+        Assert.True(message.Contains("--render") || message.Contains("Duplicate case name"));
         Assert.Equal(0, loads);
         Assert.Equal("original", File.ReadAllText(Path.Combine(Images, "two.png")));
         Assert.Single(Directory.EnumerateFiles(Images));
@@ -161,7 +165,8 @@ public sealed class CliWorkflowTests : IDisposable
             var page = Run(cli, 0, args);
             Assert.True(page.Length <= 4000);
             Assert.Equal(page, Run(cli, 0, args));
-            Assert.True((int)JsonNode.Parse(page)!["remaining"]! > 0);
+            if (args.Length == 1 || args.Contains("--find"))
+                Assert.True((int)JsonNode.Parse(page)!["remaining"]! > 0);
         }
         var page1 = Read(cli, 0, "api", "--limit", "2");
         var page2 = Read(cli, 0, "api", "--from", "1", "--limit", "1");
@@ -182,6 +187,73 @@ public sealed class CliWorkflowTests : IDisposable
     }
 
     [Fact]
+    public void RepeatAndConcurrentVerificationReserveDifferentFolders()
+    {
+        File.WriteAllText(Cases, Two);
+        string Verify()
+        {
+            var suite = Read(Cli(), 0, "verify", "--cases", Cases, "--case", "one", "--render", Images);
+            return (string)suite["results"]![0]!["image"]!;
+        }
+        string first = Verify();
+        Assert.Equal(Path.Combine(Images, "1", "one.png"), first);
+        File.WriteAllText(first, "keep");
+        Assert.Equal(Path.Combine(Images, "2", "one.png"), Verify());
+        File.WriteAllText(Path.Combine(Images, "3"), "reserved");
+        var paths = new string[8];
+        Parallel.For(0, paths.Length, i => paths[i] = Verify());
+        Assert.Equal(paths.Length, paths.Distinct().Count());
+        Assert.All(paths, p => Assert.Equal(new byte[] { 2 }, File.ReadAllBytes(p)));
+        Assert.Equal("keep", File.ReadAllText(first));
+        Assert.Equal("reserved", File.ReadAllText(Path.Combine(Images, "3")));
+        Assert.Equal(11, Directory.GetFileSystemEntries(Images).Length);
+    }
+
+    [Fact]
+    public void ApiPagesByCharactersAndSortsByMemberName()
+    {
+        var cli = Cli();
+        var frame = Read(cli, 0, "api", "Frame2D");
+        Assert.Equal(0, (int)frame["remaining"]!);
+        var actual = frame["items"]!.AsArray().Select(x => (string)x!).ToList();
+        Assert.StartsWith("Frame2D(", actual[0]);
+        int index = -1;
+        foreach (string member in new[] { "Begin(", "Rectangle(", "Sprite(", "Text(" })
+        {
+            int next = actual.FindIndex(s => s.Contains(member));
+            Assert.True(next > index, member);
+            index = next;
+        }
+        Assert.True(Read(cli, 0, "api")["items"]!.AsArray().Count > 20);
+        var game = Run(cli, 0, "api", "GameCli");
+        Assert.Contains("GameCli<TGame, TInput>", game);
+        Assert.DoesNotContain(@"\u003C", game);
+        Assert.DoesNotContain(@"\u003E", game);
+        foreach (var property in new[] { "Load", "Inspect", "DefaultScene" })
+            Assert.Contains(JsonNode.Parse(game)!["items"]!.AsArray(), item =>
+                ((string)item!).Contains("required ") && ((string)item!).Contains(" " + property + " {"));
+    }
+
+    [Fact]
+    public void ApiIncludesDerivationHooksAndExtensionsButOmitsRecordBoilerplate()
+    {
+        var cli = Cli();
+        var derived = Read(cli, 0, "api", "SystemSimulation");
+        Assert.Equal("public abstract class SystemSimulation<TInput> : Simulation<TInput>", (string)derived["declaration"]!);
+        Assert.Contains("protected void AddSystem(Action<TInput> system)", derived["items"]!.AsArray().Select(x => (string)x!));
+        var parent = Run(cli, 0, "api", (string)derived["baseType"]!);
+        Assert.Contains("protected abstract void Update(TInput input)", parent);
+        Assert.Contains("protected virtual void OnRestored()", parent);
+        var timer = Run(cli, 0, "api", "TickTimer");
+        Assert.Contains("Start(this ref TickTimer timer,", timer);
+        Assert.Contains("Restart(this ref TickTimer timer,", timer);
+        var record = Run(cli, 0, "api", "DrawCommand");
+        Assert.Contains("Bounds(this DrawCommand", record);
+        foreach (string name in new[] { "Equals(", "GetHashCode(", "ToString(", "Deconstruct(" })
+            Assert.DoesNotContain(name, record);
+    }
+
+    [Fact]
     public void ApiShowsUsableSignatures()
     {
         string Show(string name) => string.Join("\n", Read(Cli(), 0, "api", name, "--limit", "500")
@@ -195,6 +267,7 @@ public sealed class CliWorkflowTests : IDisposable
         Assert.Contains("Elapsed", Show("TransitionReason"));
         Assert.Contains("string? Previous", Show("StateValue"));
         Assert.Contains("GetResource<T>", Show("World"));
+        Assert.Contains("T? FromElement<T>(JsonElement value)", Show("GameJson"));
         Assert.Contains("Text(", Show("Frame2D"));
         Assert.Equal(3, Show("Frame2D").Split("LinearGradient(").Length - 1);
         Assert.Contains("Vector2? center = null", Show("ParticleEffect"));

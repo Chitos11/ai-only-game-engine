@@ -15,6 +15,22 @@
     <ProjectReference Include="@(WindowsLibrary)" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
     <Content Include="../Engine.Direct3D11/THIRD-PARTY-NOTICES.txt" Link="THIRD-PARTY-NOTICES.txt" />
     <Content Include="../../samples/Game.props" Link="Game.props" />
+    <Content Include="../../docs/collision-2d.md" Link="docs/collision-2d.md" />
+    <Content Include="../../docs/collision-3d.md" Link="docs/collision-3d.md" />
+    <Content Include="../../docs/pathfinding.md" Link="docs/pathfinding.md" />
+    <Content Include="../../docs/saves.md" Link="docs/saves.md" />
+    <Content Include="../../docs/gameplay-time.md" Link="docs/gameplay-time.md" />
+    <Content Include="../../docs/offscreen-gpu.md" Link="docs/offscreen-gpu.md" />
+    <Content Include="../../docs/drive.md" Link="docs/drive.md" />
+    <Content Include="../../docs/ui.md" Link="docs/ui.md" />
+    <Content Include="../../docs/music.md" Link="docs/music.md" />
+    <Content Include="../../docs/images.md" Link="docs/images.md" />
+    <Content Include="../../docs/particles.md" Link="docs/particles.md" />
+    <Content Include="../../docs/parallel.md" Link="docs/parallel.md" />
+    <Content Include="../../docs/scenes.md" Link="docs/scenes.md" />
+    <Content Include="../../docs/scene-watch.md" Link="docs/scene-watch.md" />
+    <Content Include="../../docs/text-input.md" Link="docs/text-input.md" />
+    <Content Include="../../docs/languages.md" Link="docs/languages.md" />
     <Content Include="../../docs/action2d.md" Link="ACTION2D.md" />
     <Content Include="ACTION2D-NOTICES.txt" />
     <Content Include="../../LICENSE" Link="LICENSE" />

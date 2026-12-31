@@ -1,12 +1,55 @@
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
+using System.Runtime.CompilerServices;
 
 namespace Engine.Cli;
 
 internal sealed class ApiSignature
 {
     private readonly NullabilityInfoContext nullable = new();
+
+    internal static Type? Parent(Type type) => type.BaseType is { } parent &&
+        parent != typeof(object) && !type.IsValueType && parent != typeof(MulticastDelegate) ? parent : null;
+
+    internal static string Declaration(Type type)
+    {
+        string name = TypeName(type);
+        if (type.IsEnum) return "public enum " + name;
+        if (type.IsInterface) return "public interface " + name;
+        if (type.BaseType == typeof(MulticastDelegate)) return "public delegate " + name;
+        bool record = type.GetMethod("PrintMembers", BindingFlags.Instance | BindingFlags.NonPublic,
+            [typeof(System.Text.StringBuilder)])?.IsDefined(typeof(CompilerGeneratedAttribute)) == true;
+        string kind = record ? "record " : "";
+        if (type.IsValueType)
+            return "public " + (type.IsDefined(typeof(IsReadOnlyAttribute)) ? "readonly " : "") + kind + "struct " + name;
+        string modifier = type.IsAbstract ? type.IsSealed ? "static " : "abstract " : type.IsSealed ? "sealed " : "";
+        string parent = Parent(type) is { } basis ? " : " + TypeName(basis) : "";
+        return "public " + modifier + kind + "class " + name + parent;
+    }
+
+    private static string Access(MethodBase method)
+    {
+        string access = method.IsPublic ? "" : "protected ";
+        if (method.IsStatic) return access + "static ";
+        if (method.IsAbstract) return access + "abstract ";
+        if (method is MethodInfo { IsVirtual: true } info)
+        {
+            if (info.GetBaseDefinition().DeclaringType != info.DeclaringType)
+                return access + (info.IsFinal ? "sealed override " : "override ");
+            if (!info.IsFinal) return access + "virtual ";
+        }
+        return access;
+    }
+
+    private static string Required(MemberInfo member) =>
+        member.IsDefined(typeof(RequiredMemberAttribute)) ? "required " : "";
+
+    private static string Accessor(MethodInfo? method, bool publicProperty, string keyword)
+    {
+        if (method == null || !(method.IsPublic || method.IsFamily || method.IsFamilyOrAssembly)) return "";
+        return (publicProperty && !method.IsPublic ? "protected " : "") + keyword + "; ";
+    }
 
     internal static string TypeName(Type type, NullabilityInfo? info = null)
     {
@@ -15,7 +58,7 @@ internal sealed class ApiSignature
         string suffix = !type.IsValueType && info?.ReadState == NullabilityState.Nullable ? "?" : "";
         if (type.IsArray)
             return TypeName(type.GetElementType()!, info?.ElementType) + "[" + new string(',', type.GetArrayRank() - 1) + "]" + suffix;
-        if (type.IsGenericParameter) return type.Name + suffix;
+        if (type.IsGenericParameter) return type.Name;
         var args = type.GetGenericArguments();
         int outer = type.DeclaringType?.GetGenericArguments().Length ?? 0;
         string prefix = type.DeclaringType == null ? "" : TypeName(type.DeclaringType) + ".";
@@ -52,12 +95,25 @@ internal sealed class ApiSignature
         return text + (value is decimal ? "m" : "");
     }
 
+    private string ParameterType(ParameterInfo p)
+    {
+        var type = p.ParameterType.IsByRef ? p.ParameterType.GetElementType()! : p.ParameterType;
+        if (!type.IsGenericParameter) return TypeName(type, nullable.Create(p));
+        // NullabilityInfo also reports Nullable for an unconstrained T. Use the annotation
+        // at this use site, not the constraint on the type parameter, to distinguish T?.
+        var annotation = p.GetCustomAttribute<NullableAttribute>()?.NullableFlags.FirstOrDefault()
+            ?? p.Member.GetCustomAttribute<NullableContextAttribute>()?.Flag
+            ?? p.Member.DeclaringType?.GetCustomAttribute<NullableContextAttribute>()?.Flag;
+        return type.Name + (annotation == 2 ? "?" : "");
+    }
+
     private string Parameter(ParameterInfo p)
     {
         string modifier = p.ParameterType.IsByRef ? p.IsOut ? "out " : p.IsIn ? "in " : "ref " :
             p.IsDefined(typeof(ParamArrayAttribute)) ? "params " : "";
+        if (p.Position == 0 && p.Member.IsDefined(typeof(ExtensionAttribute))) modifier = "this " + modifier;
         string fallback = p.HasDefaultValue ? " = " + Literal(p.DefaultValue, p.ParameterType) : "";
-        return modifier + TypeName(p.ParameterType, nullable.Create(p)) + " " + p.Name + fallback;
+        return modifier + ParameterType(p) + " " + p.Name + fallback;
     }
 
     private string Parameters(ParameterInfo[] args) => string.Join(", ", args.Select(Parameter));
@@ -67,29 +123,30 @@ internal sealed class ApiSignature
         switch (member)
         {
             case ConstructorInfo c:
-                return $"{TypeName(c.DeclaringType!)}({Parameters(c.GetParameters())})";
+                return Access(c) + $"{TypeName(c.DeclaringType!)}({Parameters(c.GetParameters())})";
             case MethodInfo m:
                 string generic = m.IsGenericMethod
                     ? "<" + string.Join(", ", m.GetGenericArguments().Select(t => t.Name)) + ">" : "";
-                return (m.IsStatic ? "static " : "") + (m.ReturnType.IsByRef ? "ref " : "") +
-                    TypeName(m.ReturnType, nullable.Create(m.ReturnParameter)) + $" {m.Name}{generic}({Parameters(m.GetParameters())})";
+                return Access(m) + (m.ReturnType.IsByRef ? "ref " : "") +
+                    ParameterType(m.ReturnParameter) + $" {m.Name}{generic}({Parameters(m.GetParameters())})";
             case PropertyInfo p:
                 var args = p.GetIndexParameters();
                 string name = args.Length == 0 ? p.Name : $"this[{Parameters(args)}]";
-                string get = p.GetMethod?.IsPublic == true ? "get; " : "";
-                string set = p.SetMethod?.IsPublic != true ? "" :
-                    p.SetMethod.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit))
-                        ? "init; " : "set; ";
-                return ((p.GetMethod ?? p.SetMethod)!.IsStatic ? "static " : "") +
+                MethodInfo accessor = p.GetAccessors(true).FirstOrDefault(m => m.IsPublic) ??
+                    p.GetAccessors(true).First(m => m.IsFamily || m.IsFamilyOrAssembly);
+                string get = Accessor(p.GetMethod, accessor.IsPublic, "get");
+                bool init = p.SetMethod?.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(IsExternalInit)) == true;
+                string set = Accessor(p.SetMethod, accessor.IsPublic, init ? "init" : "set");
+                return Access(accessor) + Required(p) +
                     TypeName(p.PropertyType, nullable.Create(p)) + $" {name} {{ {get}{set}}}";
             case FieldInfo f when f.DeclaringType!.IsEnum:
                 return f.Name + " = " + Convert.ToString(f.GetRawConstantValue(), CultureInfo.InvariantCulture);
             case FieldInfo f:
-                return (f.IsLiteral ? "const " : f.IsStatic ? "static " : "") + (f.IsInitOnly ? "readonly " : "") +
+                return (f.IsPublic ? "" : "protected ") + Required(f) + (f.IsLiteral ? "const " : f.IsStatic ? "static " : "") + (f.IsInitOnly ? "readonly " : "") +
                     TypeName(f.FieldType, nullable.Create(f)) + " " + f.Name +
                     (f.IsLiteral ? " = " + Literal(f.GetRawConstantValue(), f.FieldType) : "");
             case EventInfo e:
-                return "event " + TypeName(e.EventHandlerType!, nullable.Create(e)) + " " + e.Name;
+                return Access(e.AddMethod!) + "event " + TypeName(e.EventHandlerType!, nullable.Create(e)) + " " + e.Name;
             default:
                 throw new ArgumentException("Unsupported member.");
         }

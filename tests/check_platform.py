@@ -136,7 +136,24 @@ def check_repository_guide():
             require(paths and all(Path(p).is_file() for p in paths), cell)
 
 
+def check_links(project):
+    docs = project / "docs"
+    require(docs.is_dir(), "Generated projects need their own API guides")
+    for page in [*project.glob("*.md"), *docs.glob("*.md")]:
+        require("roadmap" not in page.name and page.name != "issue-review.md", page.name)
+        text = page.read_text(encoding="utf-8")
+        for name in re.findall(r"\]\(([^)# ]+)", text):
+            if "://" not in name:
+                target = (page.parent / name).resolve()
+                require(target.is_relative_to(project.resolve()) and target.is_file(), (page.name, name))
+        if page.name == "AGENTS.md":
+            require("fresh folder" not in text, "Use the same --render directory")
+            for name in re.findall(r"docs/[\w.-]+\.md", text):
+                require((project / name).is_file(), name)
+
+
 def check_guide(project, template, extra, blank=False):
+    check_links(project)
     guide = (project / "AGENTS.md").read_text(encoding="utf-8")
     limit = {"starter": 3103, "relay": 3078, "sunpost": 3135, "skyway": 3525}[template]
     if extra:
@@ -203,7 +220,10 @@ def check_workflow(project, app, template):
         page = json.loads(line)
         require(page["ok"] and page["items"], args)
         if len(args) == 1:
-            require(Path(page["guide"]).is_file() and page["guide"].startswith("docs/"), page)
+            require(page["guide"].startswith("docs/") and (project / page["guide"]).is_file(), page)
+            if args == ["Frame2D"]:
+                require(not page["remaining"] and all(f" {name}(" in line.decode()
+                        for name in ("Rectangle", "Text", "Sprite")), page)
         output.append(line)
     # FrameDevice is present in every template. Its 3D hook requires an optional assembly.
     has_scene = (project / "lib/Engine.ThreeD.dll").exists()
@@ -212,6 +232,11 @@ def check_workflow(project, app, template):
     require(any(" RegisterScene(" in item for item in device["items"]) == has_scene, device)
     hits = cli(app, "api", "--find", "RegisterScene")
     require(("Engine.Gpu.FrameDevice.RegisterScene" in hits["items"]) == has_scene, hits)
+    for name in ("Simulation", "SystemSimulation", "GameCli", "DrawCommand", "TickTimer", "UiLayout"):
+        line = subprocess.check_output(["dotnet", app, "api", name], timeout=90)
+        require(len(line.decode()) <= 4000 and b"\\u003C" not in line and b"\\u003E" not in line, name)
+        require(json.loads(line)["declaration"].startswith("public "), name)
+        output.append(line)
     with tempfile.TemporaryDirectory() as tmp:
         def query(*args):
             return json.loads(subprocess.check_output(["dotnet", app.resolve(), *args], cwd=project, timeout=90))
@@ -223,8 +248,11 @@ def check_workflow(project, app, template):
         image = Path(row.pop("image"))
         require(combined == original, (combined, original))
         # Windows can expand a short TEMP path when the CLI computes the full name.
-        require(image.is_absolute() and image.name == "win.png" and image.samefile(Path(tmp) / "win.png"),
-                "Expected the selected case PNG in the requested directory")
+        require(image.is_absolute() and image.name == "win.png" and image.samefile(Path(tmp) / "1/win.png"),
+                "Expected the selected case PNG in the first numbered directory")
+        next_image = Path(query(*flags, "--render", tmp)["results"][0]["image"])
+        require(next_image.samefile(Path(tmp) / "2/win.png") and image.read_bytes() == next_image.read_bytes(),
+                "Repeating the same command must retain both images")
         other = Path(tmp) / "other.png"
         query("render", "--replay", "data/win.json", "--ticks", str(row["tick"]), "--out", other)
         require(image.read_bytes().startswith(b"\x89PNG") and image.read_bytes() == other.read_bytes(), template)

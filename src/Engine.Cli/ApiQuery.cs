@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Reflection;
-using Engine.Core;
+using System.Runtime.CompilerServices;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 
 namespace Engine.Cli;
 
@@ -40,21 +42,25 @@ internal static class ApiQuery
 
     private static string Simple(Type type) => type.Name.Split('`')[0];
     private static string Qualified(Type type) => type.Namespace + "." + ApiSignature.TypeName(type);
+    private static bool Visible(MethodBase? method) =>
+        method != null && (method.IsPublic || method.IsFamily || method.IsFamilyOrAssembly);
+
     private static IEnumerable<MemberInfo> Members(Type type)
     {
-        const BindingFlags flags = BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly;
-        // GetMembers also resolves nested types. A private renderer can implement an interface
-        // from a geometry library that a 2D game deliberately does not ship.
-        IEnumerable<MemberInfo> members = type.GetConstructors(flags);
-        members = members.Concat(type.GetProperties(flags)).Concat(type.GetEvents(flags))
-            .Concat(type.GetFields(flags)).Concat(type.GetMethods(flags));
+        const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static |
+            BindingFlags.Instance | BindingFlags.DeclaredOnly;
+        // Avoid resolving nested renderers whose interfaces can belong to an optional library.
+        IEnumerable<MemberInfo> members = type.GetConstructors(flags).Where(Visible);
+        members = members.Concat(type.GetProperties(flags).Where(p => Visible(p.GetMethod) || Visible(p.SetMethod)))
+            .Concat(type.GetEvents(flags).Where(e => Visible(e.AddMethod)))
+            .Concat(type.GetFields(flags).Where(f => !f.IsSpecialName && (f.IsPublic || f.IsFamily || f.IsFamilyOrAssembly)))
+            .Concat(type.GetMethods(flags).Where(m => !m.IsSpecialName && Visible(m)));
         foreach (var member in members)
         {
-            if (member is MethodInfo { IsSpecialName: true } or FieldInfo { IsSpecialName: true } ||
-                member.Name.StartsWith('<')) continue;
+            if (member.IsDefined(typeof(CompilerGeneratedAttribute)) || member.Name.StartsWith('<')) continue;
             try
             {
-                // Both discovery and signature lookup must omit an unusable overload, not its type.
+                // Exclude unusable overloads from both discovery and signature lookup.
                 if (member is MethodBase method) _ = method.GetParameters();
             }
             catch (FileNotFoundException ex) when (ex.FileName?.StartsWith("Engine.", StringComparison.Ordinal) == true)
@@ -65,6 +71,18 @@ internal static class ApiQuery
         }
     }
 
+    private static Type Receiver(MethodInfo method)
+    {
+        var type = method.GetParameters()[0].ParameterType;
+        if (type.IsByRef) type = type.GetElementType()!;
+        return type.IsGenericType ? type.GetGenericTypeDefinition() : type;
+    }
+
+    private static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    // CLI JSON only. Keep C# generic brackets readable without changing any existing command.
+    internal static string Serialize(object result) => JsonSerializer.Serialize(result, Json);
+
     internal static object Read(string? name, Dictionary<string, string> options)
     {
         int Number(string option, int fallback, int minimum)
@@ -74,11 +92,16 @@ internal static class ApiQuery
             throw new ArgumentException($"Expected {option} of at least {minimum}.");
         }
 
-        int from = Number("--from", 0, 0), limit = Number("--limit", 20, 1);
+        int from = Number("--from", 0, 0), limit = Number("--limit", int.MaxValue, 1);
         string? find = options.GetValueOrDefault("--find");
         if (find != null && name != null) throw new ArgumentException("Use api NAME or api --find TEXT separately.");
         var types = EngineTypes().Distinct().OrderBy(Qualified, StringComparer.Ordinal).ToArray();
-        string? title = null, guide = null;
+        var extensions = types.Where(t => t.IsDefined(typeof(ExtensionAttribute)))
+            .SelectMany(Members).OfType<MethodInfo>().Where(m => m.IsDefined(typeof(ExtensionAttribute)))
+            .ToLookup(Receiver);
+        IEnumerable<MemberInfo> Available(Type type) => Members(type).Concat(extensions[type]);
+
+        string? title = null, guide = null, declaration = null, baseType = null;
         IEnumerable<string> entries;
         if (name != null)
         {
@@ -95,27 +118,39 @@ internal static class ApiQuery
             var type = matches[0];
             title = Qualified(type);
             if (Guides.TryGetValue(Simple(type), out var file)) guide = "docs/" + file;
+            declaration = ApiSignature.Declaration(type);
+            if (ApiSignature.Parent(type) is { } parent)
+                baseType = Qualified(parent.IsGenericType ? parent.GetGenericTypeDefinition() : parent);
             var formatter = new ApiSignature();
-            entries = Members(type).Select(formatter.Format);
+            entries = Available(type).Select(m => (Member: m, Text: formatter.Format(m)))
+                .OrderBy(x => x.Member is ConstructorInfo ? 0 : 1)
+                .ThenBy(x => x.Member.Name, StringComparer.Ordinal)
+                .ThenBy(x => x.Text, StringComparer.Ordinal).Select(x => x.Text);
         }
         else if (find != null)
         {
             bool Match(string text) => text.Contains(find, StringComparison.OrdinalIgnoreCase);
             entries = types.Where(t => Match(Simple(t))).Select(Qualified)
-                .Concat(types.SelectMany(t => Members(t).Where(m => m is not ConstructorInfo && Match(m.Name))
-                    .Select(m => Qualified(t) + "." + m.Name))).Distinct(StringComparer.Ordinal);
+                .Concat(types.SelectMany(t => Available(t).Where(m => m is not ConstructorInfo && Match(m.Name))
+                    .Select(m => Qualified(t) + "." + m.Name))).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
         }
         else entries = types.Select(Qualified);
 
-        var all = entries.Order(StringComparer.Ordinal).ToArray();
+        var all = entries.ToArray();
         int available = Math.Max(0, all.Length - from);
-        object Page(int count) => new { ok = true, type = title, guide, from, items = all.Skip(from).Take(count),
+        object Page(int count) => new { ok = true, type = title, declaration, baseType, guide, from, items = all.Skip(from).Take(count),
             remaining = available - count };
         int size = Math.Min(available, limit);
-        // Count escaped JSON and the terminating LF. Explicit limits allow longer listings.
-        if (!options.ContainsKey("--limit"))
-            while (size > 0 && GameJson.Write(Page(size)).Length >= 4000) size--;
-        return Page(size);
+        if (options.ContainsKey("--limit")) return Page(size);
+        // Find the largest prefix fitting the actual encoded JSON plus the terminating LF.
+        int low = 0;
+        while (low < size)
+        {
+            int mid = low + (size - low + 1) / 2;
+            if (Serialize(Page(mid)).Length < 4000) low = mid;
+            else size = mid - 1;
+        }
+        return Page(low);
     }
 
     private static int Distance(string left, string right)

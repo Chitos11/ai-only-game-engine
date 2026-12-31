@@ -83,7 +83,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 output.WriteLine(diagnostics.Serialize(verification));
                 return Math.Max(images.ExitCode, result is Mismatch ? 1 : 0);
             }
-            string json = diagnostics.Serialize(result);
+            string json = args.FirstOrDefault() == "api" ? ApiQuery.Serialize(result) : diagnostics.Serialize(result);
             if (args.FirstOrDefault() is "api" or "frame" or "input" or "sound" or "perf" or "scene" or "images" or "particles" or "assets" or "collision" or "path" or "ui" or "translations" ||
                 args.FirstOrDefault() == "validate" && result is JsonObject body && body.ContainsKey("images")) output.Write(json + "\n");
             else output.WriteLine(json);
@@ -94,7 +94,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         }
         catch (ApiQuery.NameError ex)
         {
-            error.Write(GameJson.Write(ex.Details) + "\n");
+            error.Write(ApiQuery.Serialize(ex.Details) + "\n");
             return 2;
         }
         catch (GameFailure failure) when (failure.Error is SpriteImageException sprite)
@@ -260,7 +260,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     {
         "api" => "api [TYPE] lists engine types or signatures. Use api --find TEXT to search names and --from N --limit N to page.",
         "describe" => "List schemas or use describe --command NAME for one command.",
-        "verify" => "Use --checks FILE with optional --replay FILE or --cases FILE [--case NAME] with checks or observe ticks. Add --render DIR for final PNGs in a new directory.",
+        "verify" => "Use --checks FILE with optional --replay FILE or --cases FILE [--case NAME] with checks or observe ticks. Add --render DIR to save PNGs in a new numbered subdirectory each run.",
         "render" => "Save one frame to --out NEW.png after --ticks N updates.",
         "frame" => FrameQuery.Description,
         "perf" => PerfQuery.Description,
@@ -533,8 +533,9 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 options.GetValueOrDefault("--render"));
         }
         if (options.ContainsKey("--case")) throw new ArgumentException("--case requires --cases FILE.");
-        if (options.TryGetValue("--render", out var folder))
-            diagnostics.VerificationImages = new(folder, [VerificationImages.Single]);
+        using var single = options.TryGetValue("--render", out var folder)
+            ? new VerificationImages(folder, [VerificationImages.Single]) : null;
+        diagnostics.VerificationImages = single;
 
         if (options.TryGetValue("--scene-mismatch", out string? policy) &&
             (policy != "allow" || !options.ContainsKey("--replay")))
@@ -577,7 +578,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         string? reveal, string? language, string? folder)
     {
         var cases = VerificationCase<TInput>.Read(path, selected, LoadWithSeed != null, Sounds?.Names);
-        var images = folder == null ? null : new VerificationImages(folder, cases.Select(c => c.Name));
+        using var images = folder == null ? null : new VerificationImages(folder, cases.Select(c => c.Name));
         var results = new JsonObject[cases.Length];
         int failed = 0, exitCode = 0;
         for (int i = 0; i < cases.Length; i++)

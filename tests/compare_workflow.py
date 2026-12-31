@@ -33,7 +33,7 @@ internal static class DescribeCollision
 """
 
 
-def exercise(tool, project, combined):
+def exercise(tool, project, combined, repetitions):
     subprocess.run(["dotnet", tool, "new", "--name", "Game", "--template", "starter", "--out", project],
                    check=True, stdout=subprocess.DEVNULL)
     game = project / "Demo.cs"
@@ -50,23 +50,32 @@ def exercise(tool, project, combined):
         return json.loads(result.stdout.splitlines()[-1])
 
     flags = ["verify", "--cases", "data/cases.json", "--case", "step"]
-    check = run(*flags, *(["--render", "out"] if combined else []))
-    row, = check["results"]
-    if row["tick"] != 1 or row["observations"][-1]["state"]["x"] != 2:
-        raise RuntimeError("Unexpected final position")
+    images = []
+    for i in range(1, repetitions + 1):
+        check = run(*flags, *(["--render", "out"] if combined else []))
+        row, = check["results"]
+        if row["tick"] != 1 or row["observations"][-1]["state"]["x"] != 2:
+            raise RuntimeError("Unexpected final position")
+        if combined:
+            path = Path(row["image"])
+            if not path.samefile(project / "out" / str(i) / "step.png"):
+                raise RuntimeError("Unexpected output folder")
+        else:
+            target = "out/step.png" if i == 1 else f"out/step{i}.png"
+            path = Path(run("render", "--ticks", "1", "--replay", "data/win.json", "--out", target)["image"])
+        images.append(path)
     if combined:
-        path = row["image"]
         methods = run("api", "CollisionSpace2D", "--limit", "500")
         if methods["remaining"]:
             raise RuntimeError("Truncated API")
     else:
-        path = run("render", "--ticks", "1", "--replay", "data/win.json", "--out", "out/step.png")["image"]
         (project / "Probe.cs").write_text(PROBE)
         methods = run()
     if "RegisterTiles" not in str(methods):
         raise RuntimeError("Missing collision API")
-    print(json.dumps(dict(version=project.name, commands=len(calls), chars=sum(c["chars"] for c in calls), calls=calls)))
-    return Path(path).read_bytes()
+    print(json.dumps(dict(version=project.name, checks=repetitions, commands=len(calls),
+                          chars=sum(c["chars"] for c in calls), calls=calls)))
+    return [path.read_bytes() for path in images]
 
 
 def main():
@@ -74,11 +83,12 @@ def main():
     args.add_argument("old", type=Path)
     args.add_argument("new", type=Path)
     pair = args.parse_args()
-    with tempfile.TemporaryDirectory() as directory:
-        before = exercise(pair.old.resolve(), Path(directory) / "old", False)
-        after = exercise(pair.new.resolve(), Path(directory) / "new", True)
-        if not before.startswith(b"\x89PNG") or after != before:
-            raise RuntimeError("Images differ")
+    for repetitions in (1, 3):
+        with tempfile.TemporaryDirectory() as directory:
+            before = exercise(pair.old.resolve(), Path(directory) / "old", False, repetitions)
+            after = exercise(pair.new.resolve(), Path(directory) / "new", True, repetitions)
+            if not all(image.startswith(b"\x89PNG") for image in before) or after != before:
+                raise RuntimeError("Images differ")
 
 
 if __name__ == "__main__":

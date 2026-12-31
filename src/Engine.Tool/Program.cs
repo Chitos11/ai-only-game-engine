@@ -59,6 +59,18 @@ internal static class Program
         }
     }
 
+    private static void CopyGuides(string staging)
+    {
+        string docs = Directory.CreateDirectory(Path.Combine(staging, "docs")).FullName;
+        foreach (string file in Directory.EnumerateFiles(Path.Combine(Root, "docs"), "*.md"))
+        {
+            string text = File.ReadAllText(file).Replace("](../assets/fonts/", "](../data/fonts/");
+            // The repository's keyboard test is outside a generated project.
+            text = Regex.Replace(text, @" and \[[^\]]+\]\(\.\./tests/[^)]+\)", "");
+            File.WriteAllText(Path.Combine(docs, Path.GetFileName(file)), text.ReplaceLineEndings("\n"));
+        }
+    }
+
     private static void Generate(string name, string template, string destination, bool action2d)
     {
         destination = Path.TrimEndingDirectorySeparator(destination);
@@ -98,11 +110,15 @@ internal static class Program
                 string[] libraries = ["Engine.Audio",
                     "NAudio.Core", "NAudio.Midi", "NAudio.WinMM", "NAudio.Vorbis", "System.Numerics.Tensors"];
                 foreach (string library in libraries) CopyLibrary(library, windows: true);
-                foreach (var file in new[] { "ACTION2D.md", "ACTION2D-NOTICES.txt" })
-                    File.Copy(Path.Combine(Root, file), Path.Combine(staging, file));
+                const string notices = "ACTION2D-NOTICES.txt";
+                File.Copy(Path.Combine(Root, notices), Path.Combine(staging, notices));
+                var action = File.ReadAllText(Path.Combine(Root, "ACTION2D.md"))
+                    .Replace("](scenes.md)", "](docs/scenes.md)").Replace("](saves.md)", "](docs/saves.md)");
+                File.WriteAllText(Path.Combine(staging, "ACTION2D.md"), action.ReplaceLineEndings("\n"));
             }
             File.Copy(Path.Combine(Root, "LICENSE"), Path.Combine(staging, "ENGINE-LICENSE.txt"));
             File.Copy(Path.Combine(Root, "REPORTING.md"), Path.Combine(staging, "REPORTING.md"));
+            CopyGuides(staging);
             foreach (string path in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
             {
                 string target = Path.Combine(staging, Path.GetRelativePath(source, path));
@@ -191,7 +207,7 @@ internal static class Program
     private static string Instructions(string template) => $$"""
         # Edit and check (.NET 10)
 
-        dotnet run builds changes. No separate build. For PNGs use a fresh folder each run.
+        dotnet run builds changes. No separate build. Repeat --render out for new PNGs in out/1, out/2 and so on.
 
             dotnet run -- verify --cases data/cases.json
             dotnet run -- verify --cases data/cases.json --render out
