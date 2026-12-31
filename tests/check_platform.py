@@ -221,7 +221,10 @@ def check_workflow(project, app, template):
         combined = query(*flags, "--render", tmp)
         row, = combined["results"]
         image = Path(row.pop("image"))
-        require(combined == original and image == Path(tmp) / "win.png", combined)
+        require(combined == original, (combined, original))
+        # Windows can expand a short TEMP path when the CLI computes the full name.
+        require(image.is_absolute() and image.name == "win.png" and image.samefile(Path(tmp) / "win.png"),
+                "Expected the selected case PNG in the requested directory")
         other = Path(tmp) / "other.png"
         query("render", "--replay", "data/win.json", "--ticks", str(row["tick"]), "--out", other)
         require(image.read_bytes().startswith(b"\x89PNG") and image.read_bytes() == other.read_bytes(), template)
