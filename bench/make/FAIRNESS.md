@@ -1,6 +1,6 @@
 # 새 게임 3종의 판정 근거
 
-양쪽에 같은 기획서와 연결 안내를 준다. 각 행에서 수치와 금지를 문장 순서로 풀어 썼다. 마지막 칸은 두 엔진에서 각각 첫 정답의 한 부분만 바꾸는 오답 이름이다. 예를 들어 `A7-short`는 39박, `A7-long`은 400박을 쉬게 한다. CI는 각 오답에서 해당 행 하나만 실패하는지 확인한다. 매번 12개 항목을 모두 검사한다.
+양쪽에 같은 기획서와 연결 안내를 준다. 각 행에서 수치와 금지를 문장 순서로 풀어 썼다. 마지막 칸은 두 엔진에서 각각 첫 정답의 한 부분만 바꾸는 오답 이름이다. 예를 들어 `A7-short`는 39박, `A7-long`은 400박을 쉬게 한다. CI는 각 오답에서 예상한 항목만 실패하는지 확인한다. 종탑의 A1 속도 오답은 A1과 A2, 그 밖의 오답은 해당 행 하나만 실패해야 한다. 매번 12개 항목을 모두 검사한다.
 
 우리 엔진은 30Hz의 `Simulation<Input>`, `GameCli`, `SdlWindow`, `Frame2D`와 기본 글꼴이 있는 독립 프로젝트다. 게임 안에서 별도 월드를 구성하면 [2D 충돌](../../docs/collision-2d.md), [경로 탐색](../../docs/pathfinding.md), [3D 충돌](../../docs/collision-3d.md)을 쓸 수 있다. 고도는 30Hz 물리 프레임, 씬과 노드를 쓴다. 표의 기능은 선택지다. 전투 간격, 가격표, 경제 규칙 등 두 엔진에 전용 기능이 없는 계산은 각 게임의 상태로 처리한다.
 
@@ -8,10 +8,10 @@
 
 |항목|지시문의 수치와 금지, 시험 경계|우리 엔진|Godot|두 엔진에서 따로 실행하는 오답|
 |---|---|---|---|---|
-|[A1]|8방향 초당 148, 대각선 정규화. 30박 뒤 오차 6 이내|ControlState, TwoD 이동|Input, Vector2|A1 A1-diagonal|
-|[A2]|x 40~760, y 40~440, 기둥 x 400~440·y 180~300. 네 방향에서 경계 1 이내로 멈춤. 구르는 8박 모두 벽과 기둥 통과 금지. 사람과 적은 통과. 공격과 시야의 차폐는 A3·A7에서 판정|CollisionSpace2D, 충돌 필터|StaticBody2D, move_and_collide|A2 A2-pillar A2-contact A2-roll A2-roll-wall|
+|[A1]|8방향 초당 148, 대각선 정규화. 30박 뒤 오차 6 이내. 속도 120인 A1 오답은 15박에 74 대신 60만 움직여 A2도 실패한다. 대각선만 느린 오답은 A1만 실패한다|ControlState, TwoD 이동|Input, Vector2|A1 A1-diagonal|
+|[A2]|x 40~760, y 40~440, 기둥 x 400~440·y 180~300. 네 방향에서 경계 1 이내로 멈춤. 벽과 기둥의 각 면에서 멀어지는 8경로와 기둥 왼쪽 면을 따라가는 1경로는 15박 뒤 목적지와 오차 6 이내. 구르는 8박 모두 벽과 기둥 통과 금지. 사람과 적은 통과. 공격과 시야의 차폐는 A3·A7에서 판정|CollisionSpace2D, 충돌 필터|StaticBody2D, move_and_collide|A2 A2-pillar A2-contact A2-roll A2-roll-wall A2-stuck|
 |[A3]|첫 박과 14박 간격으로 거리 78까지 2씩, 79와 가린 적 제외. 여럿 동시 타격. 버튼을 떼어도 15박에 재사용. 죽은 적은 체력 0으로 순서와 위치 유지. 죽은 박부터 집게 공격과 외눈 예고·발사 금지|TwoD 겹침·선분 검사, Tick|Area2D, Geometry2D|A3 A3-all A3-sight A3-reuse A3-release A3-dead A3-claw A3-eye A3-warning|
-|[A4]|누른 박부터 8박, 초당 380, 오차 3. 처음 오른쪽, 현재·마지막 방향 고정. 16박 대기 후 25박째 재개|ControlState, Tick|Input, 물리 프레임|A4 A4-duration A4-speed A4-facing|
+|[A4]|누른 박부터 8박, 초당 380, 오차 3. 처음 오른쪽, 현재·마지막 방향 고정. 계속 누르면 16박 대기 후 처음 누른 박부터 25박째 재개|ControlState, Tick|Input, 물리 프레임|A4 A4-duration A4-speed A4-facing|
 |[A5]|구르는 동안 집게와 탄환 모두 무효. 같은 박의 두 발도 한 번만, 피격 후 31박 보호하고 다음 박 재피격|TwoD 접촉과 Tick|Area2D, 물리 프레임|A5 A5-roll A5-shield A5-once|
 |[A6]|46에서 2 피해, 49·50에서 첫 박 무피해. 직선 추격 초당 82±3. (300,240)에서 (510,240)까지 기둥을 돌아 150박 안에 명중|Pathfinder2D, PathWalk2D, 시야 검사|AStar2D, RayCast2D|A6 A6-reach A6-hit|
 |[A7]|외눈 고정, 390과 391 구분. 29박 예고 후 30박 발사. 예고 중 390 밖으로 나가도 시야가 트이면 발사. 발사 전에 가리면 취소, 미리 옆으로 피하고 멈추면 원래 방향으로 발사. 40박 쉬고 71박째 다시 예고|CollisionSpace2D 선분 검사, Tick|RayCast2D, 물리 프레임|A7 A7-still A7-timer A7-cancel A7-aim A7-short A7-long A7-range|
@@ -50,7 +50,7 @@
 |[L2]|초속 8, 중력 20, 공중 재점프 금지. 점프 후 1·2·3박에 다시 누른 궤적을 같은 게임의 한 번 뛴 궤적과 비교. 정점 1.4~1.8, 21박까지 공중, 22~26박에 높이 오차 0.05로 착지|CollisionSpace3D, Contact3D.Down|CharacterBody3D, move_and_slide|L2 L2-gravity L2-double L2-early|
 |[L3]|첫 박만 유지하면 이후 위 속도 최대 3. 정점 0.2 초과 0.7 이하, 계속 유지하면 1.4 이상|ThreeD 이동과 속도 제한|velocity.y 제한|L3|
 |[L4]|두 땅의 x -6~4·10~18, z ±4와 정사각형 반폭 1을 발 중심으로 판정. 높이 0에서 하강 착지만, 아래에서 올라서기 금지. 걸어 나간 뒤 1~3박까지 점프, 4박은 금지|Box3D, CollisionSpace3D, Tick|BoxShape3D, 물리 프레임|L4 L4-late L4-land L4-width L4-platform L4-below|
-|[L5]|z=-2 발판이 5~9를 초당 3으로 왕복. 40/41·80/81박 방향 전환. 중심에서 0, 0.5, 0.9에 탑승. 매 박 중심 오차 0.12, 승객 상대 오차 0.15|ThreeD 이동량 합성|AnimatableBody3D, 이동량 합성|L5 L5-speed L5-carry L5-edge|
+|[L5]|z=-2 발판이 5~9를 초당 3으로 왕복. 40/41·80/81박 방향 전환. 중심에서 0, 0.5, 0.9에 탑승. 매 박 중심 오차 0.12. 발판과 땅에 동시에 닿는 박에는 어느 쪽에 서도 됨. 땅과 겹치지 않을 때 가만있는 승객의 상대 오차 0.15, 겹치는 위치는 검사하지 않음|ThreeD 이동량 합성|AnimatableBody3D, 이동량 합성|L5 L5-speed L5-carry L5-edge|
 |[L6]|북은 (7,0,2)에서 시작. 이동 뒤 수평 거리 12/12.01과 선택 뒤 초과 시 해제|ThreeD 수평 거리와 입력|Vector3, Input|L6 L6-release|
 |[L7]|x=2의 z ±1 가림막에 시선이 닿으면 거부, 1.01은 통과. 오른쪽에서 선택 허용, 이동 중 가려지면 해제|ThreeD 선분 검사와 필터|RayCast3D, 충돌 마스크|L7 L7-right L7-release|
 |[L8]|선택한 박까지 정지. 다음 박부터 초당 ±3, 2~4로 제한. 끝 오차 0.02, 중간 0.11, 승객 상대 오차 0.15|CollisionSpace3D와 이동량|AnimatableBody3D|L8 L8-early L8-limit L8-carry|

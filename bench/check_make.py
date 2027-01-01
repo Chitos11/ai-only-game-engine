@@ -39,6 +39,28 @@ class Contracts(unittest.TestCase):
         self.assertEqual(len(TASKS), 20)
         self.assertEqual(plan("full")["tasks"], {t: p["tasks"][t] for t in TASKS})
 
+    def test_shared_plan(self):
+        full, shared = plan("m4-full"), plan("shared")
+        tasks = {t: ["engine", "godot"] for t in TASKS if t.startswith("shared-")}
+        self.assertEqual(len(tasks), 8)
+        self.assertEqual(shared["tasks"], tasks)
+        self.assertEqual((shared["model"], shared["reasoning"]), ("", ""))
+        self.assertEqual(shared["seed"], full["seed"])
+        self.assertEqual(shared["repeats"], 3)
+        jobs = schedule(shared, preview=True)
+        self.assertEqual(len({job["id"] for job in jobs}), 16 * shared["repeats"])
+        self.assertEqual(shared["max_attempts"], 2 * len(jobs))
+        for task in tasks:
+            self.assertEqual(shared.get("timeouts", {}).get(task, shared["timeout"]),
+                             full["timeouts"].get(task, full["timeout"]))
+
+    def test_shared_manuals(self):
+        from measure import use_m4_manuals
+        shared = [t for t in TASKS if t.startswith("shared-")]
+        self.assertTrue(use_m4_manuals(shared))
+        for name in ("trial", "full", "make-trial", "m4-full"):
+            self.assertEqual(use_m4_manuals(plan(name)["tasks"]), name in ("make-trial", "m4-full"))
+
     def test_grading_limits(self):
         from grade import build_game, suite
         from unittest.mock import Mock
@@ -165,7 +187,7 @@ class Contracts(unittest.TestCase):
         from make_games import rules, suite, mutation
         table = (HERE / "make/FAIRNESS.md").read_text()
         for task, required in {
-            "make-arena": "A2-roll A2-roll-wall A3-claw A3-eye A3-warning "
+            "make-arena": "A2-roll A2-roll-wall A2-stuck A3-claw A3-eye A3-warning "
                           "A3-release A3-dead A7-short A7-long A7-aim A8-pillar A8-life A5-roll A5-shield "
                           "A7-range A8-person A8-cover A8-border A9-clear A10-wake A11-walk",
             "make-loft": "L2-early L11-speed L11-thread L7-right L4-below L5-edge",
@@ -217,6 +239,32 @@ class Contracts(unittest.TestCase):
         frames[30] = dict(shots=0, hp=20)
         self.assertFalse(flight.passes(frames))
         self.assertIn(5.9, [c.start["x"] for c in rules("make-loft")["L5"]])
+
+    def test_contact_and_hold_prompts(self):
+        arena = prompt("make-arena", "engine")
+        loft = prompt("make-loft", "engine")
+        self.assertIn("면에서 멀어지거나 면을 따라", arena)
+        self.assertIn("계속 누르면 처음 누른 박부터 25박째", arena)
+        self.assertIn("어느 쪽에 서도 돼", loft)
+        self.assertIn("땅과 겹치지 않을 때", loft)
+
+    def test_arena_leaves_contact(self):
+        from make_games import rules
+        cases = {(c.start["x"], c.start["y"], c.steps[0]["dx"], c.steps[0]["dy"]): c
+                 for c in rules("make-arena")["A2"] if len(c.steps) == 15}
+        for x, y, dx, dy in ((400, 240, -1, 0), (400, 240, 0, -1), (440, 240, 1, 0),
+                             (420, 180, 0, -1), (420, 300, 0, 1), (40, 130, 1, 0),
+                             (760, 140, -1, 0), (300, 40, 0, 1), (300, 440, 0, -1)):
+            with self.subTest(start=(x, y), direction=(dx, dy)):
+                case = cases[x, y, dx, dy]
+                self.assertEqual(case.steps, [dict(dx=dx, dy=dy)] * 15)
+                frames = [dict(x=x + dx * 148 * i / 30, y=y + dy * 148 * i / 30) for i in range(1, 16)]
+                self.assertTrue(case.passes(frames))
+                self.assertFalse(case.passes([dict(x=x, y=y)] * 15))
+                frames[-1]["x"] += 6
+                self.assertTrue(case.passes(frames))
+                frames[-1]["y"] += 1
+                self.assertFalse(case.passes(frames))
 
     def test_frame_names(self):
         from make_games import read_frame
@@ -281,6 +329,9 @@ class Calibration(unittest.TestCase):
                             (folder / name).write_text(data)
                         command = compile_game(judge, seed, folder, engine)
                         wanted = list(checks) if label == "blank" else [label.split("-")[0]] if label in faults else []
+                        # At speed 120 the A1 mutant also misses the new half-second A2 target by 14.
+                        if task == "make-arena" and label == "A1":
+                            wanted = ["A1", "A2"]
                         repeat = 1 if wanted else 10
                         for _ in range(repeat):
                             failed, counts = play(judge, seed, folder, task, engine, command, 10)

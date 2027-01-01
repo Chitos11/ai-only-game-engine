@@ -28,6 +28,11 @@ def probes():
         return Case(room(x, y), walk(dx, dy, 40),
                     lambda f: near(f[-1], *stop, 1) and all(clear(s) for s in f))
 
+    def leave(x, y, dx, dy):
+        # A cardinal half-second walk starts exactly on a wall or pillar face.
+        return Case(room(x, y), walk(dx, dy, 15),
+                    lambda f: near(f[-1], x + dx * 74, y + dy * 74, 6))
+
     def clear(p):
         x, y = p["x"], p["y"]
         return number(x) and number(y) and 40 <= x <= 760 and 40 <= y <= 440 and not (400 < x < 440 and 180 < y < 300)
@@ -102,6 +107,9 @@ def probes():
                wall(600, 100, 0, -1, (600, 40)), wall(200, 350, 0, 1, (200, 440)),
                wall(300, 240, 1, 0, (400, 240)), wall(420, 340, 0, -1, (420, 300)),
                wall(520, 240, -1, 0, (440, 240)), wall(420, 100, 0, 1, (420, 180)),
+               leave(400, 240, -1, 0), leave(400, 240, 0, -1), leave(440, 240, 1, 0),
+               leave(420, 180, 0, -1), leave(420, 300, 0, 1), leave(40, 130, 1, 0),
+               leave(760, 140, -1, 0), leave(300, 40, 0, 1), leave(300, 440, 0, -1),
                Case(room(130, 120, enemy(170, 120)), walk(1, 0, 15), lambda f: f[-1]["x"] > 180),
                roll_barrier(360, 240, 1, 0, lambda s: s["x"] <= 400),
                roll_barrier(480, 240, -1, 0, lambda s: s["x"] >= 440),
@@ -220,6 +228,8 @@ def faults(engine):
                       else ('e.hp > 0 and e.get("timer",0) > 0: count', 'e.get("timer",0) > 0: count'),
         "A2-pillar": ("q.X = p.X <= 400 ? 400 : 440", "q.X = p.X <= 400 ? 410 : 440") if cs
                      else ("q.x = 400 if", "q.x = 410 if"),
+        "A2-stuck": ("p = q;", "if (p.X != 400 || p.Y < 180 || p.Y > 300) p = q;") if cs
+                    else ("    p = q", "    if p.x != 400 or p.y < 180 or p.y > 300: p = q"),
         "A2-contact": ("p = q;", "if (!enemies.Any(e => V.Distance(e.At,q) < 3)) p = q;") if cs
                       else ("    p = q", "    if not enemies.any(func(e): return Vector2(e.x,e.y).distance_to(q) < 3): p = q"),
         "A3-all": ("foreach (var e in enemies)", "foreach (var e in enemies.Take(1))") if cs

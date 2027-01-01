@@ -21,7 +21,7 @@ from isolation import Assets, Judge, check_tree
 from preflight import PreflightError, preflight, service_check
 from processes import Session
 from records import counters
-from results import VALID, save, total
+from results import SHARED, VALID, save, total
 from run import fingerprint, measure
 
 FIELDS = {"tool", "model", "reasoning", "tasks", "repeats", "seed", "max_attempts",
@@ -37,6 +37,12 @@ def positive(n):
 GAME_LABELS = set("""sequence cosmetics particles dash speed held normal stationary
 carry landing wall exit jump below legacy inventory restore fast reverse forward free
 night exchange valid cycle missing self type multiple location""".split())
+
+
+def use_m4_manuals(tasks):
+    # Keep the shared-only rerun on the same manuals as the full M4 batch.
+    names = set(tasks)
+    return bool(names.intersection(MAKE)) or names == set(SHARED)
 
 
 def schedule(plan, preview=False):
@@ -322,7 +328,7 @@ def main():
             nonlocal assets, loaded
             if assets is None:
                 assets = stack.enter_context(Assets())
-            if not loaded and set(plan["tasks"]).intersection(MAKE):
+            if not loaded and use_m4_manuals(plan["tasks"]):
                 from manuals import prepare as manuals
                 manuals(assets, Session(540), folder)
                 loaded = True
