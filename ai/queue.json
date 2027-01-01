@@ -2,13 +2,13 @@
   "format": 1,
   "current": {
     "id": "M4-8e",
-    "status": "ready",
+    "status": "needs_user",
     "round": 1,
     "task": "ai/tasks/M4-8e.md",
-    "review": null,
+    "review": "ai/reviews/M4-8e.md",
     "branch": "engine/M4-8e",
     "base_commit": "b307e549ac2111fce60db1b02a208503e5885dbe",
-    "question": null
+    "question": "M4-8e는 승인했다(병합하고 m4-complete 태그를 만들 것). M4가 끝났다. 다음 순서를 사용자가 정한다: 3D 기본 → Android → 나머지 3D(제안), M5 전체 → M6, Android 먼저."
   },
   "next": [],
   "keep_branches": ["engine/M1-2b", "engine/M2-1"],
@@ -32,6 +32,11 @@
       "name": "m3-complete",
       "commit": "9d0b103a38c5e0ddee76429a69577cc5c6d23d71",
       "message": "M3 complete: prefabs, images, animation, scene lists, music, asset checks and live editing"
+    },
+    {
+      "name": "m4-complete",
+      "commit": "2ba7e3eba0a116d71233cad006bd6868b91240d5",
+      "message": "M4 complete: 2D and 3D collision, UI, localization, timers, particles, pathfinding, three games and the Godot comparison"
     }
   ],
   "accepted": [
@@ -294,6 +299,10 @@
     {
       "id": "M4-8d",
       "commit": "b307e549ac2111fce60db1b02a208503e5885dbe"
+    },
+    {
+      "id": "M4-8e",
+      "commit": "2ba7e3eba0a116d71233cad006bd6868b91240d5"
     }
   ]
 }
