@@ -259,7 +259,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     private static string Usage(string command) => command switch
     {
         "api" => "api [TYPE] lists engine types or signatures. Use api --find TEXT to search names and --from N --limit N to page.",
-        "describe" => "List schemas or use describe --command NAME for one command.",
+        "overview" => "Start with files, input, state and checks. Use --full true for all details.",
+        "describe" => "List schemas, repeat --section NAME or use --command NAME for one command.",
         "verify" => "Use --checks FILE with optional --replay FILE or --cases FILE [--case NAME] with checks or observe ticks. Add --render DIR to save PNGs in a new numbered subdirectory each run.",
         "render" => "Save one frame to --out NEW.png after --ticks N updates.",
         "frame" => FrameQuery.Description,
@@ -290,7 +291,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     {
         var commands = new Dictionary<string, string[]>
         {
-            ["describe"] = ["--command"],
+            ["overview"] = ["--scene", "--full"],
+            ["describe"] = ["--command", "--section"],
             ["api"] = ["--find", "--from", "--limit"],
             ["report"] = ["--out", "--scene", "--replay", "--checks", "--entity", "--ticks"],
             ["verify"] = ["--scene", "--replay", "--checks", "--entity", "--cases", "--case", "--render"],
@@ -389,14 +391,15 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             string[] optional = ["inspect", "snapshot", "trace", "diff", "collision", "path", "ui", "translations",
                 "input", "images", "sound", "particles", "frame", "render", "play", "capture"];
             var disabled = optional.Where(name => !commands.ContainsKey(name)).ToDictionary(name => name, DisabledReason);
-            return new { ok = true, commands, disabled, assets = AssetQuery.Description(Ui?.Languages != null, Particles != null), audio = audioHelp, support = IssueReport.Support, defaultScene = DefaultScene,
-                perf = PerfQuery.Description,
-                cases = "verify --cases FILE [--case NAME] checks and observes independent replays in one invocation.",
-                workflow = commands.ContainsKey("trace")
-                    ? "Before editing, run trace --replay FILE --out before.jsonl. " +
-                      "After editing, run diff --before before.jsonl --replay FILE. " +
-                      "To compare files, run diff --before A --after B."
-                    : null,
+            return new { ok = true, commands, disabled, assets = AssetQuery.Description(Ui?.Languages != null, Particles != null), audio = new
+                {
+                    audioHelp.enabled, music = "WAV or Ogg Vorbis in sounds.json.",
+                    export = "sound --out NEW.wav", verify = "Check music by name or null."
+                },
+                support = IssueReport.Support, defaultScene = DefaultScene,
+                perf = "CPU timings and allocations after warmup. See describe --section perf.",
+                cases = "verify --cases FILE [--case NAME]",
+                workflow = commands.ContainsKey("trace") ? "Start with overview. Compare changes with trace and diff." : null,
                 replay = new { formats = new[] { 1, 2 }, recordFormat = 2, sceneMismatch = "--scene-mismatch allow",
                     seed = LoadWithSeed == null ? null : new { minimum = 0, maximum = RandomStreams.MaxSeed, defaultValue = 0 } },
                 renderers, captureRequires = commands.ContainsKey("capture") ? "--out FILE.png" : null };
@@ -409,6 +412,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         // Unsupported hosts still provide a specific diagnostic for an explicit request.
         if (command == "play" && !allowed.Contains("--watch")) allowed = [.. allowed, "--watch"];
         var options = new Dictionary<string, string>();
+        var sections = new List<string>();
         for (int i = apiName == null ? 1 : 2; i < args.Length; i += 2)
         {
             string key = args[i];
@@ -418,10 +422,17 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             if (i + 1 == args.Length || key != "--text" && (args[i + 1].StartsWith("--", StringComparison.Ordinal) ||
                 string.IsNullOrWhiteSpace(args[i + 1])))
                 throw new ArgumentException($"Missing value for {key}.{Choices()}");
+            if (key == "--section")
+            {
+                sections.Add(args[i + 1]);
+                continue;
+            }
             if (!options.TryAdd(key, args[i + 1])) throw new ArgumentException($"Duplicate option '{key}'.{Choices()}");
         }
 
         if (command == "api") return ApiQuery.Read(apiName, options);
+        if (sections.Count > 0 && options.ContainsKey("--command"))
+            throw new ArgumentException("Use --command or --section, not both.");
         if (options.TryGetValue("--command", out var target))
             return new { ok = true, command = target, options = Flags(target), description = Usage(target) };
 
@@ -486,7 +497,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 scene = SceneType == null ? registry?.DescribeScene() : GameJson.Schema(SceneType),
                 replay = Replay<TInput>.Schema(), checks = Checks.Schema(Sounds?.Names),
                 cases = VerificationCase<TInput>.Schema(LoadWithSeed != null, Sounds?.Names) };
-            if (Window?.Name != "sdl" && !CanDraw && Controls == null && Sounds == null && Images == null && Particles == null && LoadSceneText == null)
+            if (sections.Count == 0 && Window?.Name != "sdl" && !CanDraw && Controls == null && Sounds == null && Images == null && Particles == null && LoadSceneText == null)
                 return description;
             var result = JsonObject.Create(GameJson.ToElement(description))!;
             if (Window?.Name == "sdl") result["drive"] = WindowDrive.Schema();
@@ -497,7 +508,17 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             if (Particles != null) result["particles"] = JsonObject.Create(GameJson.ToElement(ParticleProfile.Description));
             if (Images != null) result["images"] = ImageProfile.Schema();
             if (Sounds != null) result["sounds"] = SoundFiles.Schema(Sounds.Names);
-            return result;
+            if (sections.Count == 0) return result;
+
+            var subset = new JsonObject { ["ok"] = true };
+            foreach (string name in sections.Distinct(StringComparer.Ordinal))
+            {
+                if (name == "ok" || !result.TryGetPropertyValue(name, out var section))
+                    throw new ArgumentException($"Unknown section '{name}'. Available sections: " +
+                        string.Join(", ", result.Select(pair => pair.Key).Where(key => key != "ok")) + ".");
+                subset[name] = section?.DeepClone();
+            }
+            return subset;
         }
 
         if (Particles?.Images != null && Particles.Images != Images)
@@ -713,6 +734,9 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
 
         try
         {
+            if (command == "overview")
+                return OverviewQuery.Read<TInput>(scene, options, game, Inspect(game, null), CanRender,
+                    LoadWithSeed != null, Sounds?.Names);
             var initial = watch?.Metadata ?? (hash == null ? null : ReplayMetadata.Capture(game, hash));
             if (recorded != null) diagnostics.CheckGame(recorded, initial!);
             var result = RunGame(game, command, options, replay?.Inputs ?? test?.Inputs ?? [], initial, diagnostics, before,

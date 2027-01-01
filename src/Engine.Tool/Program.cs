@@ -206,15 +206,18 @@ internal static class Program
 
     private static string Instructions(string template) => $$"""
         # Edit and check (.NET 10)
+        For a small edit, read only this section. Run overview, edit, then verify.
+        On failure read the first mismatch, then the format. Each run builds.
 
-        dotnet run builds changes. No separate build. Repeat --render out for new PNGs in out/1, out/2 and so on.
-
+            dotnet run -- overview
             dotnet run -- verify --cases data/cases.json
-            dotnet run -- verify --cases data/cases.json --render out
+            dotnet run -- describe --section checks
 
-        Check the engine before writing your own. Look up signatures like this.
+        ## New features
+        Check built-ins first. For PNGs, look for render in overview.
 
             dotnet run -- api Frame2D
+            dotnet run -- verify --cases data/cases.json --render out
 
         | Built in | Purpose | Query |
         |---|---|---|
@@ -235,8 +238,9 @@ internal static class Program
         }
         ```
 
-        Append {"name":"start","replay":"data/win.json","observe":[0,1]} to data/cases.json.
-        Reset World in Load. Avoid static state and shared files. Use --case start to check leaks.
+        See `describe --section cases` to add {"name":"start","replay":"data/win.json","observe":[0,1]}.
+        Reset World in Load. Avoid static state and shared files. Diagnose leaks with --case NAME.
+        Repeat --render out for out/1, out/2, etc.
         Set GameCli.Ui for button layout (docs/ui.md).
         {{(template == "skyway" ? "Set GameCli.Collision for contacts (docs/collision-3d.md)." : "Set GameCli.Collision for contacts (docs/collision-2d.md).")}}
         Edit data/input.json and data/fonts.json. Filter frames by --entity ID or --name NAME.

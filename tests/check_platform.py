@@ -16,7 +16,7 @@ GAMES = {
     "Sunpost": {"win": (410, "delivered"), "fall": (103, "fell")},
     "Skyway": {"win": (380, "won"), "fall": (87, "fell")},
 }
-COMMANDS = {"api", "describe", "validate", "assets", "scene", "run", "verify", "inspect", "snapshot", "trace", "diff", "report", "frame", "input", "perf"}
+COMMANDS = {"api", "overview", "describe", "validate", "assets", "scene", "run", "verify", "inspect", "snapshot", "trace", "diff", "report", "frame", "input", "perf"}
 
 
 def require(condition, message):
@@ -189,7 +189,13 @@ def check_guide(project, template, extra, blank=False):
     perf = "--ticks 30" if blank else "--replay data/win.json"
     require(f"dotnet run -c Release -- perf {perf}".split() in commands, "Missing Release CPU example")
     require(heading and "EngineHeadless=false" in windows and "mktemp" not in linux, template)
-    require(commands and commands[0] == "dotnet run -- verify --cases data/cases.json".split(), commands)
+    basic, separator, features = linux.partition("## New features")
+    require(separator and "small edit" in basic and "| Built in |" in features, guide)
+    quick = [shlex.split(line) for line in basic.splitlines() if line.startswith("    dotnet ")]
+    require(quick == [c.split() for c in ("dotnet run -- overview",
+                                         "dotnet run -- verify --cases data/cases.json",
+                                         "dotnet run -- describe --section checks")], quick)
+    require(commands[:3] == quick, commands)
     require("dotnet run -- verify --cases data/cases.json --render out".split() in commands, commands)
     expected = COMMANDS | ({"sound"} if template != "starter" else {"images"})
     expected.add("render")
@@ -209,6 +215,26 @@ def check_guide(project, template, extra, blank=False):
 
 def check_workflow(project, app, template):
     """Check the live game's own API, then render the final tick through both commands."""
+    def query(*args):
+        raw = subprocess.check_output(["dotnet", app.resolve(), *args], cwd=project, timeout=90).decode()
+        if args == ("overview",):
+            require(len(raw) <= 3000, (template, len(raw)))
+        result = json.loads(raw)
+        require(result["ok"], result)
+        return result
+
+    info = query("overview")
+    full = query("describe")
+    require("truncated" not in info and info["tick"] == 0 and
+            info["state"] == query("run", "--ticks", "0")["state"], info)
+    require(info["input"] == full["input"] and "Program.cs" in info["sources"], info)
+    require("data/win.json" in info["replays"] and "data/checks.json" in info["checks"], info)
+    require(info["check"] == ["verify", "--cases", "data/cases.json"], info)
+    require("--render" in info["render"], info)
+    for args in [info["check"], info["render"], *info["details"]]:
+        query(*args)
+    names = [k for k in full if k != "ok"]
+    require(query("describe", *(arg for k in names for arg in ("--section", k))) == full, template)
     output = []
     collision = "CollisionSpace3D" if template == "skyway" else "CollisionSpace2D"
     types = [collision, "SaveSlot", "GameClock", "Frame2D", "ControlState", "UiProfile", "SoundProfile"]
@@ -238,9 +264,6 @@ def check_workflow(project, app, template):
         require(json.loads(line)["declaration"].startswith("public "), name)
         output.append(line)
     with tempfile.TemporaryDirectory() as tmp:
-        def query(*args):
-            return json.loads(subprocess.check_output(["dotnet", app.resolve(), *args], cwd=project, timeout=90))
-
         flags = ["verify", "--cases", "data/cases.json", "--case", "win"]
         original = query(*flags)
         combined = query(*flags, "--render", tmp)
