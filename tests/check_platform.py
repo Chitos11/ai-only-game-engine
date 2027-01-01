@@ -233,6 +233,21 @@ def check_workflow(project, app, template):
     require("--render" in info["render"], info)
     for args in [info["check"], info["render"], *info["details"]]:
         query(*args)
+    if template == "starter":
+        with tempfile.TemporaryDirectory(dir=project, prefix="Systems") as folder:
+            root = Path(folder)
+            enemy = root / "Enemy.cs"
+            enemy.touch()
+            for name in ("bin", "obj", "lib", ".hidden"):
+                (root / name).mkdir()
+                (root / name / "Ignored.cs").touch()
+            sources = query("overview")["sources"]
+            require(enemy.relative_to(project).as_posix() in sources, sources)
+            require(not any(f.endswith("/Ignored.cs") for f in sources), sources)
+            for i in range(100):
+                (root / f"More{i}.cs").touch()
+            require("sources" in query("overview")["truncated"], template)
+            require(len(query("overview", "--full", "true")["sources"]) == len(sources) + 100, template)
     names = [k for k in full if k != "ok"]
     require(query("describe", *(arg for k in names for arg in ("--section", k))) == full, template)
     output = []

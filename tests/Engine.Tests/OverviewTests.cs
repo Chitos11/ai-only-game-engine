@@ -97,6 +97,48 @@ public sealed class OverviewTests : IDisposable
         Read(cli, 2, "overview", "--start-scene", "absent");
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void SelectedStartDoesNotOverrideTheSuiteOrRecordedStart(int format)
+    {
+        var cli = Game();
+        var list = SceneList.Parse(File.ReadAllText(cli.DefaultScene), name => File.ReadAllText(Path.Combine(root, name)))!;
+        var game = Demo.FromScenes(list, text => new Demo(text), "one");
+        var tape = new Replay<Input>([new(1, new(true))], format == 2 ? ReplayMetadata.Capture(game, list.Hash) : null);
+        string path = Path.Combine(root, "tape.json");
+        using (var stream = File.Create(path)) tape.Write(stream);
+        Assert.Equal(format, Replay<Input>.Read(path).Format);
+        Write("cases.json", GameJson.Write(new[]
+        {
+            new { name = "first", replay = path, checks = new[] { new { tick = 0, scene = "one" } } }
+        }));
+
+        var normal = Read(cli, 0, "overview");
+        Assert.Equal("verify", Args(normal["check"])[0]);
+        Assert.Equal(1, (int)Read(cli, 0, Args(normal["check"]))["count"]!);
+        var other = Read(cli, 0, "overview", "--start-scene", "two");
+        var check = Args(other["check"]);
+        var initial = Read(cli, 0, check);
+        Assert.Equal(new[] { "run", "--ticks", "0", "--start-scene", "two" }, check);
+        Assert.Equal("two", (string)initial["scene"]!);
+        Assert.True(JsonNode.DeepEquals(other["state"], initial["state"]));
+        Assert.Contains("cases", other["note"]!.ToString(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void NestedDataIncludesPlayableFilesAndSkipsGeneratedAndHiddenDirectories()
+    {
+        var cli = Game();
+        foreach (string folder in new[] { "prefabs", "bin", "obj", "lib", ".cache" })
+        {
+            Directory.CreateDirectory(Path.Combine(root, "levels", folder));
+            Write(Path.Combine("levels", folder, "bat.json"), "{}");
+        }
+        var data = Args(Read(cli, 0, "overview")["data"]);
+        Assert.EndsWith("levels/prefabs/bat.json", Assert.Single(data, file => file.EndsWith("/bat.json")));
+    }
+
     sealed class Counter(long seed) : Simulation<int>(60)
     {
         public long Seed => seed;

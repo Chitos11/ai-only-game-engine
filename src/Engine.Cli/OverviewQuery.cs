@@ -26,9 +26,9 @@ internal static class OverviewQuery
             directory = Path.GetDirectoryName(source)!;
         }
 
-        string[] sources = project ? Directory.EnumerateFiles(cwd, "*.cs").Select(Relative).Order(StringComparer.Ordinal).ToArray() : [];
+        string[] sources = project ? ProjectFiles(cwd, ".cs").Select(Relative).Order(StringComparer.Ordinal).ToArray() : [];
         string[] data = Directory.Exists(directory) && (File.Exists(scene) || options.ContainsKey("--data"))
-            ? Directory.EnumerateFiles(directory, "*.json").Select(Relative).Order(StringComparer.Ordinal).ToArray() : [];
+            ? ProjectFiles(directory, ".json").Select(Relative).Order(StringComparer.Ordinal).ToArray() : [];
         string[] selection = options.Where(p => p.Key != "--full").SelectMany(p => new[] { p.Key, p.Value }).ToArray();
         string[] run = ["run", "--ticks", "0", .. selection];
         var result = JsonObject.Create(GameJson.ToElement(new
@@ -51,9 +51,9 @@ internal static class OverviewQuery
                 var checks = Files("--checks");
                 result["replays"] = JsonValue.Create(replays);
                 result["checks"] = JsonValue.Create(checks);
-                // Suite files resolve their own scene and seed, and file references use the working directory.
-                if (options.ContainsKey("--scene") || options.ContainsKey("--seed"))
-                    result["note"] = "Cases choose their own scene and seed. Check the selected game at tick zero.";
+                // Recorded starts and case expectations belong to the suite, independently of the selected game.
+                if (options.ContainsKey("--scene") || options.ContainsKey("--start-scene") || options.ContainsKey("--seed"))
+                    result["note"] = "Cases use their own scenes, starts and seeds. Check the selected game at tick zero.";
                 else if (!replays.Concat(checks).Concat(Files("--scene")).All(File.Exists))
                     result["note"] = "Missing case files. Run from the project directory and check the references.";
                 else
@@ -73,6 +73,29 @@ internal static class OverviewQuery
 
         if (!full) Limit(result);
         return result;
+    }
+
+    private static IEnumerable<string> ProjectFiles(string root, string extension)
+    {
+        var pending = new Stack<DirectoryInfo>();
+        pending.Push(new DirectoryInfo(root));
+        while (pending.TryPop(out var current))
+        {
+            foreach (var entry in current.EnumerateFileSystemInfos())
+            {
+                if (entry is DirectoryInfo folder)
+                {
+                    if (folder.Name.StartsWith('.') || folder.Name.Equals("bin", StringComparison.OrdinalIgnoreCase) ||
+                        folder.Name.Equals("obj", StringComparison.OrdinalIgnoreCase) ||
+                        folder.Name.Equals("lib", StringComparison.OrdinalIgnoreCase) ||
+                        (folder.Attributes & FileAttributes.ReparsePoint) != 0)
+                        continue;
+                    pending.Push(folder);
+                }
+                else if (entry.Extension.Equals(extension, StringComparison.OrdinalIgnoreCase))
+                    yield return entry.FullName;
+            }
+        }
     }
 
     private static void Limit(JsonObject result)
