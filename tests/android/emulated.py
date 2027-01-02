@@ -146,8 +146,10 @@ def progress(scenario):
     assert earned > 0 and int(read(name, 'game/opened')) == 0
 
     def record(index, kind):
-        lines = until(lambda: (rows if len(rows := read(name, 'game/payments').splitlines()) > index
-                               else None), 'Dewpost '+kind)
+        def complete():
+            raw = read(name, 'game/payments')
+            return raw.splitlines() if raw.endswith(b'\n') and len(raw.splitlines()) > index else None
+        lines = until(complete, 'Dewpost '+kind)
         label, *fields = lines[index].split()
         assert label.decode() == kind and len(lines) == index+1, lines
         return list(map(int, fields))
@@ -209,6 +211,9 @@ def release():
 
 if __name__ == '__main__':
     assert os.environ.get('GITHUB_ACTIONS') == 'true' and adb('shell', 'getprop', 'ro.kernel.qemu') == '1'
+    adb('shell', 'input', 'keyevent', 'KEYCODE_HOME')
+    adb('shell', 'am', 'wait-for-broadcast-idle')
+    time.sleep(15)
     for template in TEMPLATES:
         install(template)
         compare(template)

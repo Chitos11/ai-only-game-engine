@@ -5,6 +5,11 @@
     <AssemblyName>GameCode</AssemblyName>
     <OutputType>Exe</OutputType>
     <UseAppHost>false</UseAppHost>
+    <!-- Android resolves the references for the selected ABI. Only the host
+         packages the runtime, so the game needs restore targets but no runtime packs. -->
+    <RuntimeIdentifiers>android-arm64;android-x64</RuntimeIdentifiers>
+    <SelfContained>false</SelfContained>
+    <EnableRuntimePackDownload>false</EnableRuntimePackDownload>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../**/*.cs"

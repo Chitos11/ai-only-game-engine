@@ -102,7 +102,8 @@ public sealed class GameActivity : SDLActivity
         string marker = Path.Combine(root, "revision");
         using var reader = new StreamReader(Assets!.Open("revision.txt"));
         var info = PackageManager!.GetPackageInfo(PackageName!, PackageInfoFlags.Activities)!;
-        string revision = $"{info.VersionCode}-{info.VersionName}-{reader.ReadToEnd()}";
+        long version = OperatingSystem.IsAndroidVersionAtLeast(28) ? info.LongVersionCode : info.VersionCode;
+        string revision = $"{version}-{info.VersionName}-{reader.ReadToEnd()}";
         if (!Directory.Exists(data) || !File.Exists(marker) || File.ReadAllText(marker) != revision)
         {
             string staging = data + ".extracting";

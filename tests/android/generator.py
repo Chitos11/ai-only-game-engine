@@ -91,6 +91,11 @@ def test(folder, old):
         invalid.write_text('#error android file in desktop build')
         subprocess.run(['dotnet', 'build', game, '-v:q'], check=True)
         subprocess.run(['dotnet', 'build', game/'android/.host/Game.csproj', '-v:q'], check=True)
+        if template == 'relay':
+            # Android resolves referenced executables a second time for its own RID.
+            for cpu in ('x64', 'arm64'):
+                subprocess.run(['dotnet', 'build', game/'android/.host/Game.csproj', '-v:q',
+                                '-r', 'android-' + cpu, '--no-restore'], check=True)
         print(template, 'generator, isolation and game sources OK')
         shutil.rmtree(game)
 

@@ -1,6 +1,7 @@
 """Build actual generated projects. All edits are confined to disposable game copies."""
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -44,7 +45,10 @@ def package(game, cpu='x64', release=False, label=None):
     subprocess.run([sdk_tool('zipalign'), '-c', '-P', '16', '4', apk], check=True)
     badging = subprocess.check_output([sdk_tool('aapt'), 'dump', 'badging', apk], text=True)
     assert ('application-debuggable' in badging) == (not release)
-    assert 'landscape' in badging and 'GameActivity' in badging
+    assert 'GameActivity' in badging
+    # aapt need not infer a hardware feature from a sensor orientation.
+    manifest = subprocess.check_output([sdk_tool('aapt'), 'dump', 'xmltree', apk, 'AndroidManifest.xml'], text=True)
+    assert re.search(r'android:screenOrientation.*\)0x0*6\b', manifest), 'expected sensorLandscape'
     if release:
         assert 'android.permission.INTERNET' not in badging
     print(apk.name, apk.stat().st_size, 'bytes, aligned libraries', len(libraries),
