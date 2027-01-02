@@ -162,7 +162,9 @@ def check_guide(project, template, extra, blank=False):
     limit = {"starter": 3103, "relay": 3078, "sunpost": 3135, "skyway": 3525}[template]
     if extra:
         limit += len("\nSee ACTION2D.md for physics on both systems and Windows-only audio and D3D11.")
-    require(len(guide.encode()) <= limit, (template, len(guide.encode()), limit))
+    android = "\nFor an APK run engine android --project ."
+    require(guide.endswith(android), "Missing Android setup command")
+    require(len(guide.removesuffix(android).encode()) <= limit, (template, len(guide.encode()), limit))
     intro = "\n".join(guide.splitlines()[:30])
     for name in ("CollisionSpace", "Pathfinder2D", "SaveSlot", "GameClock", "UiProfile", "SoundProfile",
                  "Rectangle(", "Down(", "Pressed(", "dotnet run -- api", "dotnet run -- verify --cases data/cases.json --render out"):

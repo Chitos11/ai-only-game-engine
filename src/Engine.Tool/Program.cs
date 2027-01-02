@@ -19,12 +19,14 @@ internal static class Program
                 {
                     ok = true, templates = Templates,
                     usage = "engine new --name Sample --template starter --out ./Sample",
+                    android = "engine android --project DIR [--id ID] [--title NAME]",
                     optionalModules = new { action2d = new[] { "starter", "relay", "sunpost" } },
                     support = IssueReport.Form, issueGuide = IssueReport.Support
                 }));
                 return 0;
             }
-            if (args[0] != "new") throw new ArgumentException("Expected templates or new.");
+            if (args[0] == "android") return AndroidProject.Create(args);
+            if (args[0] != "new") throw new ArgumentException("Expected templates, new or android.");
             var options = new Dictionary<string, string>();
             for (int i = 1; i < args.Length; i += 2)
             {
@@ -141,7 +143,8 @@ internal static class Program
             File.WriteAllText(Path.Combine(staging, name + ".csproj"), Project(template).ReplaceLineEndings("\n"));
             string guide = Instructions(template) +
                 (action2d ? "\nSee ACTION2D.md for physics on both systems and Windows-only audio and D3D11." : "") +
-                (template == "skyway" ? "\n" + ShaderInstructions : "");
+                (template == "skyway" ? "\n" + ShaderInstructions : "") +
+                "\nFor an APK run engine android --project .";
             File.WriteAllText(Path.Combine(staging, "AGENTS.md"), guide.ReplaceLineEndings("\n"));
             Directory.Move(staging, destination);
         }

@@ -25,12 +25,33 @@ public sealed record PlaySession<TGame, TInput>(Func<TGame> Current, Action<Cont
     /// <summary>SDL only. Elapsed absence and reason immediately before the next live Step.
     /// Include any simulation effect in that input to make it replayable.</summary>
     public Action<TimeSpan, ResumeReason>? Resumed { get; init; }
+    /// <summary>Save between ticks on desktop minimize or Android stop. On Android this
+    /// runs synchronously on the UI thread. Do not change the simulation or call SDL.</summary>
+    public Action? Suspending { get; init; }
     /// <summary>SDL only. Called once after a normal exit, after the last drive check.</summary>
     public Action? Closed { get; init; }
 }
 
 public static class SdlWindow
 {
+    // SDL's Android activity owns one game thread. Never wait for the next PollEvent
+    // from OnStop. The pump can block until the activity is already foreground again.
+    internal static readonly object AndroidGate = new();
+    internal static Action? Suspending;
+    internal static bool AndroidPaused { get; private set; }
+
+    /// <summary>Android host only. Call before base.OnStop and after base.OnStart.</summary>
+    public static void SetAndroidVisible(bool visible)
+    {
+        if (!OperatingSystem.IsAndroid()) return;
+        lock (AndroidGate)
+        {
+            if (AndroidPaused == !visible) return;
+            AndroidPaused = !visible;
+            if (!visible) Suspending?.Invoke();
+        }
+    }
+
     // Leave 10% for late wakeups and refresh-rate error so a blocking driver sets the pace.
     // Time spent updating, submitting and waiting in the driver already counts toward the budget.
     internal static double Rest(double hz, double elapsed) =>
@@ -114,9 +135,12 @@ internal sealed partial class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TIn
         });
         try
         {
-            interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, Stop);
-            terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, Stop);
-            if (OperatingSystem.IsWindows()) quit = PosixSignalRegistration.Create(PosixSignal.SIGQUIT, Stop);
+            if (!OperatingSystem.IsAndroid())
+            {
+                interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, Stop);
+                terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, Stop);
+                if (OperatingSystem.IsWindows()) quit = PosixSignalRegistration.Create(PosixSignal.SIGQUIT, Stop);
+            }
             pads = new(warn);
             if (sounds != null) audio = new(sounds, warn);
         }
@@ -171,7 +195,7 @@ internal sealed partial class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TIn
         {
             if (drive != null && !SdlDrive.Accept(ev)) continue;
             // A second SDL window can take focus. Its gain must not undo our loss.
-            if (drive == null && activity != null && ev.Window.WindowID != 0 &&
+            if (drive == null && (activity != null || session?.Suspending != null) && ev.Window.WindowID != 0 &&
                 (EventType)ev.Type is (EventType.WindowMinimized or EventType.WindowRestored or
                     EventType.WindowMaximized or EventType.WindowFocusLost or EventType.WindowFocusGained or
                     EventType.WindowCloseRequested) && ev.Window.WindowID != GetWindowID(Surface.Handle)) continue;
@@ -181,8 +205,14 @@ internal sealed partial class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TIn
                 case EventType.WindowCloseRequested: return false;
                 case EventType.WindowMinimized:
                 case EventType.WindowFocusLost:
-                    if (drive == null) activity?.Leave(UtcNow());
-                    if ((EventType)ev.Type == EventType.WindowMinimized) minimized = true;
+                    // Android can deliver queued focus events only after returning.
+                    // Use the earlier host timestamp below when available.
+                    if (drive == null && !OperatingSystem.IsAndroid()) activity?.Leave(UtcNow());
+                    if ((EventType)ev.Type == EventType.WindowMinimized)
+                    {
+                        if (!minimized && !OperatingSystem.IsAndroid()) session?.Suspending?.Invoke();
+                        minimized = true;
+                    }
                     else focused = false;
                     click = null;
                     Ui?.Layout.FinishComposition();
@@ -276,7 +306,12 @@ internal sealed partial class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TIn
     private void SyncAudio()
     {
         if (audio == null || session == null) return;
-        audio.Mixer.Paused = !focused || minimized || session.Paused?.Invoke() == true;
+        bool pause = !focused || minimized || session.Paused?.Invoke() == true;
+        if (OperatingSystem.IsAndroid())
+        {
+            lock (SdlWindow.AndroidGate) audio.Mixer.Paused = pause || SdlWindow.AndroidPaused;
+        }
+        else audio.Mixer.Paused = pause;
         audio.Mixer.SetMusic(session.Music?.Invoke());
     }
 
@@ -284,8 +319,23 @@ internal sealed partial class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TIn
     {
         session ??= start(initial, tape, name => audio?.Play(name));
         if (session.Resumed != null) activity = new(initial.TickRate, session.Resumed);
-        Run(session);
+        if (!OperatingSystem.IsAndroid()) Run(session);
+        else
+        {
+            lock (SdlWindow.AndroidGate) SdlWindow.Suspending = PauseAndroid;
+            try { Run(session); }
+            finally { lock (SdlWindow.AndroidGate) SdlWindow.Suspending = null; }
+        }
         session.Closed?.Invoke();
+    }
+
+    System.DateTime? androidLeft;
+
+    void PauseAndroid()
+    {
+        androidLeft ??= UtcNow();
+        if (audio != null) audio.Mixer.Paused = true;
+        session!.Suspending?.Invoke();
     }
 
     void Run(PlaySession<TGame, TInput> session)
@@ -303,6 +353,22 @@ internal sealed partial class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TIn
             if (drive != null && !drive.Begin(Game.Tick, Ui?.Layout, activity)) return;
             TimeSpan elapsed = drive == null ? NextFrame() : TimeSpan.Zero;
             if (!Events()) return;
+            if (OperatingSystem.IsAndroid())
+            {
+                bool background;
+                lock (SdlWindow.AndroidGate)
+                {
+                    background = SdlWindow.AndroidPaused;
+                    if (androidLeft is { } left)
+                    {
+                        activity?.Leave(left);
+                        androidLeft = null;
+                        clock.Reset();
+                        elapsed = TimeSpan.Zero;
+                    }
+                }
+                if (background) { Delay(16); watch.Restart(); continue; }
+            }
             if (drive == null) activity?.Frame(UtcNow(), focused && !minimized);
             SyncAudio();
             bool redraw = false;
@@ -372,33 +438,43 @@ internal sealed partial class SdlWindow<TGame, TInput> : ISceneWindow<TGame, TIn
             for (int i = 0; i < steps; i++)
             {
                 if (Volatile.Read(ref stopping) != 0) return;
-                input.Update(pad);
-                if (input.State.Pressed("close"))
+                if (OperatingSystem.IsAndroid()) Monitor.Enter(SdlWindow.AndroidGate);
+                try
                 {
-                    drive?.Close(Game.Tick);
-                    return;
-                }
-                if (input.State.Pressed("restart"))
-                {
-                    input.State.ClearEdges();
-                    clock.Reset();
+                    // Pause may have started and finished since the event pump.
+                    if (OperatingSystem.IsAndroid() && (SdlWindow.AndroidPaused || androidLeft != null)) break;
+                    input.Update(pad);
+                    if (input.State.Pressed("close"))
+                    {
+                        drive?.Close(Game.Tick);
+                        return;
+                    }
+                    if (input.State.Pressed("restart"))
+                    {
+                        input.State.ClearEdges();
+                        clock.Reset();
+                        click = null;
+                        Ui?.Layout.ResetInputs();
+                        SyncEditor();
+                        session.Restart();
+                        SyncAudio();
+                        if (drive != null) continue;
+                        break;
+                    }
+                    session.Pointer?.Invoke(Pointer());
+                    if (click is { } point) session.Click?.Invoke(point);
                     click = null;
-                    Ui?.Layout.ResetInputs();
+                    var resolved = profile.Resolve(input.State);
+                    if (Ui != null) resolved = Ui.Tick(Game, input.State, resolved, session.WindowButton);
                     SyncEditor();
-                    session.Restart();
+                    activity?.Dispatch();
+                    session.Step(input.State, resolved);
                     SyncAudio();
-                    if (drive != null) continue;
-                    break;
                 }
-                session.Pointer?.Invoke(Pointer());
-                if (click is { } point) session.Click?.Invoke(point);
-                click = null;
-                var resolved = profile.Resolve(input.State);
-                if (Ui != null) resolved = Ui.Tick(Game, input.State, resolved, session.WindowButton);
-                SyncEditor();
-                activity?.Dispatch();
-                session.Step(input.State, resolved);
-                SyncAudio();
+                finally
+                {
+                    if (OperatingSystem.IsAndroid()) Monitor.Exit(SdlWindow.AndroidGate);
+                }
             }
             audio?.Pump();
             if (Surface.Suspended) { Delay(16); continue; }

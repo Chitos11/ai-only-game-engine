@@ -49,7 +49,8 @@ internal sealed class WindowSurface : IDisposable
             video = InitSubSystem(InitFlags.Video);
             if (!video || GetCurrentVideoDriver() is null or "dummy" or "offscreen")
                 throw new InvalidDataException(NoDisplay);
-            Handle = CreateWindow(title, size.Width, size.Height, WindowFlags.Resizable | WindowFlags.HighPixelDensity);
+            var mode = OperatingSystem.IsAndroid() ? WindowFlags.Fullscreen : WindowFlags.Resizable;
+            Handle = CreateWindow(title, size.Width, size.Height, mode | WindowFlags.HighPixelDensity);
             if (Handle == 0) throw new InvalidDataException(NoDisplay + " " + GetError());
             Open();
         }
@@ -100,6 +101,7 @@ internal sealed class WindowSurface : IDisposable
 
     public void ToggleFullscreen()
     {
+        if (OperatingSystem.IsAndroid()) return;
         if (SetWindowFullscreen(Handle, !fullscreen)) fullscreen = !fullscreen;
         else warn("Could not switch fullscreen mode. " + GetError());
     }

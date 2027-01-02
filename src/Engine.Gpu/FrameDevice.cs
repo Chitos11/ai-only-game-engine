@@ -85,8 +85,6 @@ public sealed partial class FrameDevice : IDisposable
         Check(SetBooleanProperty(properties, Props.GPUDeviceCreateFeatureDepthClampingBoolean, false));
         Check(SetBooleanProperty(properties, Props.GPUDeviceCreateFeatureIndirectDrawFirstInstanceBoolean, false));
         Check(SetBooleanProperty(properties, Props.GPUDeviceCreateFeatureAnisotropyBoolean, false));
-        // SDL3-CS 3.4.20 does not expose a named constant for this option.
-        Check(SetBooleanProperty(properties, "SDL.gpu.device.create.feature.vertex_stage_storage_write", false));
     }
 
     nint CreateDevice()

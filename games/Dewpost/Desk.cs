@@ -99,6 +99,7 @@ public sealed class Desk(Harbor game, Store store, Recording<Order>? tape)
             Music = () => audio.Music,
             Replace = Replace,
             Resumed = Resume,
+            Suspending = () => Flush(Console.Error),
             Closed = () => Flush(Console.Error)
         };
     }

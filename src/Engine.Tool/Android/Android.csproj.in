@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-android36.0</TargetFramework>
+    <SupportedOSPlatformVersion>23.0</SupportedOSPlatformVersion>
+    <AssemblyName>GameHost</AssemblyName>
+    <OutputType>Exe</OutputType>
+    <ApplicationId>__ID__</ApplicationId>
+    <ApplicationTitle>__TITLE__</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>0.1</ApplicationDisplayVersion>
+    <GameAbi Condition="'$(GameAbi)' == ''">arm64</GameAbi>
+    <RuntimeIdentifier>android-$(GameAbi)</RuntimeIdentifier>
+    <AndroidPackageFormats>apk</AndroidPackageFormats>
+    <AndroidBuildApplicationPackage>true</AndroidBuildApplicationPackage>
+    <AndroidKeyStore>false</AndroidKeyStore>
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+    <PublishTrimmed>false</PublishTrimmed>
+    <RunAOTCompilation>false</RunAOTCompilation>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
+    <BundleDir>$(BaseIntermediateOutputPath)$(Configuration)/$(GameAbi)/bundle</BundleDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include=".host/GameActivity.cs" />
+    <ProjectReference Include=".host/Game.csproj" />
+    <Reference Include="../lib/*.dll" Exclude="../lib/SDL3-CS.dll" />
+    <PackageReference Include="SDL3-CS.Android" Version="[3.4.20]" GeneratePathProperty="true" />
+    <PackageReference Include="SDL3-CS.Android.TTF" Version="[3.2.2.15]" GeneratePathProperty="true" />
+    <AndroidAsset Include="$(BundleDir)/data.zip" Link="Assets/data.zip" />
+    <AndroidAsset Include="$(BundleDir)/revision.txt" Link="Assets/revision.txt" />
+    <AndroidAsset Include="../*LICENSE*.txt;../*NOTICES*.txt" Link="Assets/notices/%(Filename)%(Extension)" />
+    <AndroidAsset Include="README.md" Link="Assets/notices/README.md" />
+    <AndroidAsset Include="$(PkgSDL3-CS_Android)/LICENSE" Link="Assets/notices/bridge.txt" />
+    <AndroidAsset Include="$(PkgSDL3-CS_Android_TTF)/LICENSE" Link="Assets/notices/ttf.txt" />
+    <AndroidAsset Include="$(PkgSDL3-CS_Android)/licenses/SDL/*" Link="Assets/notices/SDL/%(Filename)%(Extension)" />
+    <AndroidAsset Include="$(PkgSDL3-CS_Android_TTF)/licenses/TTF/*" Link="Assets/notices/TTF/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Target Name="BundleGame" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(GameAbi)' != 'arm64' and '$(GameAbi)' != 'x64'" Text="Use GameAbi=arm64 or x64." />
+    <MakeDir Directories="$(BundleDir)" />
+    <ZipDirectory SourceDirectory="../data" DestinationFile="$(BundleDir)/data.zip" Overwrite="true" />
+    <GetFileHash Files="$(BundleDir)/data.zip">
+      <Output TaskParameter="Hash" PropertyName="DataHash" />
+    </GetFileHash>
+    <WriteLinesToFile File="$(BundleDir)/revision.txt" Lines="$(DataHash)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+  <Target Name="ExportGame" AfterTargets="SignAndroidPackage">
+    <Copy SourceFiles="$(OutputPath)$(ApplicationId)-Signed.apk" DestinationFiles="out/__NAME__-$(GameAbi).apk" />
+  </Target>
+</Project>

@@ -133,6 +133,7 @@ public static partial class Session
             Paused = () => game.S.Paused,
             Click = p => { if (game.Playing && !game.S.Paused) pick = game.Pick(new(p.X,p.Y)); },
             Resumed = (_,_) => { pick = null; restart = false; },
+            Suspending = Save,
             Closed = Save,
             Replace = (next, inputs) =>
             {

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Keep the original Main, including top-level statements, without a desktop apphost. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>GameCode</AssemblyName>
+    <OutputType>Exe</OutputType>
+    <UseAppHost>false</UseAppHost>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../**/*.cs"
+             Exclude="../../android/**;../../**/bin/**;../../**/obj/**;../../lib/**;../../**/*.Windows.cs;../../**/.*/**" />
+    <Reference Include="../../lib/*.dll" Private="false" />
+  </ItemGroup>
+</Project>

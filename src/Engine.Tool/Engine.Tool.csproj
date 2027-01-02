@@ -4,6 +4,7 @@
     <AssemblyName>engine</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Android/*.in" LogicalName="Android.%(Filename)" WithCulture="false" />
     <ProjectReference Include="../Engine.Models/Engine.Models.csproj" />
     <ProjectReference Include="../Engine.Cli/Engine.Cli.csproj" />
     <ProjectReference Include="../Engine.TwoD/Engine.TwoD.csproj" />

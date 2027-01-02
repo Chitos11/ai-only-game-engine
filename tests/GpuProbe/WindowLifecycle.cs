@@ -75,7 +75,7 @@ internal static partial class WindowProbe
 
     static void ScriptedLifecycle()
     {
-        foreach (string mode in new[] { "end", "close", "inactive", "throw", "expect" })
+        foreach (string mode in new[] { "end", "close", "inactive", "throw", "expect", "twice" })
         {
             var game = new Demo(File.ReadAllText(Level));
             var calls = new List<string>();
@@ -91,6 +91,7 @@ internal static partial class WindowProbe
                     Require(why == ResumeReason.Inactive && time == TimeSpan.FromSeconds(2), "drive elapsed");
                     calls.Add("resume");
                 },
+                Suspending = () => calls.Add("suspend"),
                 Closed = () => calls.Add("closed")
             };
             using var window = Open(game, session);
@@ -102,9 +103,13 @@ internal static partial class WindowProbe
                 "expect" => new(1, Expect: new() { ["x"] = 100 }),
                 _ => new(1)
             };
+            DriveStep[] repeat = mode == "twice" ? [
+                new(17, Focus: false), new(100, Minimized: true),
+                new(3, Focus: true), new(0, Minimized: false), new(1)
+            ] : [];
             ((IDrivenWindow<Demo>)window).Drive(new(1, [
                 new(1), new(17, Focus: false), new(100, Minimized: true),
-                new(3, Focus: true), new(0, Minimized: false), end
+                new(3, Focus: true, Minimized: true), new(0, Minimized: false), end, .. repeat
             ]), g => GameJson.ToElement(g.Snapshot(null)));
             try
             {
@@ -115,10 +120,11 @@ internal static partial class WindowProbe
             catch (InvalidDataException ex) when (mode == "expect" && ex.Message.Contains("state.x")) { }
             string expected = mode switch
             {
+                "twice" => "step suspend resume step suspend resume step closed",
                 "throw" => "step",
-                "expect" => "step resume step",
-                "inactive" or "close" => "step closed",
-                _ => "step resume step closed"
+                "expect" => "step suspend resume step",
+                "inactive" or "close" => "step suspend closed",
+                _ => "step suspend resume step closed"
             };
             Require(string.Join(" ", calls) == expected, $"drive {mode}: {string.Join(" ", calls)}");
         }
@@ -194,6 +200,7 @@ internal static partial class WindowProbe
         int stage = 0, closes = 0, resumes = 0;
         long tick = -1;
         bool beforeStep = false, requested = false;
+        int suspensions = 0;
         nint cover = 0;
         using var window = Open(game, new(() => game, (_, input) =>
         {
@@ -214,6 +221,7 @@ internal static partial class WindowProbe
                 beforeStep = true;
                 Console.WriteLine($"{mode} elapsed {away.Elapsed.TotalSeconds:F2}, reported {time.TotalSeconds:F2}");
             },
+            Suspending = () => suspensions++,
             Closed = () => closes++
         });
         var host = window.Surface.Handle;
@@ -267,6 +275,7 @@ internal static partial class WindowProbe
         try
         {
             window.Play(null);
+            Require(suspensions == (mode is "minimize" or "both" ? 1 : 0), mode + " suspension count");
             Require(closes == 1 && (mode == "close" ? stage == 1 && resumes == 0 : stage == 3 && resumes == 1),
                 mode + " closure");
         }

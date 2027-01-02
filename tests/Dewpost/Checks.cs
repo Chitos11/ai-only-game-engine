@@ -65,6 +65,7 @@ static partial class Checks
         Settings();
         Gaps();
         Saves();
+        Absences();
         if (args.Length > 1)
         {
             if (args[1] == "calibrate")

@@ -1,0 +1,8 @@
+# __NAME__
+
+Run `dotnet build android` from the game folder. For x64 add `-p:GameAbi=x64`.
+The SDK signs both builds with a development key. See the [Android guide](https://github.com/Chitos11/ai-only-game-engine/blob/main/docs/android.md).
+
+Uses SDL3-CS.Android 3.4.20 and SDL3-CS.Android.TTF 3.2.2.15.
+Notices are in assets/notices. Portions of this software are copyright © 2026
+The FreeType Project (www.freetype.org). All rights reserved.

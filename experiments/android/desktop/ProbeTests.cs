@@ -18,7 +18,7 @@ internal static class ProbeTests
         {
             FrameDevice.DisableUnusedFeatures(properties);
             foreach (string name in new[] { "clip_distance", "depth_clamping", "indirect_draw_first_instance",
-                                             "anisotropy", "vertex_stage_storage_write" })
+                                             "anisotropy" })
                 Check(!GetBooleanProperty(properties, "SDL.gpu.device.create.feature." + name, true), name);
         }
         finally { DestroyProperties(properties); }

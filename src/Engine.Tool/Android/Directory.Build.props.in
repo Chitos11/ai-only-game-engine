@@ -1,0 +1,10 @@
+<Project>
+  <!-- Isolate these projects from desktop settings and desktop source globs. -->
+  <PropertyGroup>
+    <BaseIntermediateOutputPath>.build/obj/</BaseIntermediateOutputPath>
+    <BaseOutputPath>.build/bin/</BaseOutputPath>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+</Project>

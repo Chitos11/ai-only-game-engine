@@ -1,0 +1,122 @@
+using System.IO.Compression;
+using System.Reflection;
+using System.Text.Json;
+using Android.App;
+using Android.Content.PM;
+using Android.OS;
+using Android.Views;
+using Engine.Gpu;
+using Org.Libsdl.App;
+
+namespace GameHost;
+
+[Activity(Name = "__ID__.GameActivity", MainLauncher = true, Exported = true,
+    Theme = "@android:style/Theme.Material.NoActionBar.Fullscreen",
+    LaunchMode = LaunchMode.SingleTask, ScreenOrientation = ScreenOrientation.SensorLandscape,
+    ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize |
+        ConfigChanges.ScreenLayout | ConfigChanges.KeyboardHidden | ConfigChanges.UiMode |
+        ConfigChanges.SmallestScreenSize | ConfigChanges.Density | ConfigChanges.Keyboard |
+        ConfigChanges.Navigation)]
+public sealed class GameActivity : SDLActivity
+{
+    protected override string[] GetLibraries() => ["SDL3", "SDL3_ttf"];
+
+    protected override void OnCreate(Bundle? state)
+    {
+        base.OnCreate(state);
+        Window?.AddFlags(WindowManagerFlags.KeepScreenOn);
+    }
+
+    // A paused activity can still be visible alongside another app.
+    protected override void OnStop()
+    {
+        SdlWindow.SetAndroidVisible(false);
+        base.OnStop();
+    }
+
+    protected override void OnStart()
+    {
+        base.OnStart();
+        SdlWindow.SetAndroidVisible(true);
+    }
+
+    protected override void Main()
+    {
+        string files = FilesDir!.AbsolutePath;
+#if DEBUG
+        if (Intent?.GetBooleanExtra("engineCli", false) == true)
+        {
+            Command(files);
+            return;
+        }
+#endif
+        Run(files, []);
+    }
+
+#if DEBUG
+    // Only run-as can supply the argument array. An exported Activity must not
+    // let other applications choose files, save destinations or game commands.
+    void Command(string files)
+    {
+        string exit = Path.Combine(files, "exitcode");
+        string input = Path.Combine(files, "arguments.json");
+        File.Delete(exit);
+        int code;
+        var originalOut = Console.Out;
+        var originalError = Console.Error;
+        using (var output = File.CreateText(Path.Combine(files, "stdout")))
+        using (var error = File.CreateText(Path.Combine(files, "stderr")))
+        {
+            Console.SetOut(output);
+            Console.SetError(error);
+            try
+            {
+                string json = File.ReadAllText(input);
+                File.Delete(input);
+                string[]? args = JsonSerializer.Deserialize<string[]>(json);
+                if (args == null || args.Length == 0 || args.Any(a => a == null))
+                    throw new ArgumentException("Expected a JSON array of command arguments.");
+                code = Run(files, args);
+            }
+            catch (Exception ex)
+            {
+                error.WriteLine(ex.GetBaseException());
+                code = 2;
+            }
+            finally
+            {
+                Console.SetOut(originalOut);
+                Console.SetError(originalError);
+            }
+        }
+        File.WriteAllText(exit + ".tmp", code.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        File.Move(exit + ".tmp", exit, true);
+    }
+#endif
+
+    int Run(string files, string[] args)
+    {
+        string root = Path.Combine(files, "game");
+        Directory.CreateDirectory(root);
+        string data = Path.Combine(root, "data");
+        string marker = Path.Combine(root, "revision");
+        using var reader = new StreamReader(Assets!.Open("revision.txt"));
+        var info = PackageManager!.GetPackageInfo(PackageName!, PackageInfoFlags.Activities)!;
+        string revision = $"{info.VersionCode}-{info.VersionName}-{reader.ReadToEnd()}";
+        if (!Directory.Exists(data) || !File.Exists(marker) || File.ReadAllText(marker) != revision)
+        {
+            string staging = data + ".extracting";
+            if (Directory.Exists(staging)) Directory.Delete(staging, true);
+            using var zip = Assets.Open("data.zip");
+            ZipFile.ExtractToDirectory(zip, staging);
+            if (Directory.Exists(data)) Directory.Delete(data, true);
+            Directory.Move(staging, data);
+            File.WriteAllText(marker, revision);
+        }
+        AppContext.SetData("APP_CONTEXT_BASE_DIRECTORY", root + Path.DirectorySeparatorChar);
+        Directory.SetCurrentDirectory(root);
+        SDL3.SDL.SetMainReady();
+        var main = Assembly.Load("GameCode").EntryPoint ?? throw new MissingMethodException("Game Main");
+        return (int)(main.Invoke(null, [args]) ?? 0);
+    }
+}

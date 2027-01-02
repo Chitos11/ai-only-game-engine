@@ -52,7 +52,11 @@ for attempt in {1..150}; do
   if test "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1; then
     adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
     adb -s emulator-5554 shell wm dismiss-keyguard
-    python3 -u -B experiments/android/device.py
+    case "${1:-probe}" in
+      probe) python3 -u -B experiments/android/device.py ;;
+      games) python3 -u -B tests/android/emulated.py ;;
+      *) exit 2 ;;
+    esac
     exit 0
   fi
   sleep 2

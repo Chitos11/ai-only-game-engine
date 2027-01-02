@@ -72,6 +72,10 @@ internal static class ProbeModules
         $project = Join-Path $folder "New $template"
         $result = & $engine new --name TestGame --template $template --out $project | ConvertFrom-Json
         if (!$result.ok -or !(Test-Path -LiteralPath $result.project)) { throw 'Scaffold failed.' }
+        $android = & $engine android --project $project | ConvertFrom-Json
+        if (!$android.ok -or !(Test-Path -LiteralPath (Join-Path $project 'android/Android.csproj'))) {
+            throw "Android scaffold failed for $template"
+        }
         $instructions = Get-Content -LiteralPath (Join-Path $project 'AGENTS.md') -Raw
         if (!$result.support.form.EndsWith('agent-report.yml') -or
             !$instructions.Contains($result.support.form) -or !$instructions.Contains('report --out issue.md')) {

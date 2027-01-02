@@ -119,7 +119,7 @@ jobs:
         shell: pwsh
         run: |
           try {
-            ./tools/Package-Windows.ps1 -CheckOnly
+            ./tools/Package-Windows.ps1 -Output (Join-Path $env:RUNNER_TEMP 'test-distribution')
             if ($LASTEXITCODE -ne 0) { throw "Distribution check exited with code $LASTEXITCODE." }
           } catch {
             $script = Split-Path -Leaf $_.InvocationInfo.ScriptName
@@ -735,6 +735,38 @@ jobs:
         run: |
           test "$(wc -l < artifacts/wickwharf-Linux/ticks.txt)" -eq 3474
           cmp artifacts/wickwharf-{Linux,Windows}/ticks.txt
+
+  android-games:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Use installed Android SDK and desktop Vulkan
+        run: |
+          test -d "$ANDROID_HOME/platforms/android-36"
+          test -d "$JAVA_HOME_21_X64"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          if ! compgen -G '/usr/share/vulkan/icd.d/lvp_icd*.json'; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
+          fi
+          dotnet workload install android --skip-manifest-update
+      - name: Generate games and build signed packages
+        run: |
+          export VK_DRIVER_FILES="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
+          test -f "$VK_DRIVER_FILES"
+          dotnet build src/Engine.Tool -c Release -p:EnableWindowsTargeting=true
+          python3 -B -u tests/android/generator.py
+          python3 -B -u tests/android/apks.py
+      - name: Compare device JSON, frames, input, suspension and saves
+        run: bash experiments/android/emulator.sh games
 
   android-probe:
     runs-on: ubuntu-latest
