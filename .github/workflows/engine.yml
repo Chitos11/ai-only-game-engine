@@ -735,3 +735,40 @@ jobs:
         run: |
           test "$(wc -l < artifacts/wickwharf-Linux/ticks.txt)" -eq 3474
           cmp artifacts/wickwharf-{Linux,Windows}/ticks.txt
+
+  android-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Use installed Android SDK and desktop Vulkan
+        run: |
+          test -d "$ANDROID_HOME/platforms/android-36"
+          test -d "$JAVA_HOME_21_X64"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          if ! compgen -G '/usr/share/vulkan/icd.d/lvp_icd*.json'; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
+          fi
+          dotnet workload install android --skip-manifest-update
+      - name: Build two debug APKs from desktop references
+        run: |
+          export VK_DRIVER_FILES="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
+          test -f "$VK_DRIVER_FILES"
+          python3 -B experiments/android/test_probe.py
+          python3 -B -u experiments/android/build.py
+      - name: Install, compare, tap and resume on x64
+        run: bash experiments/android/emulator.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-probe-arm64
+          path: experiments/android/obj/probe-android-arm64.apk
+          retention-days: 14
+          if-no-files-found: error

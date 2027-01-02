@@ -1,0 +1,5 @@
+Wickwharf and RELAY use SDL3-CS.Android 3.4.20 and SDL3-CS.Android.TTF 3.2.2.15.
+Their unmodified notices are included in the APK under assets/notices.
+Portions of this software are copyright © 2026 The FreeType Project
+(www.freetype.org). All rights reserved.
+The game data archive contains the engine, font and managed dependency notices.

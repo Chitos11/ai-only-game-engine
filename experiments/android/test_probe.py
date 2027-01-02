@@ -1,0 +1,81 @@
+"""The emulator must prove progress through the run, even on a GPU-less image."""
+import struct
+import tempfile
+import unittest
+import zipfile
+
+import build
+
+from device import check_session
+
+
+def sample():
+    events = [
+        {"event": "start", "copied": True, "bytes": 123, "memory": 300, "startMs": 10},
+        {"event": "hash", "game": "relay", "tick": 535, "value": "a"*64},
+        {"event": "hash", "game": "wick", "tick": 1273, "value": "b"*64},
+        {"event": "image", "game": "relay", "pass": True},
+        {"event": "image", "game": "wick", "pass": True},
+        {"event": "audio", "open": True},
+        {"event": "ready", "gpu": True, "frames": 12},
+        {"event": "touch", "finger": True, "mouse": True, "pressed": True}
+    ]
+    for i in range(3):
+        for name in ["pause", "resume", "present"]:
+            events.append({"event": name, "tick": 15+i, "hash": str(i)*64, "gpu": True})
+    return events
+
+
+class AlignmentTests(unittest.TestCase):
+    def test_smallest_load_segment(self):
+        elf = bytearray(64 + 3*56)
+        elf[:6] = b"\x7fELF\x02\x01"
+        struct.pack_into("<Q", elf, 32, 64)
+        struct.pack_into("<HH", elf, 54, 56, 3)
+        for i, (kind, alignment) in enumerate([(1, 0x4000), (4, 8), (1, 0x1000)]):
+            struct.pack_into("<I44xQ", elf, 64 + i*56, kind, alignment)
+        self.assertEqual(0x1000, build.min_load_alignment(elf))
+        self.assertIsNone(build.min_load_alignment(b"not an ELF file"))
+
+    def test_local_zip_header(self):
+        with tempfile.TemporaryFile() as stream, zipfile.ZipFile(stream, "w") as archive:
+            entry = zipfile.ZipInfo("lib.so")
+            entry.extra = struct.pack("<HH4x", 1, 4)
+            archive.writestr(entry, b"content")
+            archive.writestr("packed.so", b"packed", zipfile.ZIP_DEFLATED)
+            entry.extra = b""  # The central directory can differ from the local header.
+            self.assertEqual(4, build.zip_alignment(stream, entry))  # 30 + 6 + 8 = 44
+            self.assertIsNone(build.zip_alignment(stream, archive.getinfo("packed.so")))
+
+
+class DeviceTests(unittest.TestCase):
+    expected = {"relay": "a"*64, "wick": "b"*64}
+
+    def test_complete(self):
+        check_session(sample(), self.expected, True)
+
+    def test_reject_incomplete_or_divergent(self):
+        for field, index, value in [("value", 1, "0"*64), ("pass", 3, False),
+                                    ("tick", 9, 16), ("hash", 10, "x"), ("copied", 0, False)]:
+            with self.subTest(field=field):
+                events = sample()
+                events[index][field] = value
+                with self.assertRaises(ValueError):
+                    check_session(events, self.expected, True)
+        for events in [[], sample()[:-1], sample()+[{"event": "error"}]]:
+            with self.assertRaises(ValueError):
+                check_session(events, self.expected, True)
+
+    def test_no_gpu_requires_reason(self):
+        events = [e for e in sample() if e["event"] != "image"]
+        for event in events:
+            if "gpu" in event:
+                event["gpu"] = False
+        with self.assertRaises(ValueError):
+            check_session(events, self.expected, True)
+        events.insert(3, {"event": "unavailable", "error": "Vulkan unsupported"})
+        check_session(events, self.expected, True)
+
+
+if __name__ == "__main__":
+    unittest.main()

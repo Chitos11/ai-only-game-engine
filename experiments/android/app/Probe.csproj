@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../shared/Probe.props" />
+  <PropertyGroup>
+    <TargetFramework>net10.0-android36.0</TargetFramework>
+    <SupportedOSPlatformVersion>23.0</SupportedOSPlatformVersion>
+    <ApplicationId>dev.engine.probe</ApplicationId>
+    <ApplicationTitle>엔진 기반 시험</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>0.1</ApplicationDisplayVersion>
+    <AndroidPackageFormats>apk</AndroidPackageFormats>
+    <AndroidKeyStore>false</AndroidKeyStore>
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+    <PublishTrimmed>false</PublishTrimmed>
+    <RunAOTCompilation>false</RunAOTCompilation>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="SDL3-CS.Android" Version="[3.4.20]" GeneratePathProperty="true" />
+    <PackageReference Include="SDL3-CS.Android.TTF" Version="[3.2.2.15]" GeneratePathProperty="true" />
+    <AndroidAsset Include="../obj/probe.zip" Link="Assets/probe.zip" />
+    <AndroidAsset Include="../obj/revision.txt" Link="Assets/revision.txt" />
+    <AndroidAsset Include="$(PkgSDL3-CS_Android)/LICENSE" Link="Assets/notices/bridge.txt" />
+    <AndroidAsset Include="$(PkgSDL3-CS_Android_TTF)/LICENSE" Link="Assets/notices/ttf.txt" />
+    <AndroidAsset Include="$(PkgSDL3-CS_Android)/licenses/SDL/*" Link="Assets/notices/SDL/%(Filename)%(Extension)" />
+    <AndroidAsset Include="$(PkgSDL3-CS_Android_TTF)/licenses/TTF/*" Link="Assets/notices/TTF/%(Filename)%(Extension)" />
+    <AndroidAsset Include="../NOTICE.txt" Link="Assets/notices/NOTICE.txt" />
+  </ItemGroup>
+</Project>

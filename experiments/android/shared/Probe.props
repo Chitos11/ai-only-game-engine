@@ -1,0 +1,21 @@
+<Project>
+  <!-- A mobile build of the GPU test host can use the same internal presentation
+       and sound APIs as tests/GpuProbe without changing the shipping projects. -->
+  <PropertyGroup>
+    <AssemblyName>GpuProbe</AssemblyName>
+    <RootNamespace>EngineProbe</RootNamespace>
+    <OutputType>Exe</OutputType>
+    <Repo>$(MSBuildThisFileDirectory)../../../</Repo>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(Repo)src/Engine.Gpu/Engine.Gpu.csproj" />
+    <ProjectReference Include="$(Repo)src/Engine.Models/Engine.Models.csproj" />
+    <ProjectReference Include="$(Repo)samples/Relay.Game/Relay.Game.csproj" />
+    <Compile Include="$(MSBuildThisFileDirectory)*.cs" />
+    <Compile Include="$(Repo)samples/Relay/RelayFrame.cs" />
+    <Compile Include="$(Repo)games/Wickwharf/SkyGame.cs;$(Repo)games/Wickwharf/SkyFrame.cs;$(Repo)games/Wickwharf/SkyScene.cs" />
+  </ItemGroup>
+</Project>
