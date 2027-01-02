@@ -42,6 +42,7 @@ def prepare():
         shutil.copy(ROOT/notice, data)
     env = dict(os.environ, SDL_VIDEO_DRIVER="offscreen")
     run("dotnet", "build", HERE/"desktop", "-c", "Release")
+    run("dotnet", DLL, "check-rgb")
     run("dotnet", DLL, "record", work, env=env)
     run("dotnet", DLL, "check", work, env=env)
     for name in ("relay", "wick"):

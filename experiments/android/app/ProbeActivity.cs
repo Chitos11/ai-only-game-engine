@@ -200,8 +200,13 @@ public sealed class ProbeActivity : SDLActivity
             {
                 bool shown = gpu.Present(games.Draw(), resume, out var capture);
                 if (!shown) { Thread.Sleep(15); continue; }
-                if (resume && (capture == null || !capture.Rgba.Any(c => c < 100)))
-                    throw new InvalidDataException("No game pixels after resume");
+                if (resume)
+                {
+                    if (capture == null) throw new InvalidDataException("Missing resume frame");
+                    var rgb = SceneRgb.Measure(capture.Rgba, capture.Width, capture.Height);
+                    Report(new { @event = "rgb", tick = games.Tick, rgb });
+                    if (!rgb.Pass) throw new InvalidDataException("Empty game image after resume");
+                }
             }
             else Thread.Sleep(30);
             double now = watch.Elapsed.TotalMilliseconds;
@@ -255,6 +260,12 @@ public sealed class ProbeActivity : SDLActivity
             card = new TextView(this) { TextSize = 17, Gravity = GravityFlags.Center, Clickable = false };
             card.SetTextColor(Color.White);
             card.SetPadding(16, 12, 16, 12);
+            card.LayoutChange += (_, _) =>
+            {
+                int[] point = new int[2];
+                card.GetLocationOnScreen(point);
+                Report(new { @event = "card", top = point[1], bottom = point[1]+card.Height });
+            };
             AddContentView(card, new FrameLayout.LayoutParams(-1, -2, GravityFlags.Center));
             card.Post(() =>
             {

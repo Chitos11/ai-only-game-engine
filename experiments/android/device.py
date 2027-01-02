@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -51,6 +52,9 @@ def check_session(events, expected, first):
         same = {(e["tick"], e["hash"], e["gpu"]) for e in cycle[i:i+3]}
         require(len(same) == 1 and cycle[i]["gpu"] == gpu, "State lost or advanced in background")
     require(len({e["hash"] for e in cycle}) > 1, "Simulation did not advance in foreground")
+    if gpu:
+        frames = [(e["tick"], e["rgb"]["pass"]) for e in events if e["event"] == "rgb"]
+        require(frames == [(e["tick"], True) for e in cycle[2::3]], "Missing or invalid resume RGB")
 
 
 def adb(*args):
@@ -92,9 +96,52 @@ def probe_focused(window):
                for line in window.splitlines())
 
 
+def fullscreen_tip(window):
+    return re.search(r"(?m)^\s*mCurrentFocus=Window\{[0-9a-f]+ u0 ImmersiveModeConfirmation\}\s*$",
+                     window) is not None
+
+
+def dismiss_fullscreen_tip():
+    # Only the first-use navigation tutorial on a fresh CI image. Never confirm
+    # other system windows or change Android settings to suppress prompts.
+    if not fullscreen_tip(adb("shell", "dumpsys", "window")):
+        return
+    adb("shell", "input", "keyevent", "KEYCODE_TAB")
+    if fullscreen_tip(adb("shell", "dumpsys", "window")):
+        adb("shell", "input", "keyevent", "KEYCODE_ENTER")
+    time.sleep(2)
+    if not fullscreen_tip(adb("shell", "dumpsys", "window")):
+        return
+    # Some images do not map the hardware keyboard to the tutorial button.
+    path = "/data/local/tmp/engine-tip.xml"
+    adb("shell", "uiautomator", "dump", path)
+    ui = ET.fromstring(adb("shell", "cat", path))
+    for node in ui.iter("node"):
+        if node.get("class") != "android.widget.Button" or node.get("text", "").lower() not in ("ok", "got it"):
+            continue
+        left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds", "")))
+        if fullscreen_tip(adb("shell", "dumpsys", "window")):
+            adb("shell", "input", "tap", (left + right)//2, (top + bottom)//2)
+        return
+
+
+def screen(index, card):
+    require(probe_focused(adb("shell", "dumpsys", "window")), "Probe lost focus before capture")
+    png = subprocess.check_output(["adb", "-s", SERIAL, "exec-out", "screencap", "-p"], timeout=45)
+    require(probe_focused(adb("shell", "dumpsys", "window")), "Probe lost focus during capture")
+    # Feed PNG bytes directly to the existing desktop decoder. No screenshot files or uploads.
+    dll = HERE/"desktop/bin/Release/net10.0/GpuProbe.dll"
+    check = subprocess.run(["dotnet", dll, "screen", str(card["top"]), str(card["bottom"])],
+                           input=png, stdout=subprocess.PIPE, timeout=45)
+    measurement = json.loads(check.stdout)
+    print("screen", index, json.dumps(measurement, separators=(",", ":")), flush=True)
+    require(check.returncode == 0 and measurement["Pass"], "No game image outside the card")
+
+
 def wait_for_focus():
     deadline = time.monotonic() + 75
     previous = None
+    tried_tip = False
     while time.monotonic() < deadline:
         window = adb("shell", "dumpsys", "window")
         if probe_focused(window):
@@ -109,6 +156,9 @@ def wait_for_focus():
         if kind != previous:
             print("Waiting for input focus", kind, flush=True)
             previous = kind
+        if not tried_tip and fullscreen_tip(window):
+            tried_tip = True
+            dismiss_fullscreen_tip()
         if kind in ("Application Error", "Application Not Responding") and PACKAGE in current:
             raise RuntimeError("Probe crashed or became unresponsive")
         time.sleep(2)
@@ -142,7 +192,13 @@ def session(first, expected):
             wait("pause", i)
             time.sleep(2)
             launch()
-            wait("present", i)
+            rows = wait("present", i)
+            if next(e for e in rows if e["event"] == "ready")["gpu"]:
+                wait_for_focus()
+                time.sleep(1)
+                bounds = [e for e in events() if e["event"] == "card"]
+                require(bounds and bounds[-1]["bottom"] > bounds[-1]["top"], "No card bounds")
+                screen(i, bounds[-1])
     time.sleep(2)
     require(pid and pid == adb("shell", "pidof", PACKAGE), "App exited or restarted")
     rows = events()

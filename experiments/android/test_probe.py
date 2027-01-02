@@ -2,6 +2,7 @@
 import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 import build
@@ -26,6 +27,7 @@ def sample():
     for i in range(3):
         for name in ["pause", "resume", "present"]:
             events.append({"event": name, "tick": 15+i, "hash": str(i)*64, "gpu": True})
+    events += [{"event": "rgb", "tick": 15+i, "rgb": {"pass": True}} for i in range(3)]
     return events
 
 
@@ -62,6 +64,21 @@ class DeviceTests(unittest.TestCase):
         self.assertTrue(device.probe_focused(
             "  mCurrentFocus=Window{abcd u0 dev.engine.probe/dev.engine.probe.ProbeActivity}"))
 
+    def test_only_the_system_fullscreen_tip_can_be_dismissed(self):
+        self.assertTrue(device.fullscreen_tip(
+            "  mCurrentFocus=Window{1dd95d u0 ImmersiveModeConfirmation}"))
+        for other in ["mCurrentFocus=Window{f00 u0 PermissionController}",
+                      "mCurrentFocus=Window{f00 u0 other.app/.ImmersiveModeConfirmation}",
+                      "mFocusedApp=Window{f00 u0 ImmersiveModeConfirmation}"]:
+            self.assertFalse(device.fullscreen_tip(other))
+
+    def test_no_capture_outside_the_probe(self):
+        with patch.object(device, "adb", return_value="mCurrentFocus=Window{f00 u0 Launcher}"), \
+                patch.object(device.subprocess, "check_output") as capture:
+            with self.assertRaises(ValueError):
+                device.screen(1, {"top": 90, "bottom": 290})
+            capture.assert_not_called()
+
     def test_complete(self):
         check_session(sample(), self.expected, True)
 
@@ -73,7 +90,7 @@ class DeviceTests(unittest.TestCase):
                 events[index][field] = value
                 with self.assertRaises(ValueError):
                     check_session(events, self.expected, True)
-        for events in [[], sample()[:-1], sample()+[{"event": "error"}]]:
+        for events in [[], sample()[:-4], sample()[:-1], sample()+[{"event": "error"}]]:
             with self.assertRaises(ValueError):
                 check_session(events, self.expected, True)
 
@@ -82,8 +99,16 @@ class DeviceTests(unittest.TestCase):
             with self.subTest(remove=remove), self.assertRaises(ValueError):
                 check_session([e for e in sample() if e["event"] != remove], self.expected, True)
 
+    def test_rgb_evidence_at_each_resume(self):
+        events = sample()
+        with self.assertRaises(ValueError):
+            check_session(events[:-1], self.expected, True)
+        events[-1]["rgb"]["pass"] = False
+        with self.assertRaises(ValueError):
+            check_session(events, self.expected, True)
+
     def test_no_gpu_requires_reason(self):
-        events = [e for e in sample() if e["event"] != "image"]
+        events = [e for e in sample() if e["event"] not in ("image", "rgb")]
         for event in events:
             if "gpu" in event:
                 event["gpu"] = False
