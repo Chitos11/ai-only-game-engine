@@ -358,10 +358,14 @@ public sealed partial class FrameDevice : IDisposable
 
     // SDL D3D12 rolls both descriptor heaps over together, discarding the unused tail.
     // Count depth masks, scene sets and then the four samplers in each 2D batch.
+    internal const int SamplerCapacity = 2048;
+    internal bool BoundSamplerHeaps { get; init; } = OperatingSystem.IsWindows();
     internal int SamplerSlots { get; private set; }
     bool ReserveSamplers(int count)
     {
-        bool rollover = SamplerSlots + count > 2048;
+        bool rollover = SamplerSlots + count > SamplerCapacity;
+        if (BoundSamplerHeaps && rollover && SamplerSlots < SamplerCapacity)
+            throw new InvalidOperationException($"Sampler set of {count} would cross the heap at {SamplerSlots}.");
         SamplerSlots = rollover ? count : SamplerSlots + count;
         return rollover;
     }

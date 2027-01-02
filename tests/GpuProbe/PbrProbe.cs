@@ -29,8 +29,46 @@ internal static class PbrProbe
             }
         }
         Reuse(models["shared"]);
+        SamplerBoundary(models["red"], models["green"]);
         Alternating(models["red"], models["green"], shadows: false);
         Alternating(models["maskred"], models["maskgreen"], shadows: true);
+        if (!OperatingSystem.IsWindows())
+        {
+            using var bounded = new FrameDevice { BoundSamplerHeaps = true };
+            var render = SceneChecks.Alternating(bounded, models["maskred"], models["maskgreen"], true);
+            if (!render(true).Pass) throw new InvalidDataException("Split shadow pass did not preserve model pixels");
+        }
+    }
+
+    // At 409 five-sampler draws, neither the next model nor a four-sampler
+    // sprite fits. Exercise both continuations on Vulkan as well as D3D12.
+    static void SamplerBoundary(Model3D red, Model3D green)
+    {
+        using var device = new FrameDevice { BoundSamplerHeaps = true };
+        int count = 0;
+        device.RegisterScene("limit", 65, 65, r =>
+        {
+            r.Begin(new(Vector3.UnitZ, Vector3.Zero, Vector3.UnitY, MathF.PI/2), 0, 0);
+            for (int i = 0; i < count; i++)
+            {
+                var world = i == 0 ? Matrix4x4.CreateTranslation(0,0,.1f) :
+                    i == 409 ? Matrix4x4.Identity : Matrix4x4.CreateTranslation(10,0,0);
+                r.DrawModel(i % 2 == 0 ? red : green, world, lit: false);
+            }
+        });
+        var frame = Scenes.List(f => f.Sprite("limit", new(0,0,65,65), new(0,0,65,65)), 65, 65);
+        foreach (int draws in new[] { 408, 409, 410, 409 })
+        {
+            count = draws;
+            int waits = device.IdleWaits;
+            var image = device.Render(frame);
+            int centre = 4 * (32*65+32);
+            if (image.Rgba[centre] != 255 || image.Rgba[centre+1] != 0 ||
+                device.LastDrawCalls != count + 2 || device.ModelSamplerBinds != count)
+                throw new InvalidDataException($"Lost colour, depth or draws after {count} material sets");
+            if (count > 408 && device.IdleWaits != waits + 1)
+                throw new InvalidDataException("Unexpected GPU wait between scene passes");
+        }
     }
 
     static void Reuse(Model3D model)

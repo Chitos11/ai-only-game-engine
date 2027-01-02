@@ -214,23 +214,100 @@ public sealed partial class FrameDevice
             BindGPUIndexBuffer(pass, in i, GPUIndexElementSize.IndexElementSize32Bit);
         }
 
+        // SDL 3.4.2 D3D12 checks whether the heap is full before writing a
+        // sampler set. A five- or six-entry set can straddle the last slot.
+        // Keep each set in one heap, including the first 2D batch after 3D.
         int Encode(nint command, bool display)
         {
-            int shadowDraws = Shadows ? DrawDepth(command) : 0;
-            var target = new GPUColorTargetInfo { Texture = color.Handle, Cycle = true, LoadOp = GPULoadOp.DontCare, StoreOp = GPUStoreOp.Store };
+            var draws = CollectionsMarshal.AsSpan(items);
+            int sprites = display ? owner.batch.Batches.Length * Batch.Capacity : 0;
+            int maximum = surfaces.Count * 5 + (Shadows ? items.Count + surfaces.Count : 0);
+            if (!owner.BoundSamplerHeaps || maximum == 0 || maximum + sprites <= SamplerCapacity)
+            {
+                int depthDraws = Shadows ? DrawDepth(command) : 0;
+                DrawColor(command, draws, display, first: true, lastPass: true);
+                return depthDraws;
+            }
+
+            int masks = 0;
+            if (Shadows)
+                foreach (var surface in surfaces)
+                    if (surface.Uniforms.Flags.X != 0 && surface.Uniforms.EmissionCutoff.W >= 0) masks++;
+
+            int shadowDraws = 0, start = 0;
+            bool depthPending = Shadows;
+            while (true)
+            {
+                int used = depthPending ? masks : 0;
+                int end = PassEnd(draws, start, ref used);
+                bool last = end == draws.Length;
+                // The caller's command buffer may own the swapchain texture.
+                // Use it last. Earlier submissions need no CPU/GPU idle wait.
+                bool separate = !last || used + sprites > SamplerCapacity;
+                nint prior = separate ? Need(AcquireGPUCommandBuffer(gpu)) : 0;
+                try
+                {
+                    nint cmd = separate ? prior : command;
+                    if (depthPending) shadowDraws = DrawDepth(cmd);
+                    if (end > start || last)
+                        DrawColor(cmd, draws[start..end], display, start == 0, last);
+                    if (separate)
+                    {
+                        owner.Submit(ref prior, wait: false);
+                        owner.SamplerSlots = 0;
+                    }
+                }
+                finally { if (prior != 0) CancelGPUCommandBuffer(prior); }
+                if (last) return shadowDraws;
+                start = end;
+                depthPending = false;
+            }
+        }
+
+        int PassEnd(ReadOnlySpan<Item> draws, int start, ref int slots)
+        {
+            nint active = 0;
+            GPUTextureSamplerBinding[]? last = null;
+            for (int i = start; i < draws.Length; i++)
+            {
+                ref readonly var item = ref draws[i];
+                var surface = item.Surface < 0 ? default : surfaces[item.Surface];
+                var pipeline = PipelineFor(item, surface);
+                bool changed = pipeline != active;
+                int count = item.Surface < 0 ? (changed && Shadows ? 1 : 0) :
+                    changed || last != surface.Textures ? surface.Textures.Length + (Shadows ? 1 : 0) : 0;
+                if (slots + count > SamplerCapacity) return i;
+                slots += count;
+                active = pipeline;
+                last = surface.Textures;
+            }
+            return draws.Length;
+        }
+
+        nint PipelineFor(in Item item, in SurfaceDraw surface) => item.Surface >= 0 ? surface.Pipeline :
+            Shadows ? (item.Cull ? shadowMap!.Back : shadowMap!.Both) : (item.Cull ? back : both);
+
+        void DrawColor(nint command, ReadOnlySpan<Item> draws, bool display, bool first, bool lastPass)
+        {
+            var target = new GPUColorTargetInfo
+            {
+                Texture = color.Handle, Cycle = first, LoadOp = first ? GPULoadOp.DontCare : GPULoadOp.Load,
+                StoreOp = GPUStoreOp.Store
+            };
             var z = new GPUDepthStencilTargetInfo
             {
-                Texture = depth.Handle, Cycle = 1, ClearDepth = 1, LoadOp = GPULoadOp.Clear,
-                StoreOp = GPUStoreOp.DontCare, StencilLoadOp = GPULoadOp.DontCare
+                Texture = depth.Handle, Cycle = first ? (byte)1 : (byte)0, ClearDepth = 1,
+                LoadOp = first ? GPULoadOp.Clear : GPULoadOp.Load,
+                StoreOp = lastPass ? GPUStoreOp.DontCare : GPUStoreOp.Store, StencilLoadOp = GPULoadOp.DontCare
             };
             var pass = Need(BeginGPURenderPass(command, new ReadOnlySpan<GPUColorTargetInfo>(in target), 1, in z));
             try
             {
                 // SDL records pushed uniforms per command buffer, with no shared constant buffer to cycle.
                 var constants = MemoryMarshal.AsBytes(new ReadOnlySpan<Frame>(in frame));
-                BindGPUGraphicsPipeline(pass, sky);
+                if (first) BindGPUGraphicsPipeline(pass, sky);
                 PushGPUFragmentUniformData(command, 0, constants, (uint)constants.Length);
-                DrawGPUPrimitives(pass, 3, 1, 0, 0);
+                if (first) DrawGPUPrimitives(pass, 3, 1, 0, 0);
                 PushGPUVertexUniformData(command, 0, constants, (uint)constants.Length);
                 Span<GPUTextureSamplerBinding> bindings = Shadows ? stackalloc GPUTextureSamplerBinding[6] : default;
                 if (Shadows)
@@ -241,11 +318,10 @@ public sealed partial class FrameDevice
                 }
                 nint active = 0, bound = 0;
                 GPUTextureSamplerBinding[]? last = null;
-                foreach (ref readonly var item in CollectionsMarshal.AsSpan(items))
+                foreach (ref readonly var item in draws)
                 {
                     var surface = item.Surface < 0 ? default : surfaces[item.Surface];
-                    var pipeline = item.Surface >= 0 ? surface.Pipeline :
-                        Shadows ? (item.Cull ? shadowMap!.Back : shadowMap!.Both) : (item.Cull ? back : both);
+                    var pipeline = PipelineFor(item, surface);
                     if (active != pipeline)
                     {
                         BindGPUGraphicsPipeline(pass, active = pipeline);
@@ -277,7 +353,6 @@ public sealed partial class FrameDevice
                 }
             }
             finally { EndGPURenderPass(pass); }
-            return shadowDraws;
         }
 
         // Only explicit diagnostic calls to Pixels read the scene back. Sprites use the texture directly.
