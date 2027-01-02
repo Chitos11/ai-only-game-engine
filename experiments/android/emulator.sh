@@ -17,16 +17,30 @@ if ! test -w /dev/kvm; then
   # No chmod, group membership or device rules are changed.
   runner=(sudo -n -u "$(id -un)" -g "$(stat -c %G /dev/kvm)" env "HOME=$HOME" "ANDROID_HOME=$ANDROID_HOME")
 fi
+emulator="$ANDROID_HOME/emulator/emulator"
+log="$RUNNER_TEMP/engine-emulator.log"
+options=()
+if "$emulator" -help-all > "$RUNNER_TEMP/engine-emulator-options" 2>&1 &&
+   grep -Eq '^[[:space:]]*-no-metrics([[:space:]]|$)' "$RUNNER_TEMP/engine-emulator-options"; then
+  options+=(-no-metrics)
+fi
+
+boot_failure() {
+  # Preserve unknown-option and startup failures even if they lack an ERROR prefix.
+  grep -Ei 'error|panic|fatal|unknown|invalid|failed|could not|cannot|denied|not found|not support|requires|unable|sudo:' "$log" \
+    | sed -E 's@/[^ ]+@<path>@g' | tail -12 || true
+  exit 1
+}
+
 adb start-server
-"${runner[@]}" "$ANDROID_HOME/emulator/emulator" @engine_probe -port 5554 -accel on \
-  -no-snapshot -no-window -no-audio -no-boot-anim -no-metrics -gpu swiftshader -feature Vulkan \
-  -cores 2 -memory 3072 -skin 720x1280 > "$RUNNER_TEMP/engine-emulator.log" 2>&1 &
+"${runner[@]}" "$emulator" -avd engine_probe -port 5554 -accel on \
+  -no-snapshot -no-window -no-audio -no-boot-anim "${options[@]}" -gpu swiftshader -feature Vulkan \
+  -cores 2 -memory 3072 -skin 720x1280 > "$log" 2>&1 &
 process=$!
 trap 'adb -s emulator-5554 emu kill >/dev/null 2>&1 || true' EXIT
 for attempt in {1..150}; do
   if ! kill -0 "$process" 2>/dev/null; then
-    grep -Ei 'ERROR|PANIC|FATAL' "$RUNNER_TEMP/engine-emulator.log" | tail -8
-    exit 1
+    boot_failure
   fi
   if test "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1; then
     adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
@@ -37,4 +51,4 @@ for attempt in {1..150}; do
   sleep 2
 done
 echo "Android emulator boot timed out" >&2
-exit 1
+boot_failure
