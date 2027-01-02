@@ -6,7 +6,7 @@ namespace Engine.ThreeD;
 public sealed class Renderer3D : IRenderer3D
 {
     private const int Opaque = unchecked((int)0xff000000);
-    private static readonly Vector3 Sun = Vector3.Normalize(new(-0.6f, 1, 0.32f));
+    private Vector3 _sun;
     private readonly int[] _pixels;
     private readonly float[] _depth;
     private Matrix4x4 _viewProjection;
@@ -20,8 +20,16 @@ public sealed class Renderer3D : IRenderer3D
         public Vector3 Min = new(float.PositiveInfinity), Max = new(float.NegativeInfinity);
         public Vector3 ScreenMin = new(float.PositiveInfinity), ScreenMax = new(float.NegativeInfinity);
 
+        public bool NonFinite { get; private set; }
+
         public void Include(Vector3 point)
         {
+            // NaN could otherwise disappear when a later vertex replaces a bound.
+            if (!float.IsFinite(point.X) || !float.IsFinite(point.Y) || !float.IsFinite(point.Z))
+            {
+                NonFinite = true;
+                return;
+            }
             Min = Vector3.Min(Min, point);
             Max = Vector3.Max(Max, point);
         }
@@ -29,6 +37,8 @@ public sealed class Renderer3D : IRenderer3D
 
     public int Width { get; }
     public int Height { get; }
+    public Vector3 SunDirection { get; set; } = SunLight.Default;
+    public float ShadowDistance { get; set; }
     /// <summary>Skip triangles facing away from the camera. Leave false for two-sided geometry.</summary>
     public bool CullBackFaces { get; set; }
     public ReadOnlySpan<int> Pixels => _pixels;
@@ -45,6 +55,7 @@ public sealed class Renderer3D : IRenderer3D
 
     public void Begin(Camera3D camera, int skyTop, int skyBottom)
     {
+        _sun = SunLight.Normalize(SunDirection, ShadowDistance);
         _viewProjection = camera.ViewProjection(Width, Height);
         Array.Fill(_depth, float.PositiveInfinity);
         for (int y = 0; y < Height; y++)
@@ -73,8 +84,11 @@ public sealed class Renderer3D : IRenderer3D
             shared &= mask;
         }
         if (Bounds is { } bounds)
+        {
             foreach (int index in mesh.Indices)
                 bounds.Include(vertices[index].World);
+            if (bounds.NonFinite) return;
+        }
         if (shared != 0) return;
 
         var indices = mesh.Indices;
@@ -89,7 +103,7 @@ public sealed class Renderer3D : IRenderer3D
             {
                 var normal = Vector3.Cross(b.World - a.World, c.World - a.World);
                 if (normal.LengthSquared() == 0) continue;
-                float light = .62f + .38f * Math.Max(0, Vector3.Dot(Vector3.Normalize(normal), Sun));
+                float light = .62f + .38f * Math.Max(0, Vector3.Dot(Vector3.Normalize(normal), _sun));
                 argb = Opaque | (int)(((color >> 16) & 255) * light) << 16 |
                        (int)(((color >> 8) & 255) * light) << 8 | (int)((color & 255) * light);
             }

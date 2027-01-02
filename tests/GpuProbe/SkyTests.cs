@@ -78,6 +78,13 @@ internal static class SkyTests
         var f = Sprite(W, H);
 #if WINDOWS
         using var warp = new Engine.Direct3D11.ShaderRenderer3D(W, H, Engine.Direct3D11.ShaderDriver.Warp);
+        ShadowProbe.CheckSettings(warp);
+        IRenderer3D settings = warp;
+        var originalSun = warp.LightDirection;
+        settings.SunDirection = Vector3.UnitZ;
+        Check(warp.LightDirection == Vector3.UnitZ, "D3D11 sun direction");
+        warp.LightDirection = originalSun;
+        Check(settings.SunDirection == originalSun, "D3D11 light direction");
 #endif
         foreach (int tick in Ticks)
         {

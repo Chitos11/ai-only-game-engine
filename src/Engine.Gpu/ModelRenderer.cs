@@ -22,7 +22,7 @@ public sealed partial class FrameDevice
         readonly record struct SurfaceDraw(nint Pipeline, GPUTextureSamplerBinding[] Textures, ModelData Uniforms);
 
         readonly List<SurfaceDraw> surfaces = [];
-        readonly Dictionary<(bool Cull, bool Mirror), nint> modelPipelines = [];
+        readonly Dictionary<(bool Cull, bool Mirror, bool Shadows), nint> modelPipelines = [];
         readonly Dictionary<SurfaceGeometry, Geometry> modelMeshes = [];
         readonly Dictionary<(SurfaceImage, bool), Texture> modelImages = [];
         readonly Dictionary<Sampling3D, nint> samplers = [];
@@ -33,9 +33,9 @@ public sealed partial class FrameDevice
             owner.CheckOwner();
             if (!started) throw new InvalidOperationException("Call Begin before drawing a model.");
             bool mirror = model.GetDeterminant() < 0;
-            var key = (CullBackFaces && !material.DoubleSided, mirror);
+            var key = (Cull: CullBackFaces && !material.DoubleSided, mirror, Shadows);
             if (!modelPipelines.TryGetValue(key, out var pipeline))
-                modelPipelines.Add(key, pipeline = Pipeline(false, key.Item1, true, mirror));
+                modelPipelines.Add(key, pipeline = Pipeline(Shadows ? Stage.PbrShadow : Stage.Pbr, key.Cull, mirror));
             if (!modelMeshes.TryGetValue(geometry, out var mesh))
                 modelMeshes.Add(geometry, mesh = UploadGeometry(geometry));
             if (!materials.TryGetValue(material, out var bindings))

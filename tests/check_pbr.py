@@ -1,6 +1,7 @@
 """Independent glTF fixtures and linear-light reference values for the SDL model path."""
 import base64
 import binascii
+import copy
 import json
 import math
 import shutil
@@ -216,6 +217,18 @@ def lights(folder):
         for key in ("emissive", "normal", "occlusion"):
             mat[key+"Texture"] = {"index":0}
         cases[name] = doc
+        masked = copy.deepcopy(doc)
+        masked["materials"][0]["alphaMode"] = "MASK"
+        cases["mask"+name] = masked
+    # The left half is transparent. The second model also fails the vertex alpha test on the right.
+    mask = png(2, 1, bytes.fromhex("ffffff00 ffffffff"))
+    for name, alpha in (("cutout", 1), ("vertexHole", .6)):
+        doc = plane(color=(1,1,1,.8), vertex=[1,1,1,alpha], textures={"baseColor": mask},
+                    sampler={"magFilter":9728, "minFilter":9728})
+        doc["materials"][0].update(alphaMode="MASK", alphaCutoff=.5)
+        cases[name] = doc
+    cases["twoSided"] = plane()
+    cases["twoSided"]["materials"][0]["doubleSided"] = True
     models = {}
     for name, obj in cases.items():
         (folder/(name+".gltf")).write_text(json.dumps(obj))
@@ -233,6 +246,16 @@ def compare(root):
     worst = max(abs(x-y) for x,y in zip(a,b))
     require(worst <= 2, ("Cross-platform PBR delta",worst))
     print("Maximum PBR channel delta", worst, flush=True)
+    compare_shadows(*(path.with_name("shadow.rgba").read_bytes() for path in paths))
+
+
+def compare_shadows(first, second):
+    require(len(first) == len(second) == 193 * 193 * 4, "Missing shadow pixels")
+    deltas = [max(abs(x-y) for x, y in zip(first[i:i+4], second[i:i+4])) for i in range(0, len(first), 4)]
+    # Allow 2 UNORM levels, plus 0.5% rasterization/PCF edge pixels.
+    large = sum(d > 2 for d in deltas)
+    require(large <= len(deltas) // 200, ("Shadow delta", max(deltas), large))
+    print("Shadow reference max delta, pixels >2", max(deltas), large, flush=True)
 
 
 def check_pbr(app, folder, trace):
@@ -272,4 +295,9 @@ def check_pbr(app, folder, trace):
             require(lit[0] > dark[0]+12, (shape,axis,lit,dark))
     trace.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(folder/"m1r1.rgba", trace)
+    subprocess.run(["dotnet", binary(Path("tests/GpuProbe"), "GpuProbe"), "shadows", folder],
+                   check=True, env=ENV if WINDOWS else dict(ENV, SDL_VIDEO_DRIVER="offscreen"), timeout=180)
+    from check_render import decode
+    compare_shadows(decode(Path("tests/GpuProbe/shadow.png"), 193, 193), (folder/"shadow.rgba").read_bytes())
+    shutil.copyfile(folder/"shadow.rgba", trace.with_name("shadow.rgba"))
     print("PBR lighting, UV, tangent frames, masking, sampling, budgets and 600 draws passed",flush=True)

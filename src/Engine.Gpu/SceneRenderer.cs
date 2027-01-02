@@ -48,6 +48,8 @@ public sealed partial class FrameDevice
         public int Width => color.Width;
         public int Height => color.Height;
         public bool CullBackFaces { get; set; }
+        public Vector3 SunDirection { get; set; } = SunLight.Default;
+        public float ShadowDistance { get; set; }
         public float Ambient { get; set; } = .62f;
         public float FogDensity { get; set; }
         public float TimeSeconds { get; set; }
@@ -62,21 +64,32 @@ public sealed partial class FrameDevice
             try
             {
                 depth = owner.CreateTexture(Width, Height, GPUTextureUsageFlags.DepthStencilTarget, GPUTextureFormat.D32Float);
-                sky = Pipeline(true, false);
-                both = Pipeline(false, false);
-                back = Pipeline(false, true);
+                sky = Pipeline(Stage.Sky);
+                both = Pipeline(Stage.Surface);
+                back = Pipeline(Stage.Surface, cull: true);
             }
             catch { Dispose(); throw; }
         }
 
-        unsafe nint Pipeline(bool background, bool cull, bool pbr = false, bool mirrored = false)
+        enum Stage { Sky, Surface, SurfaceShadow, Pbr, PbrShadow, Depth, ModelDepth, MaskDepth }
+
+        unsafe nint Pipeline(Stage stage, bool cull = false, bool mirrored = false)
         {
-            string shader = background ? "Sky" : pbr ? "Pbr" : "Surface";
+            bool background = stage == Stage.Sky, pbr = stage is Stage.Pbr or Stage.PbrShadow;
+            bool depthOnly = stage is Stage.Depth or Stage.ModelDepth or Stage.MaskDepth;
+            bool receiver = stage is Stage.SurfaceShadow or Stage.PbrShadow;
+            bool model = pbr || stage is Stage.ModelDepth or Stage.MaskDepth;
+            string shader = stage switch
+            {
+                Stage.SurfaceShadow => "Surface", Stage.PbrShadow => "Pbr",
+                Stage.ModelDepth => "Depth", _ => stage.ToString()
+            };
             nint vs = owner.Shader(false, shader, background ? 0u : 2u), ps = 0;
             try
             {
-                ps = owner.Shader(true, shader, background ? 1u : 2u);
-                var layout = new GPUVertexBufferDescription { Pitch = pbr ? (uint)sizeof(ModelVertex) : 12u };
+                ps = owner.Shader(true, receiver ? stage.ToString() : shader,
+                    depthOnly ? 0u : background ? 1u : receiver ? 3u : 2u);
+                var layout = new GPUVertexBufferDescription { Pitch = model ? (uint)sizeof(ModelVertex) : 12u };
                 GPUVertexAttribute* attributes = stackalloc GPUVertexAttribute[5];
                 attributes[0] = new() { Format = GPUVertexElementFormat.Float3 };
                 if (pbr)
@@ -86,6 +99,11 @@ public sealed partial class FrameDevice
                     attributes[3] = new() { Location = 3, Format = GPUVertexElementFormat.Float2, Offset = 40 };
                     attributes[4] = new() { Location = 4, Format = GPUVertexElementFormat.Float4, Offset = 48 };
                 }
+                if (stage == Stage.MaskDepth)
+                {
+                    attributes[1] = new() { Location = 1, Format = GPUVertexElementFormat.Float2, Offset = 40 };
+                    attributes[2] = new() { Location = 2, Format = GPUVertexElementFormat.Float4, Offset = 48 };
+                }
                 var output = new GPUColorTargetDescription { Format = Format };
                 var info = new GPUGraphicsPipelineCreateInfo
                 {
@@ -93,7 +111,7 @@ public sealed partial class FrameDevice
                     VertexInputState = background ? default : new()
                     {
                         VertexBufferDescriptions = (nint)(&layout), NumVertexBuffers = 1,
-                        VertexAttributes = (nint)attributes, NumVertexAttributes = pbr ? 5u : 1u
+                        VertexAttributes = (nint)attributes, NumVertexAttributes = pbr ? 5u : stage == Stage.MaskDepth ? 3u : 1u
                     },
                     RasterizerState = new()
                     {
@@ -106,7 +124,7 @@ public sealed partial class FrameDevice
                     },
                     TargetInfo = new()
                     {
-                        ColorTargetDescriptions = (nint)(&output), NumColorTargets = 1,
+                        ColorTargetDescriptions = depthOnly ? 0 : (nint)(&output), NumColorTargets = depthOnly ? 0u : 1u,
                         HasDepthStencilTarget = true, DepthStencilFormat = GPUTextureFormat.D32Float
                     }
                 };
@@ -127,8 +145,10 @@ public sealed partial class FrameDevice
             owner.CheckOwner();
             if (!(Ambient >= 0 && Ambient <= 1 && FogDensity >= 0 && float.IsFinite(FogDensity) && float.IsFinite(TimeSeconds)))
                 throw new ArgumentException("Invalid lighting, fog or time.");
+            var sun = SunLight.Normalize(SunDirection, ShadowDistance);
+            SetupShadow(camera, sun);
             frame = new(camera.ViewProjection(Width, Height), new(camera.Position, TimeSeconds),
-                new(Vector3.Normalize(new(-.6f, 1, .32f)), Ambient), Color(skyTop, 1), Color(skyBottom, FogDensity));
+                new(sun, Ambient), Color(skyTop, 1), Color(skyBottom, FogDensity));
             items.Clear();
             surfaces.Clear();
             started = true;
@@ -182,12 +202,21 @@ public sealed partial class FrameDevice
             started = false;
             draw(this);
             if (!started) throw new InvalidOperationException("The scene must begin with a camera.");
-            Encode(command, display: true);
-            return 1 + items.Count; // Sky and one indexed draw per mesh instance.
+            return 1 + items.Count + Encode(command, display: true);
         }
 
-        void Encode(nint command, bool display)
+        static void BindMesh(nint pass, Geometry mesh, ref nint bound)
         {
+            if (bound == mesh.Vertices) return;
+            var v = new GPUBufferBinding { Buffer = bound = mesh.Vertices };
+            var i = new GPUBufferBinding { Buffer = mesh.Indices };
+            BindGPUVertexBuffers(pass, 0, new ReadOnlySpan<GPUBufferBinding>(in v), 1);
+            BindGPUIndexBuffer(pass, in i, GPUIndexElementSize.IndexElementSize32Bit);
+        }
+
+        int Encode(nint command, bool display)
+        {
+            int shadowDraws = Shadows ? DrawDepth(command) : 0;
             var target = new GPUColorTargetInfo { Texture = color.Handle, Cycle = true, LoadOp = GPULoadOp.DontCare, StoreOp = GPUStoreOp.Store };
             var z = new GPUDepthStencilTargetInfo
             {
@@ -203,35 +232,40 @@ public sealed partial class FrameDevice
                 PushGPUFragmentUniformData(command, 0, constants, (uint)constants.Length);
                 DrawGPUPrimitives(pass, 3, 1, 0, 0);
                 PushGPUVertexUniformData(command, 0, constants, (uint)constants.Length);
+                Span<GPUTextureSamplerBinding> bindings = Shadows ? stackalloc GPUTextureSamplerBinding[6] : default;
+                if (Shadows)
+                {
+                    var light = MemoryMarshal.AsBytes(new ReadOnlySpan<ShadowData>(in shadowData));
+                    PushGPUFragmentUniformData(command, 2, light, (uint)light.Length);
+                    bindings[5] = shadowMap!.Binding;
+                }
                 nint active = 0, bound = 0;
                 GPUTextureSamplerBinding[]? last = null;
                 foreach (ref readonly var item in CollectionsMarshal.AsSpan(items))
                 {
                     var surface = item.Surface < 0 ? default : surfaces[item.Surface];
-                    var pipeline = item.Surface >= 0 ? surface.Pipeline : item.Cull ? back : both;
+                    var pipeline = item.Surface >= 0 ? surface.Pipeline :
+                        Shadows ? (item.Cull ? shadowMap!.Back : shadowMap!.Both) : (item.Cull ? back : both);
                     if (active != pipeline)
                     {
                         BindGPUGraphicsPipeline(pass, active = pipeline);
                         last = null;
+                        if (Shadows && item.Surface < 0)
+                        {
+                            owner.ReserveSamplers(1);
+                            BindGPUFragmentSamplers(pass, 0, bindings[5..], 1);
+                        }
                     }
                     if (item.Surface >= 0 && last != surface.Textures)
                     {
                         last = surface.Textures;
-                        // Pixels encodes into its own command buffer, with a separate descriptor heap.
-                        if (display)
-                        {
-                            owner.ReserveSamplers(last.Length);
-                            owner.ModelSamplerBinds++;
-                        }
-                        BindGPUFragmentSamplers(pass, 0, last, (uint)last.Length);
+                        if (display) owner.ModelSamplerBinds++;
+                        int count = last.Length + (Shadows ? 1 : 0);
+                        owner.ReserveSamplers(count);
+                        if (Shadows) last.CopyTo(bindings);
+                        BindGPUFragmentSamplers(pass, 0, Shadows ? bindings : last, (uint)count);
                     }
-                    if (bound != item.Mesh.Vertices)
-                    {
-                        var v = new GPUBufferBinding { Buffer = bound = item.Mesh.Vertices };
-                        var i = new GPUBufferBinding { Buffer = item.Mesh.Indices };
-                        BindGPUVertexBuffers(pass, 0, new ReadOnlySpan<GPUBufferBinding>(in v), 1);
-                        BindGPUIndexBuffer(pass, in i, GPUIndexElementSize.IndexElementSize32Bit);
-                    }
+                    BindMesh(pass, item.Mesh, ref bound);
                     var data = item.Data;
                     var model = surface.Uniforms;
                     var bytes = item.Surface < 0
@@ -243,6 +277,7 @@ public sealed partial class FrameDevice
                 }
             }
             finally { EndGPURenderPass(pass); }
+            return shadowDraws;
         }
 
         // Only explicit diagnostic calls to Pixels read the scene back. Sprites use the texture directly.
@@ -257,7 +292,11 @@ public sealed partial class FrameDevice
                 try
                 {
                     cmd = Need(AcquireGPUCommandBuffer(gpu));
-                    Encode(cmd, display: false);
+                    // The diagnostic command buffer has its own descriptor heap.
+                    int displaySlots = owner.SamplerSlots;
+                    owner.SamplerSlots = 0;
+                    try { Encode(cmd, display: false); }
+                    finally { owner.SamplerSlots = displaySlots; }
                     var pass = Need(BeginGPUCopyPass(cmd));
                     var from = Region(color);
                     var to = new GPUTextureTransferInfo { TransferBuffer = buffer, PixelsPerRow = Pitch(Width) / 4, RowsPerLayer = (uint)Height };
@@ -288,6 +327,7 @@ public sealed partial class FrameDevice
 
         public void Dispose()
         {
+            shadowMap?.Dispose();
             DisposeModels();
             foreach (var data in meshes.Values)
             {

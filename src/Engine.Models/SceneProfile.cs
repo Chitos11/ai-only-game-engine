@@ -71,6 +71,12 @@ public sealed class SceneProfile<TGame> : SceneSource<TGame>
                 direction = Vector(camera.ScreenRay(new(Width / 2f, Height / 2f), Width, Height).Direction),
                 fieldOfView = Round(camera.FieldOfView), near = Round(camera.Near), far = Round(camera.Far)
             },
+            ["sun"] = new
+            {
+                direction = Vector(view.Sun.Direction),
+                ambient = view.Sun.Ambient,
+                shadowDistance = view.Sun.ShadowDistance
+            },
             ["objectsTotal"] = all.Count, ["visible"] = all.Count(i => i.State == "visible"),
             ["hidden"] = all.Count(i => i.State == "hidden"), ["outside"] = all.Count(i => i.State == "outside"),
             ["hashChecked"] = hashChecked

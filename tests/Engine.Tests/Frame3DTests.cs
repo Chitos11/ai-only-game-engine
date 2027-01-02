@@ -47,6 +47,63 @@ public sealed class Frame3DTests
     }
 
     [Fact]
+    public void Frame3DReportsTheDefaultSunEvenWhenNoObjectsMatch()
+    {
+        var result = Query(Game(Overlap), 0, "--name", "absent");
+        var sun = result["sun"]!;
+        Assert.Equal(0, (double)sun["shadowDistance"]!);
+        Assert.Equal(.62, (double)sun["ambient"]!);
+        Assert.Equal(3, sun["direction"]!.AsArray().Count);
+    }
+
+    [Fact]
+    public void Frame3DCapturesLightingAtBegin()
+    {
+        var result = Query(Game((_, r) =>
+        {
+            r.SunDirection = new(-3, 4, 0);
+            r.ShadowDistance = 40;
+            r.Ambient = .15f;
+            r.Begin(Camera, 0, 0);
+            r.SunDirection = Vector3.UnitY;
+            r.ShadowDistance = 0;
+            r.Ambient = .9f;
+        }), 0, "--groups", "true");
+        var sun = result["sun"]!;
+        Assert.Equal(40, (double)sun["shadowDistance"]!);
+        Assert.Equal(.15, (double)sun["ambient"]!);
+        Assert.Equal([-.6, .8, 0], sun["direction"]!.AsArray().Select(v => (double)v!).ToArray());
+    }
+
+    [Fact]
+    public void SunSettingsValidateAtBeginAndCpuUsesDirectionOnly()
+    {
+        IRenderer3D cpu = new Renderer3D(64, 64);
+        Assert.Equal(new Vector3(-.6f, 1, .32f), cpu.SunDirection);
+        Assert.Equal(0, cpu.ShadowDistance);
+        foreach (float bad in new[] { -1, float.NaN, float.NegativeInfinity, float.PositiveInfinity })
+        {
+            cpu.ShadowDistance = bad;
+            Assert.ThrowsAny<ArgumentException>(() => cpu.Begin(Camera, 0, 0));
+            Query(Game((_, r) => { r.ShadowDistance = bad; r.Begin(Camera, 0, 0); }), 3);
+        }
+        cpu.ShadowDistance = 40;
+        foreach (var bad in new[] { Vector3.Zero, new Vector3(0, float.NaN, 1), new Vector3(float.PositiveInfinity, 0, 0) })
+        {
+            cpu.SunDirection = bad;
+            Assert.ThrowsAny<ArgumentException>(() => cpu.Begin(Camera, 0, 0));
+            Query(Game((_, r) => { r.SunDirection = bad; r.Begin(Camera, 0, 0); }), 3);
+        }
+        foreach (float z in new[] { 10, float.MaxValue, float.Epsilon, -1 })
+        {
+            cpu.SunDirection = new(0, 0, z);
+            cpu.Begin(Camera, 0, 0);
+            cpu.Draw(Plane, Back, 0xffffff);
+            Assert.Equal(z > 0 ? 255 : 158, cpu.Pixels[32 * 64 + 32] & 255);
+        }
+    }
+
+    [Fact]
     public void CountsOnlyTheFrontmostPixelsAndPreservesTheClippedBounds()
     {
         var result = Query(Game(Overlap), 0, "--ticks", "2");

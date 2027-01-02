@@ -102,6 +102,11 @@ float smith(float cosine, float a2)
     return 2 * cosine / (cosine + sqrt(a2 + (1 - a2)*cosine*cosine));
 }
 
+#ifdef SDL_SHADOWS
+#define PBR_SHADOW
+#include "Sun.hlsli"
+#endif
+
 float4 PSMain(Pixel p, bool front : SV_IsFrontFace) : SV_TARGET
 {
     float4 base = BaseColor * p.color * albedoMap.Sample(albedoSampler, p.uv);
@@ -109,6 +114,9 @@ float4 PSMain(Pixel p, bool front : SV_IsFrontFace) : SV_TARGET
     float3 n = mappedNormal(p, front, normalMap.Sample(normalSampler, p.uv).rgb);
     float ao = lerp(1, occlusionMap.Sample(occlusionSampler, p.uv).r, Factors.w);
     float3 emission = EmissionCutoff.rgb * emissionMap.Sample(emissionSampler, p.uv).rgb;
+#ifdef SDL_SHADOWS
+    float3 face = normalize(cross(ddy(p.world), ddx(p.world)));
+#endif
     clip(base.a - EmissionCutoff.w);
     if (Flags.x == 0) return float4(srgb(base.rgb), 1);
 
@@ -125,6 +133,10 @@ float4 PSMain(Pixel p, bool front : SV_IsFrontFace) : SV_TARGET
     float3 f = f0 + (1-f0)*pow(1-saturate(dot(v,h)), 5);
     float3 diffuse = base.rgb*(1-mr.x);
     float3 direct = diffuse*nl + distribution*smith(nv,a2)*smith(nl,a2)*f/(4*nv);
+
+#ifdef SDL_SHADOWS
+    direct *= sunlight(p.world, face);
+#endif
 
     // Schlick with the roughness limit from LearnOpenGL, PBR / IBL / Diffuse irradiance.
     // Our two-colour sky approximation widens the reflection towards its mean

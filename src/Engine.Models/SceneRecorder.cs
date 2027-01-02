@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Engine.Core;
 using Engine.ThreeD;
 
@@ -27,6 +28,15 @@ internal sealed class SceneRecorder(int width, int height, World world) : IRende
         public int Triangles { get; private set; }
         public Renderer3D.DrawBounds Bounds { get; } = new();
         public int Pixels { get; set; }
+
+        public void CheckMatrix(in Matrix4x4 matrix)
+        {
+            foreach (float component in MemoryMarshal.Cast<Matrix4x4, float>(new ReadOnlySpan<Matrix4x4>(in matrix)))
+                if (!float.IsFinite(component)) throw NonFinite("matrix");
+        }
+
+        public InvalidOperationException NonFinite(string field) => new(
+            $"Non-finite {field} in frame3d object index={Index}, model={Model ?? "-"}, entity={Entity ?? "-"}, name={Name ?? "-"}.");
 
         public void Include(int triangles, int color, bool both)
         {
@@ -66,6 +76,9 @@ internal sealed class SceneRecorder(int width, int height, World world) : IRende
     public int Height => cpu.Height;
     public bool CullBackFaces { get => cpu.CullBackFaces; set => cpu.CullBackFaces = value; }
     public float Ambient { get; set; } = .62f;
+    public Vector3 SunDirection { get; set; } = SunLight.Default;
+    public float ShadowDistance { get; set; }
+    internal (Vector3 Direction, float Ambient, float ShadowDistance) Sun { get; private set; }
     public float FogDensity { get; set; }
     public float TimeSeconds { get; set; }
     public Vector4 Material { get; set; }
@@ -73,6 +86,8 @@ internal sealed class SceneRecorder(int width, int height, World world) : IRende
 
     public void Begin(Camera3D camera, int skyTop, int skyBottom)
     {
+        Sun = (SunLight.Normalize(SunDirection, ShadowDistance), Ambient, ShadowDistance);
+        if (!(Ambient >= 0 && Ambient <= 1)) throw new ArgumentOutOfRangeException(nameof(Ambient));
         this.camera = camera;
         cpu.Begin(camera, 0, 0);
         Items.Clear();
@@ -83,6 +98,7 @@ internal sealed class SceneRecorder(int width, int height, World world) : IRende
     {
         if (Items.Count == IdMask) throw new InvalidOperationException("frame3d supports at most 16777215 objects.");
         var item = new Item(Items.Count, scope?.Entity, scope?.Name, model, transform, lit);
+        item.CheckMatrix(transform);
         Items.Add(item);
         cpu.Bounds = item.Bounds;
         return item;
@@ -104,8 +120,10 @@ internal sealed class SceneRecorder(int width, int height, World world) : IRende
     public void Draw(Mesh3D mesh, Matrix4x4 model, int color, bool lit = true)
     {
         var item = currentModel ?? Add(null, model, lit);
+        if (currentModel != null) item.CheckMatrix(model);
         item.Include(mesh.TriangleCount, color & IdMask, !CullBackFaces);
         cpu.Draw(mesh, model, item.Index + 1, lit: false);
+        if (item.Bounds.NonFinite) throw item.NonFinite("world bounds");
     }
 
     public void End()

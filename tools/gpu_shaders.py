@@ -11,8 +11,10 @@ SHADERS = ROOT / "src/Engine.Gpu/Shaders"
 
 
 def compile_all(dxc, out):
-    for shader in ("Frame", "Sky", "Surface", "Pbr"):
-        folder = SHADERS if shader in ("Frame", "Pbr") else ROOT / "src/Engine.Direct3D11/Shaders"
+    (out / "Sun.hlsli").write_text((SHADERS / "Sun.hlsli").read_text(encoding="utf-8"),
+                                   encoding="utf-8", newline="\n")
+    for shader in ("Frame", "Sky", "Surface", "Pbr", "Depth"):
+        folder = ROOT / "src/Engine.Direct3D11/Shaders" if shader in ("Sky", "Surface") else SHADERS
         source = (folder / (shader + ".hlsl")).read_text(encoding="utf-8")
         (out / (shader + ".hlsl")).write_text(source, encoding="utf-8", newline="\n")
         for entry, profile, space in (("VSMain", "vs_6_0", 1), ("PSMain", "ps_6_0", 3)):
@@ -26,14 +28,20 @@ def compile_all(dxc, out):
                 for slot in (0, 1):
                     stage = stage.replace(f"register(b{slot})", f"register(b{slot}, space{space})")
                 (out / name).write_bytes(stage.encode())
-            for target, flags in (("dxil", []), ("spv", ["-spirv"])):
-                subprocess.run([dxc, "-T", profile, "-E", entry, "-O3", "-WX", *flags,
-                                "-Fo", prefix + entry + "." + target, name], cwd=out, check=True)
+            variants = [(prefix, [])]
+            if shader == "Depth":
+                variants.append(("MaskDepth", ["-DMASK"]))
+            if shader in ("Surface", "Pbr") and entry == "PSMain":
+                variants.append((shader + "Shadow", ["-DSDL_SHADOWS"]))
+            for variant, defines in variants:
+                for target, flags in (("dxil", []), ("spv", ["-spirv"])):
+                    subprocess.run([dxc, "-T", profile, "-E", entry, "-O3", "-WX", *defines, *flags,
+                                    "-Fo", variant + entry + "." + target, name], cwd=out, check=True)
     # Include the normalized source so even edits optimized away by DXC are detected.
-    names = sorted(p.name for p in out.iterdir() if p.suffix in {".dxil", ".spv", ".hlsl"})
+    names = sorted(p.name for p in out.iterdir() if p.suffix in {".dxil", ".spv", ".hlsl", ".hlsli"})
     lines = [hashlib.sha256((out / n).read_bytes()).hexdigest() + "  " + n for n in names]
     (out / "SHA256SUMS").write_bytes(("\n".join(lines) + "\n").encode())
-    return [n for n in names if not n.endswith(".hlsl")] + ["SHA256SUMS"]
+    return [n for n in names if n.endswith((".dxil", ".spv"))] + ["SHA256SUMS"]
 
 
 def main():

@@ -173,6 +173,22 @@ def check_models(engine, project):
     require(len(json.loads(raw)["objects"]) == 100, "Default 3D page")
     print("SKYWAY with flag, default frame3d bytes", len(raw), flush=True)
 
+    require(scene3d["sun"]["shadowDistance"] == 0, "Shadows should start disabled")
+    original = scene.read_text(encoding="utf8")
+    begin = "_renderer.Begin(camera,"
+    setting = re.search(r"`(_renderer\.ShadowDistance = [^`]+;)`", guide)[1]
+    scene.write_text(original.replace(begin, setting + "\n        " + begin), encoding="utf8")
+    build()
+    sun = call(app, "frame3d", "--model", "flag")["sun"]
+    require(sun["shadowDistance"] == 40 and sun["ambient"] == .63, sun)
+    shadow = project / "shadow.png"
+    call(app, "render", "--out", shadow)
+    normal, shaded = decode(png, 1024, 636), decode(shadow, 1024, 636)
+    darkened = sum(a > b + 5 for a, b in zip(normal[::4], shaded[::4]))
+    require(darkened > 500, ("Guide shadows missing", darkened))
+    print("SKYWAY guide shadow pixels", darkened, flush=True)
+    scene.write_text(original, encoding="utf8")
+
     # Instrument only this temporary project, after testing the unmodified guide.
     # Capture the query's final IDs for a pixel-wise comparison with the SDL image.
     measure = """

@@ -29,7 +29,8 @@ internal static class PbrProbe
             }
         }
         Reuse(models["shared"]);
-        Alternating(models["red"], models["green"]);
+        Alternating(models["red"], models["green"], shadows: false);
+        Alternating(models["maskred"], models["maskgreen"], shadows: true);
     }
 
     static void Reuse(Model3D model)
@@ -54,18 +55,20 @@ internal static class PbrProbe
         }
     }
 
-    static void Alternating(Model3D red, Model3D green)
+    static void Alternating(Model3D red, Model3D green, bool shadows)
     {
         using var device = new FrameDevice();
         bool readBack = false;
         device.RegisterScene("swatches", 300, 200, r =>
         {
+            r.ShadowDistance = shadows ? 4 : 0;
+            r.Ambient = 1;
             r.Begin(new(Vector3.UnitZ, Vector3.Zero, Vector3.UnitY, MathF.PI / 2), 0, 0);
             for (int i = 0; i < 600; i++)
             {
                 var world = Matrix4x4.CreateScale(.048f) *
                     Matrix4x4.CreateTranslation((i % 30 - 14.5f) / 10, (9.5f - i / 30) / 10, 0);
-                r.DrawModel(i % 2 == 0 ? red : green, world, lit: false);
+                r.DrawModel(i % 2 == 0 ? red : green, world, lit: shadows);
             }
             if (readBack)
             {
@@ -73,8 +76,9 @@ internal static class PbrProbe
                 if (r.Pixels.Length != 300 * 200 || device.SamplerSlots != before)
                     throw new InvalidDataException("Diagnostic pixels changed the display's sampler slots.");
             }
-            // An adjacent use of the same material must not bind another five descriptors.
-            r.DrawModel(green, Matrix4x4.CreateTranslation(10, 0, 0), lit: false);
+            // Adjacent instances share the same scene descriptors.
+            r.DrawModel(green, Matrix4x4.CreateTranslation(10, 0, 0), lit: shadows);
+            if (shadows) r.Draw(Mesh3D.Box, Matrix4x4.CreateTranslation(20, 0, 0), 0);
         });
         for (int i = 0; i < 8; ++i)
             device.RegisterImage($"icon{i}", 1, 1, [(byte)(i*30), 100, 250, 255]);
@@ -88,7 +92,18 @@ internal static class PbrProbe
         for (int pass = 0; pass < 3; pass++)
         {
             readBack = pass == 1;
-            var pixels = device.Render(frame).Rgba;
+            var result = device.Render(frame);
+            var pixels = result.Rgba;
+            if (shadows)
+            {
+                // 601 MASK depth sets, 600 PBR sets, one Surface, then sprite batches.
+                int slots = 601;
+                for (int j = 0; j < 600; j++) slots = slots + 6 > 2048 ? 6 : slots + 6;
+                slots++;
+                for (int j = 0; j < result.DrawCalls; j++) slots = slots + 4 > 2048 ? 4 : slots + 4;
+                if (device.SamplerSlots != slots || device.LastDrawCalls != result.DrawCalls + 1 + 602 * 2)
+                    throw new InvalidDataException($"Shadow heap or draw count on frame {pass}.");
+            }
             for (int i = 0; i < 600; i++)
             {
                 int p = 4 * (300 * (i / 30 * 10 + 5) + i % 30 * 10 + 5);

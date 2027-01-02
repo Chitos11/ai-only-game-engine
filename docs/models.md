@@ -67,6 +67,14 @@ dotnet run -- frame3d --model flag
 dotnet run -- render --out flag.png
 ```
 
+## Turn on sunlight shadows
+
+In a new `skyway` project, add `_renderer.ShadowDistance = 40;` immediately before `_renderer.Begin(camera, ...)` in `SkyScene.cs`. Run `dotnet run -- render --out shadows.png` to see the walls, trees and pilot cast shadows on the road. Use `dotnet run -- frame3d --limit 1` to check `sun.direction`, `sun.ambient` and `sun.shadowDistance`. The query reports the settings at `Begin` and counts object pixels without tracing shadows.
+
+The default distance is zero. SDL allocates a single 2048×2048 depth map when you first enable shadows. Use the shortest useful distance in metres from the camera for sharper edges. Shadows fade over the last 10%. Only lit meshes and models cast and receive shadows, so remove `lit: false` from the flag example if you want its shadow. Both sides cast, including mirrored models. `MASK` uses the base colour factor, texture and vertex alpha. Ambient light, sky reflections and emission remain visible in shadow.
+
+Set `_renderer.SunDirection` before `Begin` to change the direction **towards** the sun. Its default is `new Vector3(-.6f, 1, .32f)`. The renderer normalizes it. `Begin` rejects zero or non-finite directions and negative or non-finite distances. CPU and Direct3D 11 apply the direction to lighting and ignore the distance after validation. Direct3D 11 shares the setting with `LightDirection`.
+
 ## Find an object without opening a window
 
 Run `dotnet run -- frame3d --model flag`. Expect one visible model with one triangle, a world box from `[-2,1,0]` to `[0,3,0]` and a positive `pixels` count. Try these queries in the same project.
@@ -79,7 +87,7 @@ SKYWAY uses `SceneProfile.Create<SkyGame>` in `Program.cs`. Pass its width, heig
 
 Each `Draw` or `DrawModel` produces one zero-based row in draw order. `world` covers all referenced vertices after node and instance transforms. `distance` measures from the camera to the box center. `screen` is the projected box after clipping and before culling or occlusion. It is null for `outside` objects. `hidden` means the object intersects the view but owns zero pixels, including back faces or subpixel triangles. The camera uses a vertical field of view in radians.
 
-Combine `--scene`, `--data`, `--replay` and `--ticks` as for `frame`. Filters use exact names and apply after visibility is resolved. `objectsTotal` and the state counts cover the entire scene. `total` counts objects or groups before filters. Groups sum pixels and union screen boxes for matching members. The default page contains up to 100 rows. Append `next` to the same command to continue. Use `--detail true` separately from `--groups true` for the row-major transform, base color, lighting and effective two-sided setting. A mixed model reports null for a setting that differs between parts.
+Combine `--scene`, `--data`, `--replay` and `--ticks` as for `frame`. Filters use exact names and apply after visibility is resolved. A non-finite object matrix or world box fails the query even if the filters exclude it. The error identifies the index, model, entity and name. `objectsTotal` and the state counts cover the entire scene. `total` counts objects or groups before filters. Groups sum pixels and union screen boxes for matching members. The default page contains up to 100 rows. Append `next` to the same command to continue. Use `--detail true` separately from `--groups true` for the row-major transform, base color, lighting and effective two-sided setting. A mixed model reports null for a setting that differs between parts.
 
 The CPU renderer uses opaque IDs, up to 16,777,215 objects per scene. It ignores material pulses and alpha holes in `MASK` surfaces. Edge pixels can differ slightly from GPU rendering. No SDL device is needed.
 

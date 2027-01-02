@@ -32,6 +32,10 @@ Surface VSMain(float3 position : POSITION)
     return output;
 }
 
+#ifdef SDL_SHADOWS
+#include "Sun.hlsli"
+#endif
+
 float4 PSMain(Surface input, bool front : SV_IsFrontFace) : SV_TARGET
 {
     float3 delta = EyeTime.xyz - input.world;
@@ -39,6 +43,9 @@ float4 PSMain(Surface input, bool front : SV_IsFrontFace) : SV_TARGET
     float3 n = normalize(cross(ddy(input.world), ddx(input.world)));
     if (!front) n = -n;
     float diffuse = saturate(dot(n, SunAmbient.xyz));
+#ifdef SDL_SHADOWS
+    diffuse *= sunlight(input.world, n);
+#endif
     float light = lerp(SunAmbient.w, 1, diffuse);
     float3 color = BaseColor.rgb * (lerp(1, light, BaseColor.a) + Material.y);
     float rim = 1 - saturate(dot(n, normalize(delta)));

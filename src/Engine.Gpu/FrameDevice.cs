@@ -118,7 +118,11 @@ public sealed partial class FrameDevice : IDisposable
         {
             Stage = fragment ? GPUShaderStage.Fragment : GPUShaderStage.Vertex,
             Format = spirv ? GPUShaderFormat.SPIRV : GPUShaderFormat.DXIL,
-            NumSamplers = !fragment ? 0u : prefix switch { "" => Batch.Capacity, "Pbr" => 5u, _ => 0u },
+            NumSamplers = !fragment ? 0u : prefix switch
+            {
+                "" => Batch.Capacity, "Pbr" => 5u, "PbrShadow" => 6u,
+                "MaskDepth" or "SurfaceShadow" => 1u, _ => 0u
+            },
             NumStorageBuffers = fragment && prefix == "" ? 1u : 0,
             NumUniformBuffers = uniforms
         };
@@ -353,7 +357,7 @@ public sealed partial class FrameDevice : IDisposable
     }
 
     // SDL D3D12 rolls both descriptor heaps over together, discarding the unused tail.
-    // Count full material sets first, then the four samplers in each 2D batch.
+    // Count depth masks, scene sets and then the four samplers in each 2D batch.
     internal int SamplerSlots { get; private set; }
     bool ReserveSamplers(int count)
     {

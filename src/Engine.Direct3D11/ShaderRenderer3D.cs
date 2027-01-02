@@ -52,7 +52,9 @@ public sealed class ShaderRenderer3D : IRenderer3D, IDisposable
     public string Adapter { get; }
     public ShaderDriver Driver { get; }
     public bool CullBackFaces { get; set; }
-    public Vector3 LightDirection { get; set; } = new(-.6f, 1, .32f);
+    public Vector3 LightDirection { get; set; } = SunLight.Default;
+    public Vector3 SunDirection { get => LightDirection; set => LightDirection = value; }
+    public float ShadowDistance { get; set; }
     public float Ambient { get; set; } = .62f;
     public float TimeSeconds { get; set; }
     public float FogDensity { get; set; }
@@ -132,12 +134,11 @@ public sealed class ShaderRenderer3D : IRenderer3D, IDisposable
     public void Begin(Camera3D camera, int skyTop, int skyBottom)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (!(LightDirection.LengthSquared() > 0 && float.IsFinite(LightDirection.LengthSquared())))
-            throw new ArgumentException("Use a finite nonzero light direction.");
+        var sun = SunLight.Normalize(LightDirection, ShadowDistance);
         if (!(Ambient >= 0 && Ambient <= 1 && FogDensity >= 0 && float.IsFinite(FogDensity) && float.IsFinite(TimeSeconds)))
             throw new ArgumentException("Invalid lighting, fog or time.");
         var frame = new Frame(camera.ViewProjection(Width, Height), new(camera.Position, TimeSeconds),
-            new(Vector3.Normalize(LightDirection), Ambient), Color(skyTop, 1), Color(skyBottom, FogDensity));
+            new(sun, Ambient), Color(skyTop, 1), Color(skyBottom, FogDensity));
         _context.UpdateSubresource(frame, _frame);
         _context.VSSetConstantBuffer(0, _frame);
         _context.PSSetConstantBuffer(0, _frame);

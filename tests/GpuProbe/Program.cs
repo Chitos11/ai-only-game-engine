@@ -32,6 +32,12 @@ static void FirstVolumeChange()
     Check(samples[0] is > 0 and < .375f && samples[^1] == 0, "Missing volume change");
 }
 
+if (args is ["shadows", var shadowDirectory])
+{
+    ShadowProbe.Run(shadowDirectory);
+    return;
+}
+
 if (args is ["pbr", var pbrDirectory])
 {
     PbrProbe.Run(pbrDirectory);

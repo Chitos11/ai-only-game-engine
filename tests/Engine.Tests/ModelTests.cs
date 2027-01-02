@@ -78,6 +78,36 @@ public sealed class ModelTests : IDisposable
     }
 
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Frame3DIdentifiesNonFiniteObjectsBeforeFiltering(bool matrix)
+    {
+        var profile = Profile();
+        var cli = new GameCli<Game, int>
+        {
+            Models = profile, DefaultScene = FileName("level.json"), Load = _ => new(Scene),
+            Inspect = (game, _) => new { game.Tick },
+            Scene3D = SceneProfile.Create<Game>(64, 64, (_, r) =>
+            {
+                r.Begin(new Camera3D(new(0, 0, 2), Vector3.Zero, Vector3.UnitY), 0, 0);
+                r.Draw(Mesh3D.Box, Matrix4x4.Identity, 0);
+                using var group = r.Group(entity: "e", name: "banner");
+                var transform = Matrix4x4.Identity;
+                if (matrix) transform.M14 = float.NaN; // Not used by the CPU's Vector3 transform.
+                else transform.M11 = transform.M41 = float.MaxValue; // Mirrored node has x = +1.
+                r.DrawModel(profile["flag"], transform);
+            })
+        };
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        Assert.Equal(3, cli.Run(["frame3d", "--name", "other"], output, error));
+        string message = output.ToString() + error;
+        foreach (string part in new[] { "index=1", "model=flag", "entity=e", "name=banner",
+                                         matrix ? "matrix" : "bounds" })
+            Assert.Contains(part, message);
+    }
+
     [Fact]
     public void Frame3DReportsEachDrawModelOnceAcrossMirroredNodesAndMaterials()
     {
