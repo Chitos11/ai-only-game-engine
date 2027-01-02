@@ -24,6 +24,7 @@
     <Compile Include=".host/GameActivity.cs" />
     <ProjectReference Include=".host/Game.csproj" />
     <Reference Include="../lib/*.dll" Exclude="../lib/SDL3-CS.dll" />
+    <PackageReference Include="SDL3-CS" Version="[3.4.20]" />
     <PackageReference Include="SDL3-CS.Android" Version="[3.4.20]" GeneratePathProperty="true" />
     <PackageReference Include="SDL3-CS.Android.TTF" Version="[3.2.2.15]" GeneratePathProperty="true" />
     <AndroidAsset Include="$(BundleDir)/data.zip" Link="Assets/data.zip" />

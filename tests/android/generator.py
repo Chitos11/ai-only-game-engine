@@ -45,7 +45,8 @@ def compare(folder, game, template, old):
     baseline = folder/'before'
     generate(baseline, 'Red-Box_2', template, old)
     def stable(root):
-        return {k: v for k, v in inventory(root).items() if not k.startswith(('lib/Engine.', 'docs/'))
+        return {k: v for k, v in inventory(root).items() if not k.startswith('docs/')
+                and not (k.startswith('lib/') and Path(k).match('Engine.*.dll'))
                 and k != 'AGENTS.md'}
     assert stable(game) == stable(baseline)
     assert (game/'AGENTS.md').read_text().splitlines()[:-1] == (baseline/'AGENTS.md').read_text().splitlines()
@@ -80,6 +81,10 @@ def test(folder, old):
         stop = host.split('override void OnStop()', 1)
         assert len(stop) == 2 and 'SetAndroidVisible(false)' in stop[1].split('base.OnStop()')[0]
         assert host.count('SetAndroidVisible(false)') == 1
+        project = ET.parse(game/'android/Android.csproj')
+        packages = {item.get('Include'): item.get('Version') for item in project.iter('PackageReference')}
+        assert packages.get('SDL3-CS') == packages['SDL3-CS.Android'] == '[3.4.20]'
+        assert project.find('.//Reference').get('Exclude') == '../lib/SDL3-CS.dll'
         # Nested SDK output and the Activity must not participate in the default desktop glob.
         invalid = game/'android/.build/obj/generated.cs'
         invalid.parent.mkdir(parents=True)
