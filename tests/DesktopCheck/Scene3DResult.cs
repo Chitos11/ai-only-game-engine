@@ -20,6 +20,7 @@ internal sealed class Scene3DResult
     public double? ModelReadMs { get; set; }
     public double? UploadMs { get; set; }
     public double? FirstDrawMs { get; set; }
+    public int VerifiedLoads { get; set; }
     public List<double> ShadowCostMs { get; } = [];
     public double ElapsedMs { get; set; }
     public bool? Pass { get; private set; }

@@ -94,7 +94,9 @@ internal sealed partial class Measure
             trial.Reason = "Not measured";
             return;
         }
-        if (scene == load && check.FirstDrawMs == null)
+        // Each trial owns a fresh swapchain and device. Finish the upload
+        // frame before queuing any warm-up or measured frames on that device.
+        if (scene == load)
         {
             long start = Stopwatch.GetTimestamp();
             if (!display.CaptureFirst())
@@ -102,7 +104,17 @@ internal sealed partial class Measure
                 trial.Reason = "Presentation unavailable";
                 return;
             }
-            check.FirstDrawMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds - check.UploadMs;
+            check.FirstDrawMs ??= Stopwatch.GetElapsedTime(start).TotalMilliseconds - check.UploadMs;
+            var counts = check.Load!;
+            var device = display.Device;
+            if (device.ModelVertexUploads != counts.Models || device.ModelIndexUploads != counts.Models ||
+                device.ModelTextureUploads != counts.Materials + 4 * counts.FiveMaps ||
+                device.ModelSamplerBinds != counts.Objects)
+                throw new InvalidDataException("Unexpected 3D model uploads or material switches.");
+            check.VerifiedLoads++;
+            if (result.Quick) Console.WriteLine($"Verified 3D uploads {check.VerifiedLoads}, draws {display.Calls}");
+            trial.Reason = display.Check();
+            if (trial.Reason != null) return;
         }
         TimeTrial(trial, process, display, scene);
     }

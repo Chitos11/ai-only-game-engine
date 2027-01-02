@@ -22,7 +22,10 @@ def run(*args, answers=None, cwd=Path("."), messages=()):
         if line.startswith("Memory samples "):
             print(line, flush=True)
     if result.returncode:
-        raise RuntimeError(result.stdout[-800:] + result.stderr[-800:])
+        # A native failure can have a long stack. Keep the exception and the
+        # innermost frames, without including machine-specific source paths.
+        diagnostic = re.sub(r" in (?:[A-Za-z]:[\\/]|/).*?:line \d+", "", result.stderr)
+        raise RuntimeError(f"exit {result.returncode}\n{result.stdout[-800:]}\n{diagnostic[:2400]}")
     [path] = set(cwd.glob("desktop-check-*.json")) - before
     try:
         raw = path.read_text(encoding="utf-8")
@@ -123,6 +126,7 @@ def scene3d():
     assert load["materials"] >= 8 and load["fiveMaps"] * 2 >= load["materials"]
     assert load["masked"] == load["mirrored"] == 50 and load["moving"] == 250
     assert load["textureSize"] == 1024 and load["casters"] == 501
+    assert check["verifiedLoads"] >= 6  # three new load-scene devices per round, plus retries
     assert check["cpu"]["won"] and check["cpu"]["bodies"] == 6000
     for field in ("shortRayUs", "diagonalRayUs", "tickUs"):
         assert check["cpu"][field]["median"] >= 0
