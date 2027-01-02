@@ -87,6 +87,36 @@ def launch():
         raise RuntimeError("Activity did not start")
 
 
+def probe_focused(window):
+    return any("mCurrentFocus=Window{" in line and f" {PACKAGE}/" in line
+               for line in window.splitlines())
+
+
+def wait_for_focus():
+    deadline = time.monotonic() + 75
+    previous = None
+    while time.monotonic() < deadline:
+        window = adb("shell", "dumpsys", "window")
+        if probe_focused(window):
+            print("Probe has input focus", flush=True)
+            return
+        current = next((line for line in window.splitlines() if "mCurrentFocus=" in line), "")
+        # Only report the kind of system window, never a window dump or user data.
+        kind = next((name for name in ["Application Not Responding", "Application Error",
+                     "NotificationShade", "Keyguard", "PopupWindow", "PermissionController",
+                     "ImmersiveModeConfirmation", "SystemUI", "Launcher", "System Error",
+                     "Splash Screen", "Dialog", "null"] if name.lower() in current.lower()), "other")
+        if kind != previous:
+            print("Waiting for input focus", kind, flush=True)
+            previous = kind
+        if kind in ("Application Error", "Application Not Responding") and PACKAGE in current:
+            raise RuntimeError("Probe crashed or became unresponsive")
+        time.sleep(2)
+    ui = adb("shell", "uiautomator", "dump", "/dev/tty", "||", "true")
+    ids = sorted(set(re.findall(r'resource-id="(?:android|com.android.systemui):id/([a-z0-9_]+)"', ui)))
+    raise RuntimeError(f"Probe did not gain input focus, system controls {ids[:20]}")
+
+
 def session(first, expected):
     adb("shell", "am", "force-stop", PACKAGE)
     adb("logcat", "-c")
@@ -102,9 +132,7 @@ def session(first, expected):
         time.sleep(2)
         adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
         adb("shell", "wm", "dismiss-keyguard")
-        window = adb("shell", "dumpsys", "window", "windows")
-        print("Probe has focus", any("mCurrentFocus=" in line and PACKAGE in line
-                                      for line in window.splitlines()), flush=True)
+        wait_for_focus()
         adb("shell", "input", "touchscreen", "tap", target["x"], target["y"])
         wait("androidTouch", 2, timeout=30)
         wait("touch", timeout=30)
@@ -126,6 +154,10 @@ def session(first, expected):
 if __name__ == "__main__":
     require(os.environ.get("GITHUB_ACTIONS") == "true" and adb("shell", "getprop", "ro.kernel.qemu") == "1",
             "Expected the CI emulator")
+    # sys.boot_completed can precede the first launcher draw and package setup.
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    adb("shell", "am", "wait-for-broadcast-idle")
+    time.sleep(15)
     require("Success" in adb("install", HERE/"obj/probe-android-x64.apk"), "Install failed")
     expected = {name: (HERE/f"obj/reference/data/{name}.ticks").read_text().splitlines()[-1]
                 for name in ("relay", "wick")}

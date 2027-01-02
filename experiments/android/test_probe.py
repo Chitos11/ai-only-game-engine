@@ -5,6 +5,7 @@ import unittest
 import zipfile
 
 import build
+import device
 
 from device import check_session
 
@@ -52,6 +53,14 @@ class AlignmentTests(unittest.TestCase):
 
 class DeviceTests(unittest.TestCase):
     expected = {"relay": "a"*64, "wick": "b"*64}
+
+    def test_focus_is_the_actual_input_window(self):
+        background = ("mCurrentFocus=Window{abcd u0 NotificationShade}\n"
+                      "mFocusedApp=ActivityRecord{abcd dev.engine.probe/.ProbeActivity}")
+        self.assertFalse(device.probe_focused(background))
+        self.assertFalse(device.probe_focused("mCurrentFocus=null"))
+        self.assertTrue(device.probe_focused(
+            "  mCurrentFocus=Window{abcd u0 dev.engine.probe/dev.engine.probe.ProbeActivity}"))
 
     def test_complete(self):
         check_session(sample(), self.expected, True)
