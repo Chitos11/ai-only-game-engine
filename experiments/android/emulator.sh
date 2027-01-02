@@ -13,9 +13,10 @@ echo no | avdmanager create avd --name engine_probe --package "$image" --device 
 test -c /dev/kvm
 runner=()
 if ! test -w /dev/kvm; then
-  # Use the runner's existing virtualization group only for the emulator process.
-  # No chmod, group membership or device rules are changed.
-  runner=(sudo -n -u "$(id -un)" -g "$(stat -c %G /dev/kvm)" env "HOME=$HOME" "ANDROID_HOME=$ANDROID_HOME")
+  # Only the SDK emulator needs KVM. Use the GitHub-hosted runner's existing
+  # sudo access without modifying device permissions, groups or runner policy.
+  test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+  runner=(sudo -n -- env "HOME=$HOME" "ANDROID_HOME=$ANDROID_HOME" "ANDROID_AVD_HOME=$HOME/.android/avd")
 fi
 emulator="$ANDROID_HOME/emulator/emulator"
 log="$RUNNER_TEMP/engine-emulator.log"
