@@ -154,7 +154,10 @@ def check_models(engine, project):
     require(call(app, "models")["models"][0]["triangles"] == 1, "GLB triangle")
     require("models" in call(app, "describe", "--section", "models"), "Model schema")
     overview = subprocess.check_output(["dotnet", app, "overview"], cwd=project, encoding="utf8")
-    require(json.loads(overview)["ok"] and len(overview.strip()) <= 1500, "Overview")
+    info = json.loads(overview)
+    require(info["ok"] and len(overview.strip()) <= 1500 and info["level"] == "data/level.json"
+            and "data/models.json" in info["data"], ("SKYWAY overview", len(overview.strip()),
+                                                      {k: len(str(v)) for k, v in info.items()}))
     png = project / "flag.png"
     call(app, "render", "--out", png)
     require(decode(png, 1024, 636).count(bytes([255, 137, 10, 255])) > 100, "Guide triangle missing")

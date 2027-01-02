@@ -19,8 +19,9 @@ internal static class OverviewQuery
         // Generated games load a build copy. Point editors at the project inputs when run there.
         bool project = Directory.EnumerateFiles(cwd, "*.csproj").Any();
         string source = Path.Combine(cwd, "data", Path.GetFileName(scene));
+        // Windows may expand a short TEMP path when resolving the scene. Normalize both sides.
         if (project && !options.ContainsKey("--data") && !options.ContainsKey("--scene") &&
-            directory == Path.Combine(AppContext.BaseDirectory, "data") && File.Exists(source))
+            Path.GetRelativePath(Path.Combine(AppContext.BaseDirectory, "data"), directory) == "." && File.Exists(source))
         {
             scene = source;
             directory = Path.GetDirectoryName(source)!;
