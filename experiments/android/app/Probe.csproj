@@ -12,6 +12,7 @@
     <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
     <PublishTrimmed>false</PublishTrimmed>
     <RunAOTCompilation>false</RunAOTCompilation>
+    <DefineConstants Condition="'$(GITHUB_ACTIONS)' == 'true' and '$(RuntimeIdentifier)' == 'android-x64'">$(DefineConstants);PROBE_CI_X64</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="SDL3-CS.Android" Version="[3.4.20]" GeneratePathProperty="true" />

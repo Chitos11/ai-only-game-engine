@@ -19,7 +19,7 @@ def sample():
         {"event": "image", "game": "relay", "pass": True},
         {"event": "image", "game": "wick", "pass": True},
         {"event": "audio", "open": True},
-        {"event": "ready", "gpu": True, "frames": 12},
+        {"event": "ready", "gpu": True, "frames": 12, "medianMs": 16, "p95Ms": 17, "cpuMs": 3},
         {"event": "androidTouch", "kind": "Down"},
         {"event": "androidTouch", "kind": "Up"},
         {"event": "touch", "finger": True, "mouse": True, "pressed": True}
@@ -55,6 +55,19 @@ class AlignmentTests(unittest.TestCase):
 
 class DeviceTests(unittest.TestCase):
     expected = {"relay": "a"*64, "wick": "b"*64}
+
+    def test_timing_and_forced_failure_evidence(self):
+        good = {"gpu": True, "frames": 5, "medianMs": 16, "p95Ms": 20, "cpuMs": 4}
+        device.check_timing(good)
+        for wrong in [{"frames": 0}, {"frames": 601}, {"p95Ms": 9}, {"cpuMs": -1}]:
+            with self.assertRaises(ValueError):
+                device.check_timing(good | wrong)
+        failure = [{"event": "unavailable", "error": "SDL GPU: no driver", "forced": True},
+                   {"event": "card", "visibleError": "SDL GPU: no driver", "fits": True}]
+        device.check_failure_card(failure)
+        for wrong in [{"visibleError": ""}, {"fits": False}]:
+            with self.assertRaises(ValueError):
+                device.check_failure_card([failure[0], failure[1] | wrong])
 
     def test_focus_is_the_actual_input_window(self):
         background = ("mCurrentFocus=Window{abcd u0 NotificationShade}\n"
@@ -112,6 +125,8 @@ class DeviceTests(unittest.TestCase):
         for event in events:
             if "gpu" in event:
                 event["gpu"] = False
+                if event["event"] == "ready":
+                    event["frames"] = 0
         with self.assertRaises(ValueError):
             check_session(events, self.expected, True)
         events.insert(3, {"event": "unavailable", "error": "Vulkan unsupported"})

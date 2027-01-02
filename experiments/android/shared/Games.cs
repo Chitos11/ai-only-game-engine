@@ -69,7 +69,7 @@ internal sealed class Games(string root)
         return frame;
     }
 
-    public bool Images(FrameDevice gpu, bool record, Action<object> log)
+    public bool Images(FrameDevice gpu, bool record, Action<object> log, ProbeDetails? details = null)
     {
         Offscreen.RegisterFonts(gpu, root);
         Program.Models = new ModelProfile(Data("wick/models.json"));
@@ -77,14 +77,14 @@ internal sealed class Games(string root)
         foreach (var input in Expand<Move>(Data("relay/win.json")).Take(180)) relay.Step(input);
         RelayFrame.Draw(relay, frame);
         frame.End();
-        bool first = Image("relay", relay.Tick, gpu.Render(frame), record, log);
+        bool first = Image("relay", relay.Tick, gpu.Render(frame), record, log, details);
         current = current.Restart();
         while (Tick < 225) Advance();
         gpu.RegisterScene("scene3d", Panel.Width, Panel.Height, r => Pier.Draw(current, r));
-        return Image("wick", Tick, gpu.Render(Draw()), record, log) && first;
+        return Image("wick", Tick, gpu.Render(Draw()), record, log, details) && first;
     }
 
-    bool Image(string name, long tick, FramePixels pixels, bool record, Action<object> log)
+    bool Image(string name, long tick, FramePixels pixels, bool record, Action<object> log, ProbeDetails? details)
     {
         var path = Data(name + ".rgba.gz");
         if (pixels.SkippedText + pixels.TruncatedLines + pixels.MissingCodePoints.Count + pixels.MissingFonts.Count != 0)
@@ -116,6 +116,7 @@ internal sealed class Games(string root)
         double mean = (double)total / rgba.Length;
         double fraction = (double)changed / (pixels.Width * pixels.Height);
         bool pass = mean <= 1.5 && fraction <= .015;
+        details?.Image(name, mean, fraction, pass);
         log(new { @event = "image", game = name, tick, pixels.Width, pixels.Height, mean, fraction, pass });
         return pass;
     }

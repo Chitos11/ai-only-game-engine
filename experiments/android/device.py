@@ -1,5 +1,6 @@
 """Exercise only the disposable CI emulator. Collect the app's JSON, never a device log dump."""
 import json
+import math
 import os
 import re
 import subprocess
@@ -17,6 +18,24 @@ def require(ok, reason):
         raise ValueError(reason)
 
 
+def check_timing(ready):
+    if ready["gpu"]:
+        require(1 <= ready["frames"] <= 600, "Unexpected measurement length")
+        require(all(math.isfinite(ready[key]) for key in ("medianMs", "p95Ms", "cpuMs"))
+                and 0 < ready["medianMs"] <= ready["p95Ms"] and ready["cpuMs"] >= 0,
+                "Invalid frame timing")
+    else:
+        require(ready["frames"] == 0, "Frames without a device")
+
+
+def check_failure_card(rows):
+    failure, = [e for e in rows if e["event"] == "unavailable"]
+    require(failure["forced"] and failure["error"].startswith("SDL GPU: ") and
+            len(failure["error"]) > len("SDL GPU: "), "Expected a real SDL error")
+    require(any(e["event"] == "card" and e["fits"] and e["visibleError"] == failure["error"] for e in rows),
+            "The complete SDL diagnostic must be visible")
+
+
 def check_session(events, expected, first):
     def one(name):
         found = [e for e in events if e["event"] == name]
@@ -31,6 +50,7 @@ def check_session(events, expected, first):
     require(hashes == [("relay", 535, expected["relay"]), ("wick", 1273, expected["wick"])],
             "Desktop and Android replays differ")
     ready = one("ready")
+    check_timing(ready)
     gpu = ready["gpu"]
     require(isinstance(one("audio")["open"], bool), "Audio probe missing")
     images = [e for e in events if e["event"] == "image"]
@@ -85,8 +105,8 @@ def wait(name, count=1, timeout=120):
     raise RuntimeError(f"Missing {name} {count}, events {events()}")
 
 
-def launch():
-    result = adb("shell", "am", "start", "-W", "-n", PACKAGE+"/.ProbeActivity")
+def launch(*extras):
+    result = adb("shell", "am", "start", "-W", "-n", PACKAGE+"/.ProbeActivity", *extras)
     if "Error:" in result:
         raise RuntimeError("Activity did not start")
 
@@ -207,6 +227,18 @@ def session(first, expected):
     check_session(rows, expected, first)
 
 
+def forced_device_failure():
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("logcat", "-c")
+    launch("--ez", PACKAGE+".failGpu", "true")
+    wait("ready", timeout=240)
+    wait_for_focus()
+    rows = wait("card")
+    check_failure_card(rows)
+    print("Visible SDL failure", json.dumps(next(e for e in rows if e["event"] == "card"),
+                                           ensure_ascii=False), flush=True)
+
+
 if __name__ == "__main__":
     require(os.environ.get("GITHUB_ACTIONS") == "true" and adb("shell", "getprop", "ro.kernel.qemu") == "1",
             "Expected the CI emulator")
@@ -219,3 +251,4 @@ if __name__ == "__main__":
                 for name in ("relay", "wick")}
     session(True, expected)
     session(False, expected)
+    forced_device_failure()

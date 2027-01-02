@@ -79,12 +79,23 @@ public sealed partial class FrameDevice : IDisposable
             throw new InvalidOperationException("Use the SDL GPU device on its creating thread.");
     }
 
+    internal static void DisableUnusedFeatures(uint properties)
+    {
+        Check(SetBooleanProperty(properties, Props.GPUDeviceCreateFeatureClipDistanceBoolean, false));
+        Check(SetBooleanProperty(properties, Props.GPUDeviceCreateFeatureDepthClampingBoolean, false));
+        Check(SetBooleanProperty(properties, Props.GPUDeviceCreateFeatureIndirectDrawFirstInstanceBoolean, false));
+        Check(SetBooleanProperty(properties, Props.GPUDeviceCreateFeatureAnisotropyBoolean, false));
+        // SDL3-CS 3.4.20 does not expose a named constant for this option.
+        Check(SetBooleanProperty(properties, "SDL.gpu.device.create.feature.vertex_stage_storage_write", false));
+    }
+
     nint CreateDevice()
     {
         uint properties = CreateProperties();
         Check(properties != 0);
         try
         {
+            DisableUnusedFeatures(properties);
             const string debug = "SDL.gpu.device.create.debugmode";
             Check(SetBooleanProperty(properties, debug, Environment.GetEnvironmentVariable("ENGINE_GPU_DEBUG") == "1"));
             DebugMode = GetBooleanProperty(properties, debug, true);
@@ -154,6 +165,7 @@ public sealed partial class FrameDevice : IDisposable
             var info = new GPUGraphicsPipelineCreateInfo
             {
                 VertexShader = vs, FragmentShader = ps, PrimitiveType = GPUPrimitiveType.TriangleList,
+                RasterizerState = new() { EnableDepthClip = true },
                 VertexInputState = new()
                 {
                     VertexBufferDescriptions = (nint)(&layout), NumVertexBuffers = 1,

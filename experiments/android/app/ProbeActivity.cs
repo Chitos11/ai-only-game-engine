@@ -28,6 +28,8 @@ public sealed class ProbeActivity : SDLActivity
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     readonly Stopwatch boot = Stopwatch.StartNew();
     readonly object gate = new();
+    readonly FrameMeter meter = new();
+    readonly ProbeDetails details = new();
     Games games = null!;
     TextView? card;
     bool active, ready, returning, hasGpu, images, audio, tapped;
@@ -59,6 +61,7 @@ public sealed class ProbeActivity : SDLActivity
         {
             active = false;
             if (ready) Checkpoint("pause");
+            else meter.Reset();
         }
         base.OnPause();
     }
@@ -145,8 +148,9 @@ public sealed class ProbeActivity : SDLActivity
         using var sound = new SdlAudio(new Dictionary<string,string>
             { ["pickup"] = Path.Combine(root, "data/relay/pickup.wav") }, _ => { });
         audio = sound.Connected;
+        if (!audio) details.AudioError = GetError();
         sound.Play("pickup");
-        Report(new { @event = "audio", open = audio, error = audio ? null : GetError() });
+        Report(new { @event = "audio", open = audio, error = details.AudioError });
 
         using var gpu = TryDevice();
         hasGpu = gpu != null;
@@ -155,18 +159,39 @@ public sealed class ProbeActivity : SDLActivity
             vulkan, backend = gpu?.Backend, device, driver = gpu?.DriverVersion });
         if (gpu != null)
         {
-            images = games.Images(gpu, false, Report);
+            images = games.Images(gpu, false, Report, details);
             gpu.Attach(window, true);
+        }
+        if (hasGpu)
+        {
+            timing = "측정 중";
+            Summary();
         }
         Loop(window, gpu);
     }
 
-    static FrameDevice? TryDevice()
+    FrameDevice? TryDevice()
     {
-        try { return new FrameDevice(); }
-        catch (InvalidOperationException e) when (e.InnerException is DeviceFailure)
+        bool forced = false;
+        try
         {
-            Report(new { @event = "unavailable", error = e.Message });
+#if PROBE_CI_X64
+            // Request a nonexistent backend to exercise the real SDL error path.
+            forced = Intent?.GetBooleanExtra("dev.engine.probe.failGpu", false) == true;
+            if (forced)
+            {
+                nint test = CreateGPUDevice(GPUShaderFormat.SPIRV, false, "engine-probe-missing");
+                if (test == 0) throw new DeviceFailure("SDL GPU: " + GetError());
+                DestroyGPUDevice(test);
+                throw new InvalidOperationException("Unexpected test GPU");
+            }
+#endif
+            return new FrameDevice();
+        }
+        catch (InvalidOperationException e) when (e.GetBaseException() is DeviceFailure)
+        {
+            details.DeviceError = e.GetBaseException().Message;
+            Report(new { @event = "unavailable", error = details.DeviceError, forced });
             return null;
         }
     }
@@ -175,8 +200,7 @@ public sealed class ProbeActivity : SDLActivity
     {
         var input = new ProbeInput(window);
         var watch = Stopwatch.StartNew();
-        double previous = 0, interval = 0, cpu = 0, next = 0;
-        int frames = 0;
+        double next = 0;
         while (input.Pump())
         {
             if (input.Pressed && !tapped)
@@ -209,6 +233,7 @@ public sealed class ProbeActivity : SDLActivity
                 }
             }
             else Thread.Sleep(30);
+            long cpu = SystemClock.CurrentThreadTimeMillis() - started;
             double now = watch.Elapsed.TotalMilliseconds;
             lock (gate)
             {
@@ -221,23 +246,17 @@ public sealed class ProbeActivity : SDLActivity
                     Summary();
                 }
                 if (ready) continue;
-                if (frames > 0)
-                {
-                    interval += now - previous;
-                    cpu += SystemClock.CurrentThreadTimeMillis() - started;
-                }
-                previous = now;
-                if (++frames == 13)
-                {
-                    ready = true;
-                    timing = hasGpu ? $"간격 {interval/12:F1} ms · CPU {cpu/12:F1} ms" : "그림은 휴대폰에서 확인";
-                    var resources = new Debug.MemoryInfo();
-                    Debug.GetMemoryInfo(resources);
-                    Report(new { @event = "ready", gpu = hasGpu, frames = hasGpu ? frames : 0,
-                        intervalMs = hasGpu ? interval/12 : (double?)null, cpuMs = hasGpu ? cpu/12 : (double?)null,
-                        readyMs = boot.ElapsedMilliseconds, pssKiB = resources.TotalPss });
-                    Summary();
-                }
+                if (hasGpu && !meter.Frame(now, cpu)) continue;
+                Timing? sample = hasGpu ? meter.Result() : null;
+                ready = true;
+                timing = sample == null ? "그리기 측정 불가" :
+                    $"{sample.Frames}프레임 · 중앙값 {sample.MedianMs:F1} · p95 {sample.P95Ms:F1} · CPU 평균 {sample.CpuMs:F1} ms";
+                var resources = new Debug.MemoryInfo();
+                Debug.GetMemoryInfo(resources);
+                Report(new { @event = "ready", gpu = hasGpu, frames = sample?.Frames ?? 0,
+                    medianMs = sample?.MedianMs, p95Ms = sample?.P95Ms, cpuMs = sample?.CpuMs,
+                    readyMs = boot.ElapsedMilliseconds, pssKiB = resources.TotalPss });
+                Summary();
             }
         }
     }
@@ -247,8 +266,8 @@ public sealed class ProbeActivity : SDLActivity
         string verdict = !hasGpu ? "장치 미지원" : images ? "통과" : "실패";
         Show($"{Build.Model} · Android {Build.VERSION.Release} · {width}×{height} · {hz:F0} Hz\n" +
             $"Vulkan {vulkan} · {device}\n두 기록 통과  |  그림 {verdict}  |  소리 {(audio ? "열림" : "실패")}\n" +
-            $"{memory}  |  {timing}\n" +
-            $"터치 {(tapped ? "통과" : "가운데 누르기")}  |  홈 복귀 {returns}/3 {(returns >= 3 ? "완료" : "시험 중")}",
+            $"{memory}\n{timing}\n" +
+            $"터치 {(tapped ? "통과" : "가운데 누르기")}  |  홈 복귀 {returns}/3 {(returns >= 3 ? "완료" : "시험 중")}" + details.Failures,
             images && audio);
     }
 
@@ -264,7 +283,14 @@ public sealed class ProbeActivity : SDLActivity
             {
                 int[] point = new int[2];
                 card.GetLocationOnScreen(point);
-                Report(new { @event = "card", top = point[1], bottom = point[1]+card.Height });
+                var layout = card.Layout;
+                bool fits = layout != null && layout.LineCount > 0 && card.IsShown &&
+                    layout.GetLineEnd(layout.LineCount-1) == card.Text?.Length &&
+                    layout.Height + card.PaddingTop + card.PaddingBottom <= card.Height &&
+                    point[1] >= 0 && point[1] + card.Height <= Window!.DecorView.Height;
+                string? visibleError = details.DeviceError is { } reason && card.Text?.Contains(reason) == true
+                    ? reason : null;
+                Report(new { @event = "card", top = point[1], bottom = point[1]+card.Height, visibleError, fits });
             };
             AddContentView(card, new FrameLayout.LayoutParams(-1, -2, GravityFlags.Center));
             card.Post(() =>
@@ -278,5 +304,17 @@ public sealed class ProbeActivity : SDLActivity
         }
         card.SetBackgroundColor(good ? Color.Argb(220, 8, 61, 57) : Color.Argb(225, 89, 36, 34));
         card.Text = text;
+        var decor = Window!.DecorView;
+        if (decor.Width > 0 && decor.Height > 0)
+        {
+            int widthSpec = View.MeasureSpec.MakeMeasureSpec(decor.Width, MeasureSpecMode.Exactly);
+            int heightSpec = View.MeasureSpec.MakeMeasureSpec(0, MeasureSpecMode.Unspecified);
+            for (int size = 17; size >= 1; size--)
+            {
+                card.TextSize = size;
+                card.Measure(widthSpec, heightSpec);
+                if (card.MeasuredHeight <= decor.Height - 16) break;
+            }
+        }
     });
 }

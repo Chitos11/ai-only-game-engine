@@ -6,6 +6,7 @@ using Wickwharf;
 if (args is ["check-rgb"])
 {
     RgbTests.Verify();
+    ProbeTests.Verify();
     return 0;
 }
 if (args is ["screen", var top, var bottom])
