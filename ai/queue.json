@@ -1,14 +1,14 @@
 {
   "format": 1,
   "current": {
-    "id": "M4-8e",
-    "status": "needs_user",
+    "id": "M5-1",
+    "status": "ready",
     "round": 1,
-    "task": "ai/tasks/M4-8e.md",
-    "review": "ai/reviews/M4-8e.md",
-    "branch": "engine/M4-8e",
-    "base_commit": "b307e549ac2111fce60db1b02a208503e5885dbe",
-    "question": "M4-8e는 승인했다(병합하고 m4-complete 태그를 만들 것). M4가 끝났다. 다음 순서를 사용자가 정한다: 3D 기본 → Android → 나머지 3D(제안), M5 전체 → M6, Android 먼저."
+    "task": "ai/tasks/M5-1.md",
+    "review": null,
+    "branch": "engine/M5-1",
+    "base_commit": "2ba7e3eba0a116d71233cad006bd6868b91240d5",
+    "question": null
   },
   "next": [],
   "keep_branches": ["engine/M1-2b", "engine/M2-1"],
