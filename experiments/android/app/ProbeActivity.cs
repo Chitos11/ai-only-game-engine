@@ -40,6 +40,19 @@ public sealed class ProbeActivity : SDLActivity
     internal static void Report(object message) =>
         Android.Util.Log.Info("EngineProbe", JsonSerializer.Serialize(message, Json));
 
+    protected override void OnCreate(Bundle? state)
+    {
+        base.OnCreate(state);
+        Window?.AddFlags(WindowManagerFlags.KeepScreenOn);
+    }
+
+    public override bool DispatchTouchEvent(MotionEvent? ev)
+    {
+        if (ev != null && ev.ActionMasked is MotionEventActions.Down or MotionEventActions.Up)
+            Report(new { @event = "androidTouch", kind = ev.ActionMasked.ToString() });
+        return base.DispatchTouchEvent(ev);
+    }
+
     protected override void OnPause()
     {
         lock (gate)
@@ -243,6 +256,14 @@ public sealed class ProbeActivity : SDLActivity
             card.SetTextColor(Color.White);
             card.SetPadding(16, 12, 16, 12);
             AddContentView(card, new FrameLayout.LayoutParams(-1, -2, GravityFlags.Center));
+            card.Post(() =>
+            {
+                var view = Window!.DecorView;
+                int[] origin = new int[2];
+                view.GetLocationOnScreen(origin);
+                Report(new { @event = "target", x = origin[0] + view.Width/2, y = origin[1] + view.Height/2,
+                    width = view.Width, height = view.Height, focus = HasWindowFocus });
+            });
         }
         card.SetBackgroundColor(good ? Color.Argb(220, 8, 61, 57) : Color.Argb(225, 89, 36, 34));
         card.Text = text;

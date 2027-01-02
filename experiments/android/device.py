@@ -40,6 +40,8 @@ def check_session(events, expected, first):
         require(one("unavailable")["error"] and not images, "Missing Vulkan failure reason")
     if not first:
         return
+    require([e["kind"] for e in events if e["event"] == "androidTouch"] == ["Down", "Up"],
+            "Android did not receive the complete tap")
     touch = [e for e in events if e["event"] == "touch"]
     require(touch and touch[-1]["finger"], "No SDL finger input")
     print("SDL synthesized mouse and UI activation", touch[-1]["mouse"], touch[-1]["pressed"])
@@ -94,8 +96,18 @@ def session(first, expected):
     require(device["width"] > 0 and device["height"] > 0, "Invalid fullscreen dimensions")
     pid = adb("shell", "pidof", PACKAGE)
     if first:
-        adb("shell", "input", "tap", device["width"]//2, device["height"]//2)
-        wait("touch")
+        target, = [e for e in wait("target") if e["event"] == "target"]
+        require(target["x"] > 0 and target["y"] > 0, "Invalid Android window centre")
+        # Coordinates for adb come from the Android view, which can differ from SDL's buffer.
+        time.sleep(2)
+        adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+        adb("shell", "wm", "dismiss-keyguard")
+        window = adb("shell", "dumpsys", "window", "windows")
+        print("Probe has focus", any("mCurrentFocus=" in line and PACKAGE in line
+                                      for line in window.splitlines()), flush=True)
+        adb("shell", "input", "touchscreen", "tap", target["x"], target["y"])
+        wait("androidTouch", 2, timeout=30)
+        wait("touch", timeout=30)
         for i in range(1, 4):
             time.sleep(2)
             adb("shell", "input", "keyevent", "KEYCODE_HOME")

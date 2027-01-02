@@ -18,6 +18,8 @@ def sample():
         {"event": "image", "game": "wick", "pass": True},
         {"event": "audio", "open": True},
         {"event": "ready", "gpu": True, "frames": 12},
+        {"event": "androidTouch", "kind": "Down"},
+        {"event": "androidTouch", "kind": "Up"},
         {"event": "touch", "finger": True, "mouse": True, "pressed": True}
     ]
     for i in range(3):
@@ -56,7 +58,7 @@ class DeviceTests(unittest.TestCase):
 
     def test_reject_incomplete_or_divergent(self):
         for field, index, value in [("value", 1, "0"*64), ("pass", 3, False),
-                                    ("tick", 9, 16), ("hash", 10, "x"), ("copied", 0, False)]:
+                                    ("tick", 11, 16), ("hash", 12, "x"), ("copied", 0, False)]:
             with self.subTest(field=field):
                 events = sample()
                 events[index][field] = value
@@ -65,6 +67,11 @@ class DeviceTests(unittest.TestCase):
         for events in [[], sample()[:-1], sample()+[{"event": "error"}]]:
             with self.assertRaises(ValueError):
                 check_session(events, self.expected, True)
+
+    def test_android_and_sdl_must_both_receive_tap(self):
+        for remove in ["androidTouch", "touch"]:
+            with self.subTest(remove=remove), self.assertRaises(ValueError):
+                check_session([e for e in sample() if e["event"] != remove], self.expected, True)
 
     def test_no_gpu_requires_reason(self):
         events = [e for e in sample() if e["event"] != "image"]
