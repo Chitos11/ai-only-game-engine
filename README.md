@@ -10,6 +10,8 @@ A modular C# game engine for AI agents. Build and test 2D and basic 3D games on 
 
 [Driftloom](games/Driftloom/README.md) is a 3D adventure across three sky islands. Move shuttles, ride a ferry and dodge a one-eyed watcher. The guide includes a standalone build, three input schemes and complete replays.
 
+[Wickwharf](games/Wickwharf/README.md) is a 3D delivery game with a 110-second clock. Bring four storm lanterns home before the fog rolls in. The guide covers the standalone build, editable models, replays and a frame comparison on both desktops.
+
 ## Create a standalone game
 
 Use the .NET 10 SDK on Windows or Linux. The generator puts the engine DLLs, source, scenes, replay checks and reporting guide into a new folder. Keep the entire source folder, including `Directory.Build.props` and `lib/windows`, when moving between systems.
@@ -80,6 +82,8 @@ Windows와 Linux에서 같은 명령으로 **RELAY**, **SUNPOST**, **SKYWAY**를
 [이슬우편국](games/Dewpost/README.md)은 하늘섬에 이슬을 배달하는 방치형 게임이다. 설비를 늘리고 개량을 붙이며, 쉬고 돌아오면 그동안 배달한 이슬을 받는다.
 
 [구름 베틀](games/Driftloom/README.md)은 세 하늘섬의 길을 잇는 3D 모험 게임이다. 북을 당겨 다리를 놓고 왕복선을 타며 순찰자의 눈을 피한다. 독립 빌드와 세 가지 조작 방법, 끝까지 이어지는 재생 기록을 확인할 수 있다.
+
+[윅워프](games/Wickwharf/README.md)는 안개가 끼기 전에 등불 네 개를 옮기는 짧은 3D 게임이다. 독립 빌드와 모델 편집, 입력 기록 재생, Linux와 Windows의 화면 비교 방법을 안내한다.
 
 ## 바로 실행
 

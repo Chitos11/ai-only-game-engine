@@ -1,0 +1,258 @@
+[
+  {
+    "ticks": 1,
+    "input": {
+      "x": 0,
+      "z": 0,
+      "act": true
+    }
+  },
+  {
+    "ticks": 9,
+    "input": {
+      "x": 0,
+      "z": -1,
+      "act": false
+    }
+  },
+  {
+    "ticks": 13,
+    "input": {
+      "x": 0,
+      "z": 0,
+      "act": false
+    }
+  },
+  {
+    "ticks": 30,
+    "input": {
+      "x": 0,
+      "z": -1,
+      "act": false
+    }
+  },
+  {
+    "ticks": 100,
+    "input": {
+      "x": -1,
+      "z": 0,
+      "act": false
+    }
+  },
+  {
+    "ticks": 47,
+    "input": {
+      "x": 0,
+      "z": -1,
+      "act": false
+    }
+  },
+  {
+    "ticks": 1,
+    "input": {
+      "x": 0,
+      "z": 0,
+      "act": true
+    }
+  },
+  {
+    "ticks": 47,
+    "input": {
+      "x": 0,
+      "z": 1,
+      "act": false
+    }
+  },
+  {
+    "ticks": 100,
+    "input": {
+      "x": 1,
+      "z": 0,
+      "act": false
+    }
+  },
+  {
+    "ticks": 1,
+    "input": {
+      "x": 0,
+      "z": 0,
+      "act": true
+    }
+  },
+  {
+    "ticks": 10,
+    "input": {
+      "x": 0,
+      "z": 0,
+      "act": false
+    }
+  },
+  {
+    "ticks": 100,
+    "input": {
+      "x": 1,
+      "z": 0,
+      "act": false
+    }
+  },
+  {
+    "ticks": 47,
+    "input": {
+      "x": 0,
+      "z": -1,
+      "act": false
+    }
+  },
+  {
+    "ticks": 1,
+    "input": {
+      "x": 0,
+      "z": 0,
+      "act": true
+    }
+  },
+  {
+    "ticks": 47,
+    "input": {
+      "x": 0,
+      "z": 1,
+      "act": false
+    }
+  },
+  {
+    "ticks": 100,
+    "input": {
+      "x": -1,
+      "z": 0,
+      "act": false
+    }
+  },
+  {
+    "ticks": 1,
+    "input": {
+      "x": 0,
+      "z": 0,
+      "act": true
+    }
+  },
+  {
+    "ticks": 10,
+    "input": {
+      "x": 0,
+      "z": 0,
+      "act": false
+    }
+  },
+  {
+    "ticks": 100,
+    "input": {
+      "x": 1,
+      "z": 0,
+      "act": false
+    }
+  },
+  {
+    "ticks": 46,
+    "input": {
+      "x": 0,
+      "z": 1,
+      "act": false
+    }
+  },
+  {
+    "ticks": 1,
+    "input": {
+      "x": 0,
+      "z": 0,
+      "act": true
+    }
+  },
+  {
+    "ticks": 46,
+    "input": {
+      "x": 0,
+      "z": -1,
+      "act": false
+    }
+  },
+  {
+    "ticks": 100,
+    "input": {
+      "x": -1,
+      "z": 0,
+      "act": false
+    }
+  },
+  {
+    "ticks": 1,
+    "input": {
+      "x": 0,
+      "z": 0,
+      "act": true
+    }
+  },
+  {
+    "ticks": 10,
+    "input": {
+      "x": 0,
+      "z": 0,
+      "act": false
+    }
+  },
+  {
+    "ticks": 100,
+    "input": {
+      "x": -1,
+      "z": 0,
+      "act": false
+    }
+  },
+  {
+    "ticks": 46,
+    "input": {
+      "x": 0,
+      "z": 1,
+      "act": false
+    }
+  },
+  {
+    "ticks": 1,
+    "input": {
+      "x": 0,
+      "z": 0,
+      "act": true
+    }
+  },
+  {
+    "ticks": 46,
+    "input": {
+      "x": 0,
+      "z": -1,
+      "act": false
+    }
+  },
+  {
+    "ticks": 100,
+    "input": {
+      "x": 1,
+      "z": 0,
+      "act": false
+    }
+  },
+  {
+    "ticks": 1,
+    "input": {
+      "x": 0,
+      "z": 0,
+      "act": true
+    }
+  },
+  {
+    "ticks": 10,
+    "input": {
+      "x": 0,
+      "z": 0,
+      "act": false
+    }
+  }
+]

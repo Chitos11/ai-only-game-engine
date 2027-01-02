@@ -1,0 +1,10 @@
+[
+  {"tick":0,"expect":{"status":"title","lit":0,"total":4}},
+  {"tick":1,"expect":{"status":"working"}},
+  {"tick":17,"expect":{"hits":1,"stun":6},"sound":[{"name":"hit","count":1}]},
+  {"tick":201,"expect":{"carry":0,"lit":0}},
+  {"tick":354,"expect":{"carry":0,"lower":5}},
+  {"tick":359,"expect":{"lit":1,"carry":-1}},
+  {"tick":1273,"expect":{"status":"clear","lit":4,"hits":1,"carry":-1},
+    "sound":[{"name":"lift","count":4},{"name":"lower","count":4},{"name":"lit","count":1}]}
+]

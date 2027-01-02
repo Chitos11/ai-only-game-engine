@@ -1,0 +1,18 @@
+[
+  {
+    "ticks": 1,
+    "input": {
+      "x": 0,
+      "z": 0,
+      "act": true
+    }
+  },
+  {
+    "ticks": 2200,
+    "input": {
+      "x": 0,
+      "z": 0,
+      "act": false
+    }
+  }
+]

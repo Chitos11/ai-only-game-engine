@@ -1,0 +1,38 @@
+{
+  "format": 1,
+  "resources": {
+    "quay.tide": {"seconds":110,"pace":8,"hitCost":6,"crabPace":6,"patrol":650,"shadow":35}
+  },
+  "entities": [
+    {"id":"pip","components":{"quay.place":{"model":"keeper","role":"start","z":315},
+      "quay.parts":{"foot":"boot","wing":"flipper"}}},
+    {"id":"pinch","components":{"quay.place":{"model":"clockCrab","role":"crab","x":-96,"z":171},
+      "quay.claws":{"arm":"claw"}}},
+    {"id":"landing","components":{"quay.place":{"model":"pad","role":"pad"}}},
+    {"id":"beacon","components":{"quay.place":{"model":"beacon","role":"wall","z":-162,"w":100,"d":100,"height":1.85,"footprint":0.61}}},
+    {"id":"northWest","components":{"quay.place":{"model":"lantern","role":"lamp","x":-800,"z":-374,"y":0.15}}},
+    {"id":"northEast","components":{"quay.place":{"model":"lantern","role":"lamp","x":800,"z":-374,"y":0.15}}},
+    {"id":"southEast","components":{"quay.place":{"model":"lantern","role":"lamp","x":800,"z":374,"y":0.15}}},
+    {"id":"southWest","components":{"quay.place":{"model":"lantern","role":"lamp","x":-800,"z":374,"y":0.15}}},
+    {"id":"bases","components":{"quay.place":{"model":"spot","role":"bases"}}},
+    {"id":"eastHouse","components":{"quay.place":{"model":"boathouse","role":"wall","x":437,"z":-342,"w":293,"d":214}}},
+    {"id":"westHouse","components":{"quay.place":{"model":"store","role":"wall","x":-437,"z":-342,"w":293,"d":214,"mirror":true}}},
+    {"id":"eastFence","components":{"quay.place":{"model":"rail","role":"wall","x":437,"z":271,"w":276,"d":39}}},
+    {"id":"westFence","components":{"quay.place":{"model":"rail","role":"wall","x":-437,"z":271,"w":276,"d":39}}},
+    {"id":"west","components":{"quay.place":{"model":"rail","role":"wall","x":-939,"w":24,"d":985}}},
+    {"id":"east","components":{"quay.place":{"model":"rail","role":"wall","x":939,"w":24,"d":985}}},
+    {"id":"back","components":{"quay.place":{"model":"rail","role":"wall","z":-502,"w":1902,"d":24}}},
+    {"id":"front","components":{"quay.place":{"model":"rail","role":"wall","z":502,"w":1902,"d":24,"height":0.48}}},
+    {"id":"under","components":{"quay.place":{"model":"timber","w":1900,"d":1020}}},
+    {"id":"ocean","components":{"quay.place":{"model":"water","w":5200,"d":4000,"y":-0.65}}},
+    {"id":"wavelets","components":{"quay.place":{"model":"ripple","role":"waves","y":-0.668}}},
+    {"id":"deck","components":{"quay.place":{"model":"board0","role":"boards"},
+      "quay.boards":{"sun":"board1","sand":"board2","oak":"board3"}}},
+    {"id":"piles","components":{"quay.place":{"model":"post","role":"posts","x":938,"z":502}}},
+    {"id":"mooring","components":{"quay.place":{"model":"cleat","role":"pairs","x":901,"z":127}}},
+    {"id":"fern1","components":{"quay.place":{"model":"fern","x":-623,"z":-414}}},
+    {"id":"fern2","components":{"quay.place":{"model":"fern","x":625,"z":-349}}},
+    {"id":"fern3","components":{"quay.place":{"model":"fern","x":-237,"z":-439,"mirror":true}}},
+    {"id":"fern4","components":{"quay.place":{"model":"fern","x":237,"z":-439}}}
+  ]
+}

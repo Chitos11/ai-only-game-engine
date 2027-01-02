@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "sounds": {
+    "lift": "lift.wav",
+    "lower": "lower.wav",
+    "hit": "hit.wav",
+    "fog": "fog.wav",
+    "lit": "lit.wav"
+  }
+}

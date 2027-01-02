@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Wickwharf</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="Program.Windows.cs;SkyView.Windows.cs" />
+    <Reference Include="lib/*.dll" />
+    <Reference Include="lib/windows/*.dll" Condition="'$(EngineHeadless)' != 'true'" />
+    <None Update="data/**/*;ENGINE-LICENSE.txt;THIRD-PARTY-NOTICES.txt;REPORTING.md;ACTION2D.md;ACTION2D-NOTICES.txt;LICENSE-SharpGLTF.txt;LICENSE-StbImageSharp.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="data/**/*.hlsl" Condition="'$(EngineHeadless)' == 'true'" CopyToOutputDirectory="Never" />
+  </ItemGroup>
+  <PropertyGroup>
+    <GpuHost>$(RuntimeIdentifier)</GpuHost>
+    <GpuHost Condition="'$(GpuHost)' == '' and ('$(OS)' == 'Windows_NT' or '$(EngineHeadless)' != 'true')">win-x64</GpuHost>
+    <GpuHost Condition="'$(GpuHost)' == ''">linux-x64</GpuHost>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Update="lib/native/$(GpuHost)/*" TargetPath="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="LICENSE-SDL*.txt;LICENSE-NVorbis.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

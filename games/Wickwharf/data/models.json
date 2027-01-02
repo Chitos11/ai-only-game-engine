@@ -1,0 +1,71 @@
+{
+  "format": 1,
+  "models": {
+    "keeper": {
+      "file": "pier/keeper.glb"
+    },
+    "flipper": {
+      "file": "pier/flipper.glb"
+    },
+    "boot": {
+      "file": "pier/boot.glb"
+    },
+    "clockCrab": {
+      "file": "pier/clockCrab.glb"
+    },
+    "claw": {
+      "file": "pier/claw.glb"
+    },
+    "lantern": {
+      "file": "pier/lantern.glb"
+    },
+    "beacon": {
+      "file": "pier/beacon.glb"
+    },
+    "water": {
+      "file": "pier/water.glb"
+    },
+    "ripple": {
+      "file": "pier/ripple.glb"
+    },
+    "timber": {
+      "file": "pier/timber.glb"
+    },
+    "board0": {
+      "file": "pier/board0.glb"
+    },
+    "board1": {
+      "file": "pier/board1.glb"
+    },
+    "board2": {
+      "file": "pier/board2.glb"
+    },
+    "board3": {
+      "file": "pier/board3.glb"
+    },
+    "rail": {
+      "file": "pier/rail.glb"
+    },
+    "post": {
+      "file": "pier/post.glb"
+    },
+    "fern": {
+      "file": "pier/fern.glb"
+    },
+    "boathouse": {
+      "file": "pier/boathouse.glb"
+    },
+    "store": {
+      "file": "pier/store.glb"
+    },
+    "pad": {
+      "file": "pier/pad.glb"
+    },
+    "spot": {
+      "file": "pier/spot.glb"
+    },
+    "cleat": {
+      "file": "pier/cleat.glb"
+    }
+  }
+}

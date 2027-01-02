@@ -1,0 +1,8 @@
+[
+  {"name":"win","replay":"data/win.json","checks":"data/checks.json"},
+  {"name":"fog","replay":"data/fall.json","checks":[
+    {"tick":0,"expect":{"status":"title"}},
+    {"tick":1,"expect":{"status":"working"}},
+    {"tick":2201,"expect":{"status":"fog","lit":0,"left":0},"sound":[{"name":"fog","count":1}]}
+  ]}
+]
