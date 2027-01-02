@@ -4,6 +4,7 @@
     <AssemblyName>engine</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Engine.Models/Engine.Models.csproj" />
     <ProjectReference Include="../Engine.Cli/Engine.Cli.csproj" />
     <ProjectReference Include="../Engine.TwoD/Engine.TwoD.csproj" />
     <ProjectReference Include="../Engine.ThreeD/Engine.ThreeD.csproj" />
@@ -25,6 +26,7 @@
     <Content Include="../../docs/ui.md" Link="docs/ui.md" />
     <Content Include="../../docs/music.md" Link="docs/music.md" />
     <Content Include="../../docs/images.md" Link="docs/images.md" />
+    <Content Include="../../docs/models.md" Link="docs/models.md" />
     <Content Include="../../docs/particles.md" Link="docs/particles.md" />
     <Content Include="../../docs/parallel.md" Link="docs/parallel.md" />
     <Content Include="../../docs/scenes.md" Link="docs/scenes.md" />

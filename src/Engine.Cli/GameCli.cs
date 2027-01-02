@@ -52,6 +52,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     public InputProfile<TInput>? Controls { get; init; }
     public SoundProfile<TGame, TInput>? Sounds { get; init; }
     public ParticleProfile? Particles { get; init; }
+    public ModelSource? Models { get; init; }
     public ImageProfile? Images { get; init; }
     public Action<TGame, Frame2D>? DrawFrame { get; init; }
     public RenderCommand? Render { get; init; }
@@ -84,8 +85,8 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 return Math.Max(images.ExitCode, result is Mismatch ? 1 : 0);
             }
             string json = args.FirstOrDefault() == "api" ? ApiQuery.Serialize(result) : diagnostics.Serialize(result);
-            if (args.FirstOrDefault() is "api" or "frame" or "input" or "sound" or "perf" or "scene" or "images" or "particles" or "assets" or "collision" or "path" or "ui" or "translations" ||
-                args.FirstOrDefault() == "validate" && result is JsonObject body && body.ContainsKey("images")) output.Write(json + "\n");
+            if (args.FirstOrDefault() is "api" or "frame" or "input" or "sound" or "perf" or "scene" or "images" or "models" or "particles" or "assets" or "collision" or "path" or "ui" or "translations" ||
+                args.FirstOrDefault() == "validate" && result is JsonObject body && (body.ContainsKey("images") || body.ContainsKey("models"))) output.Write(json + "\n");
             else output.WriteLine(json);
             if (args.FirstOrDefault() == "ui" && result is JsonObject page && page["ok"]?.GetValue<bool>() == false)
                 return 1;
@@ -143,7 +144,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             }));
             return 2;
         }
-        catch (ImageManifestException ex)
+        catch (AssetManifestException ex)
         {
             error.Write(diagnostics.Serialize(new
             {
@@ -177,7 +178,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     }
 
     private static bool IsInputError(Exception ex) => ex is ArgumentException or IOException or InvalidDataException
-        or UiLayoutException or LanguageException or JsonException or UnauthorizedAccessException or KeyNotFoundException or SceneLoadException or SoundManifestException or ImageManifestException or ParticleManifestException;
+        or UiLayoutException or LanguageException or JsonException or UnauthorizedAccessException or KeyNotFoundException or SceneLoadException or SoundManifestException or AssetManifestException or ParticleManifestException;
 
     private static bool IsGameError(Exception ex) => ex is not (OutOfMemoryException or GameFailure) &&
         (!IsInputError(ex) || Simulation<TInput>.FailedTick(ex) != null);
@@ -246,6 +247,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         "ui" => "Set GameCli.Ui to a UiProfile with a layout and input mapping.",
         "translations" => "Set GameCli.Ui and UiProfile.Languages.",
         "input" => "Set GameCli.Controls to an InputProfile.",
+        "models" => "Set GameCli.Models to a ModelProfile.",
         "images" => "Set GameCli.Images to an ImageProfile.",
         "sound" => "Set GameCli.Sounds to a SoundProfile.",
         "particles" => "Set GameCli.Particles to a ParticleProfile.",
@@ -277,6 +279,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         "trace" => "Write a trace to --out NEW.jsonl. Select ticks with --from N --to N --every N.",
         "diff" => "Compare --before FILE with --after FILE or a new replay.",
         "input" => "Resolve bindings with --keys KEY,KEY or --stick X,Y.",
+        "models" => "List static models or inspect one using --name NAME.",
         "images" => "List sprite images, regions and clips.",
         "particles" => "List effects or inspect one using --name NAME.",
         "sound" => "List sounds or mix a replay to --out NEW.wav.",
@@ -339,6 +342,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             commands["collision"] = ["--scene", "--replay", "--ticks", "--entity", "--ray", "--layer", "--exclude", "--from", "--limit"];
         if (Controls != null) commands["input"] = ["--keys", "--stick", "--input"];
         if (Particles != null) commands["particles"] = ["--name", "--data"];
+        if (Models != null) commands["models"] = ["--name", "--from", "--limit", "--data"];
         if (Images != null) commands["images"] = ["--name", "--from", "--limit", "--clip"];
         if (Sounds != null) commands["sound"] = ["--scene", "--replay", "--ticks", "--name", "--from", "--limit", "--out"];
         if (Play != null) commands["play"] = ["--scene", "--record"];
@@ -391,7 +395,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             string[] optional = ["inspect", "snapshot", "trace", "diff", "collision", "path", "ui", "translations",
                 "input", "images", "sound", "particles", "frame", "render", "play", "capture"];
             var disabled = optional.Where(name => !commands.ContainsKey(name)).ToDictionary(name => name, DisabledReason);
-            return new { ok = true, commands, disabled, assets = AssetQuery.Description(Ui?.Languages != null, Particles != null), audio = new
+            return new { ok = true, commands, disabled, assets = AssetQuery.Description(Ui?.Languages != null, Particles != null, Models != null), audio = new
                 {
                     audioHelp.enabled, music = "WAV or Ogg Vorbis in sounds.json.",
                     export = "sound --out NEW.wav", verify = "Check music by name or null."
@@ -491,13 +495,13 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             throw new ArgumentException($"Expected --renderer {Window?.Name} for render.");
         if (command == "describe")
         {
-            var description = new { ok = true, commands, assets = AssetQuery.Description(Ui?.Languages != null, Particles != null), audio = audioHelp, renderers, support = IssueReport.Support, input = GameJson.Schema(typeof(TInput)),
+            var description = new { ok = true, commands, assets = AssetQuery.Description(Ui?.Languages != null, Particles != null, Models != null), audio = audioHelp, renderers, support = IssueReport.Support, input = GameJson.Schema(typeof(TInput)),
                 perf = PerfQuery.Description,
                 components = registry?.Describe() ?? [], resources = registry?.DescribeResources() ?? [],
                 scene = SceneType == null ? registry?.DescribeScene() : GameJson.Schema(SceneType),
                 replay = Replay<TInput>.Schema(), checks = Checks.Schema(Sounds?.Names),
                 cases = VerificationCase<TInput>.Schema(LoadWithSeed != null, Sounds?.Names) };
-            if (sections.Count == 0 && Window?.Name != "sdl" && !CanDraw && Controls == null && Sounds == null && Images == null && Particles == null && LoadSceneText == null)
+            if (sections.Count == 0 && Window?.Name != "sdl" && !CanDraw && Controls == null && Sounds == null && Images == null && Models == null && Particles == null && LoadSceneText == null)
                 return description;
             var result = JsonObject.Create(GameJson.ToElement(description))!;
             if (Window?.Name == "sdl") result["drive"] = WindowDrive.Schema();
@@ -506,6 +510,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             if (commands.ContainsKey("render")) result["fonts"] = GameJson.Schema(Render!.Fonts!);
             if (Controls != null) result["inputBindings"] = InputQuery.Schema();
             if (Particles != null) result["particles"] = JsonObject.Create(GameJson.ToElement(ParticleProfile.Description));
+            if (Models != null) result["models"] = Models.Schema();
             if (Images != null) result["images"] = ImageProfile.Schema();
             if (Sounds != null) result["sounds"] = SoundFiles.Schema(Sounds.Names);
             if (sections.Count == 0) return result;
@@ -523,6 +528,9 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
 
         if (Particles?.Images != null && Particles.Images != Images)
             throw new ArgumentException("Use the same ImageProfile in Particles and Images.");
+        if (command == "models") return Models!.Query(options);
+        if (command is "validate" or "render" or "capture" or "play" || options.ContainsKey("--render"))
+            Models?.LoadNames();
         if (command == "particles") return Particles!.Query(options);
         if (command == "input") return InputQuery.Read(Controls!, options);
         if (command == "images") return Images!.Query(options, () =>
@@ -704,7 +712,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
 
         bool checkAssets = command is "validate" or "play";
         var audio = checkAssets ? Sounds?.Assets() : null;
-        var names = checkAssets && watchOutput == null ? new AssetNames(scene, Images?.Load(), audio, Particles?.Load()) : null;
+        var names = checkAssets && watchOutput == null ? new AssetNames(scene, Images?.Load(), audio, Particles?.Load(), Models?.LoadNames()) : null;
 
         TGame Checked(Func<TGame> load)
         {
@@ -727,7 +735,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 game = Checked(() => Simulation<TInput>.FromScenes(list, json => LoadSceneText!(json, seed), recorded?.StartScene ?? start));
             else if (watchOutput != null)
                 watch = new(scene, seed, LoadSceneText!, watchOutput, out game, null, start,
-                    Images, options.ContainsKey("--data"), audio, Drawing(null), Particles);
+                    Images, options.ContainsKey("--data"), audio, Drawing(null), Particles, Models);
             else game = Checked(() => LoadWithSeed == null ? Load(scene) : LoadWithSeed(scene, seed));
         }
         catch (Exception ex) when (IsGameError(ex)) { throw new GameFailure(ex, 0, "load"); }
@@ -817,9 +825,10 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 new { ok = true, game.TickRate, entities, replayTicks = ticks, initial.SceneHash };
             // An untouched starter ships an empty manifest and keeps the original response.
             int countImages = Images?.Load().Entries.Count ?? 0;
-            if (countImages == 0 && Particles == null && Ui?.Languages == null) return result;
+            if (countImages == 0 && Models == null && Particles == null && Ui?.Languages == null) return result;
             var validation = JsonObject.Create(GameJson.ToElement(result))!;
             if (Particles != null) validation["particles"] = Particles.Load().Names.Count;
+            if (Models != null) validation["models"] = Models.LoadNames().Count;
             if (countImages != 0) validation["images"] = countImages;
             if (ui?.Layout.Translations is { } languages) validation["missingTranslations"] = languages.MissingCount;
             return validation;

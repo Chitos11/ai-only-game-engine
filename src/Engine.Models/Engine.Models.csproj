@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="SharpGLTF.Core" Version="[1.0.7]" />
+    <None Update="LICENSE-SharpGLTF.txt" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="../Engine.Cli/Engine.Cli.csproj" />
+    <ProjectReference Include="../Engine.ThreeD/Engine.ThreeD.csproj" />
+  </ItemGroup>
+</Project>

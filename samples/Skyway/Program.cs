@@ -1,3 +1,4 @@
+global using Engine.Models;
 using Engine.Cli;
 using Engine.Core;
 using Engine.Gpu;
@@ -7,6 +8,8 @@ namespace Skyway;
 
 internal static partial class Program
 {
+    internal static readonly ModelProfile Models = new(Path.Combine(AppContext.BaseDirectory, "data", "models.json"));
+
     private static readonly InputProfile<Drive> Controls = new(
         Path.Combine(AppContext.BaseDirectory, "data", "input.json"),
         ["pause", "mute", "restart", "close"], ["moveX", "moveZ"],
@@ -71,6 +74,7 @@ internal static partial class Program
         DefaultScene = Path.Combine(AppContext.BaseDirectory, "data", "level.json"),
         Controls = Controls,
         Sounds = Sounds,
+        Models = Models,
         Load = SkyGame.Load,
         LoadSceneText = (json, _) => new SkyGame(json),
         Inspect = (game, id) => game.Snapshot(id),

@@ -19,6 +19,14 @@ foreach ($part in 'SDK', 'Games/Relay', 'Games/Sunpost', 'Games/Skyway') {
         if (!(Test-Path -LiteralPath (Join-Path $folder "$part/$file") -PathType Leaf)) { throw "Missing $part/$file" }
     }
 }
+foreach ($part in 'SDK', 'Games/Relay', 'Games/Sunpost', 'Games/Skyway') {
+    $models = $part -in 'SDK', 'Games/Skyway'
+    foreach ($file in 'Engine.Models.dll', 'SharpGLTF.Core.dll', 'LICENSE-SharpGLTF.txt') {
+        if ((Test-Path -LiteralPath (Join-Path $folder "$part/$file") -PathType Leaf) -ne $models) {
+            throw "Unexpected model library or notice inventory in $part for $file"
+        }
+    }
+}
 foreach ($fonts in 'SDK/fonts', 'Games/Relay/data/fonts', 'Games/Sunpost/data/fonts', 'Games/Skyway/data/fonts') {
     foreach ($file in 'LICENSE', 'NOTICE.txt', 'NotoSansKR-Regular.otf') {
         if (!(Test-Path -LiteralPath (Join-Path $folder "$fonts/$file") -PathType Leaf)) { throw "Missing $fonts/$file" }

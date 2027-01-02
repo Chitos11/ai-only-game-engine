@@ -59,11 +59,12 @@ internal static class Program
         }
     }
 
-    private static void CopyGuides(string staging)
+    private static void CopyGuides(string staging, bool models)
     {
         string docs = Directory.CreateDirectory(Path.Combine(staging, "docs")).FullName;
         foreach (string file in Directory.EnumerateFiles(Path.Combine(Root, "docs"), "*.md"))
         {
+            if (!models && Path.GetFileName(file) == "models.md") continue;
             string text = File.ReadAllText(file).Replace("](../assets/fonts/", "](../data/fonts/");
             // The repository's keyboard test is outside a generated project.
             text = Regex.Replace(text, @" and \[[^\]]+\]\(\.\./tests/[^)]+\)", "");
@@ -87,6 +88,12 @@ internal static class Program
             {
                 string file = Path.Combine(windows ? "windows" : "", library + ".dll");
                 File.Copy(Path.Combine(Root, file), Path.Combine(staging, "lib", file));
+            }
+            if (template == "skyway")
+            {
+                CopyLibrary("Engine.Models");
+                CopyLibrary("SharpGLTF.Core");
+                File.Copy(Path.Combine(Root, "LICENSE-SharpGLTF.txt"), Path.Combine(staging, "LICENSE-SharpGLTF.txt"));
             }
             CopyLibrary("NVorbis");
             File.Copy(Path.Combine(Root, "LICENSE-NVorbis.txt"), Path.Combine(staging, "LICENSE-NVorbis.txt"));
@@ -118,7 +125,7 @@ internal static class Program
             }
             File.Copy(Path.Combine(Root, "LICENSE"), Path.Combine(staging, "ENGINE-LICENSE.txt"));
             File.Copy(Path.Combine(Root, "REPORTING.md"), Path.Combine(staging, "REPORTING.md"));
-            CopyGuides(staging);
+            CopyGuides(staging, template == "skyway");
             foreach (string path in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
             {
                 string target = Path.Combine(staging, Path.GetRelativePath(source, path));
@@ -185,13 +192,15 @@ internal static class Program
           <ItemGroup>
             <Reference Include="lib/*.dll" />
             <Reference Include="lib/windows/*.dll" Condition="'$(EngineHeadless)' != 'true'" />
-            <None Update="data/**/*;ENGINE-LICENSE.txt;THIRD-PARTY-NOTICES.txt;REPORTING.md;ACTION2D.md;ACTION2D-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
+            <None Update="data/**/*;ENGINE-LICENSE.txt;THIRD-PARTY-NOTICES.txt;REPORTING.md;ACTION2D.md;ACTION2D-NOTICES.txt{{(template == "skyway" ? ";LICENSE-SharpGLTF.txt" : "")}}" CopyToOutputDirectory="PreserveNewest" />
             <None Update="data/**/*.hlsl" Condition="'$(EngineHeadless)' == 'true'" CopyToOutputDirectory="Never" />
           </ItemGroup>
         {{RendererFiles}}</Project>
         """;
 
     private const string ShaderInstructions = """
+
+        See docs/models.md for glTF.
 
         ## Editing shaders on Windows
 

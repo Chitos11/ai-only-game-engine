@@ -12,33 +12,30 @@ internal sealed record ImageError(string Path, string Message,
     public static string[] Suggestions(string name, IEnumerable<string> names) => AssetSuggestions.Closest(name, names);
 }
 
-internal sealed class ImageManifestException(int total, IReadOnlyList<ImageError> errors) :
-    Exception($"{errors[0].Path}: {errors[0].Message} ({total} image error(s))")
+internal class AssetManifestException(string kind, int total, IReadOnlyList<ImageError> errors) :
+    Exception($"{errors[0].Path}: {errors[0].Message} ({total} {kind} error(s))")
 {
     public int ErrorCount => total;
     public IReadOnlyList<ImageError> Errors => errors;
 }
 
-internal sealed partial class ImageFiles
+internal sealed class ImageManifestException(int total, IReadOnlyList<ImageError> errors) :
+    AssetManifestException("image", total, errors);
+
+internal abstract class AssetManifest
 {
-    // An inventory isolates bad files. A normal load still aggregates every error in the manifest.
-    internal sealed record Sheet(string Name, string? File, IEnumerable<string> Regions,
-        IEnumerable<string> Clips, string? Error);
-    internal Action<Sheet>? Inspect { get; init; }
-    internal Func<string, string, (PngImage Pixels, string Hash)>? ReadPng { get; init; }
+    protected readonly List<ImageError> errors = [];
+    protected int count;
 
-    private readonly List<ImageError> errors = [];
-    private int count;
-
-    private void Error(string path, string message, string[]? allowed = null, int? allowedCount = null)
+    protected void Error(string path, string message, string[]? allowed = null, int? allowedCount = null)
     {
         if (++count <= 20) errors.Add(new(path, message, allowed, allowedCount));
     }
 
-    private static string Named(string path, string name) =>
+    protected static string Named(string path, string name) =>
         path + "['" + name.Replace("\\", "\\\\").Replace("'", "\\'") + "']";
 
-    private bool Object(JsonElement value, string path, params string[] fields)
+    protected bool Object(JsonElement value, string path, params string[] fields)
     {
         if (value.ValueKind != JsonValueKind.Object)
         {
@@ -55,7 +52,7 @@ internal sealed partial class ImageFiles
         return true;
     }
 
-    private IEnumerable<(string Name, JsonElement Value, string Path)> Entries(JsonElement value, string path)
+    protected IEnumerable<(string Name, JsonElement Value, string Path)> Entries(JsonElement value, string path)
     {
         if (value.ValueKind != JsonValueKind.Object)
         {
@@ -71,6 +68,15 @@ internal sealed partial class ImageFiles
             yield return (name, item.Value, at);
         }
     }
+}
+
+internal sealed partial class ImageFiles : AssetManifest
+{
+    // An inventory isolates bad files. A normal load still aggregates every error in the manifest.
+    internal sealed record Sheet(string Name, string? File, IEnumerable<string> Regions,
+        IEnumerable<string> Clips, string? Error);
+    internal Action<Sheet>? Inspect { get; init; }
+    internal Func<string, string, (PngImage Pixels, string Hash)>? ReadPng { get; init; }
 
     private Dictionary<string, ImageRegion> Regions(JsonElement regions, string path, PngImage? image)
     {

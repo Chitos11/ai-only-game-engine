@@ -23,6 +23,7 @@ internal static class ApiQuery
         ["Frame2D"] = "offscreen-gpu.md", ["RenderCommand"] = "offscreen-gpu.md",
         ["ControlState"] = "drive.md", ["InputProfile"] = "drive.md",
         ["UiProfile"] = "ui.md", ["UiLayout"] = "ui.md", ["SoundProfile"] = "music.md",
+        ["ModelProfile"] = "models.md", ["Model3D"] = "models.md",
         ["ImageProfile"] = "images.md", ["ParticleEffect"] = "particles.md"
     };
 

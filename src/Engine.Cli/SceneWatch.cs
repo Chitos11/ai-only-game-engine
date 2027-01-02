@@ -21,6 +21,8 @@ public sealed class SceneWatch<TGame, TInput> where TGame : Simulation<TInput> w
     private readonly Action<TGame>? validate;
     private readonly Action<TGame, Frame2D>? draw;
     private readonly SoundAssets? sounds;
+    private readonly IReadOnlyCollection<string>? modelNames;
+    private bool restartReported;
     private readonly SpriteImages? fixedImages;
     private readonly ParticleProfile? particles;
     private readonly ParticleCatalog? fixedParticles;
@@ -44,11 +46,12 @@ public sealed class SceneWatch<TGame, TInput> where TGame : Simulation<TInput> w
 
     internal SceneWatch(string path, long seed, Func<string, long, TGame> load, TextWriter output, out TGame game,
         Action<TGame>? validate, string? start, ImageProfile? profile, bool watchImages,
-        SoundAssets? sounds, Action<TGame, Frame2D>? draw, ParticleProfile? particles = null)
+        SoundAssets? sounds, Action<TGame, Frame2D>? draw, ParticleProfile? particles = null, ModelSource? models = null)
     {
+        modelNames = models?.LoadNames();
         this.particles = particles;
         fixedParticles = watchImages ? null : particles?.Load();
-        files = new(path, watchImages ? profile?.Manifest : null, watchImages ? particles : null);
+        files = new(path, watchImages ? profile?.Manifest : null, watchImages ? particles : null, models);
         this.load = load;
         this.output = output;
         this.validate = validate;
@@ -66,7 +69,7 @@ public sealed class SceneWatch<TGame, TInput> where TGame : Simulation<TInput> w
     }
 
     private AssetNames Names(WatchRevision revision) =>
-        new(files.SceneFile, revision.Images ?? fixedImages, sounds, revision.Particles ?? fixedParticles);
+        new(files.SceneFile, revision.Images ?? fixedImages, sounds, revision.Particles ?? fixedParticles, modelNames);
 
     private TGame Build(WatchRevision revision)
     {
@@ -185,6 +188,11 @@ public sealed class SceneWatch<TGame, TInput> where TGame : Simulation<TInput> w
         out bool imagesOnly)
     {
         WatchRevision? edit = replay?.Files ?? files.Poll(milliseconds);
+        if (files.ModelChanged && !restartReported)
+        {
+            restartReported = true;
+            output.WriteLine(GameJson.Write(new { ok = true, restartRequired = true, message = "Models changed. Restart play to reload them." }));
+        }
         // Classify before checking for errors. A broken PNG still leaves the same game running.
         bool sameScene = replay == null && edit?.Hash == Metadata.SceneHash;
         imagesOnly = (files.Manifest != null || files.ParticleFile != null) && sameScene;

@@ -34,6 +34,12 @@ internal sealed class AssetInventory(string defaultScene)
             } }.Read(manifest);
         }
 
+        if (cli.Models is { } models)
+        {
+            string directory = DirectoryOf(models.Manifest);
+            models.Inspect((name, file, error) => Rows.Add(Describe("model", name, directory, file, error)));
+        }
+
         if (cli.Particles != null)
         {
             string manifest = cli.Particles.Manifest;
@@ -54,7 +60,7 @@ internal sealed class AssetInventory(string defaultScene)
         }
         ReadFonts();
         ReadScenes(cli, scene, start, seed);
-        if (unused) ScanData();
+        if (unused) ScanData(cli.Models != null);
     }
 
     private static bool Unreadable(Exception e) => e is IOException or InvalidDataException or UnauthorizedAccessException
@@ -164,7 +170,7 @@ internal sealed class AssetInventory(string defaultScene)
         }
     }
 
-    private void ScanData()
+    private void ScanData(bool models)
     {
         string data = DirectoryOf(GameData.Resolve(defaultScene));
         var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
@@ -173,7 +179,8 @@ internal sealed class AssetInventory(string defaultScene)
             if (files.ContainsKey(full)) continue;
             string? kind = Path.GetExtension(full).ToLowerInvariant() switch
             {
-                ".png" => "image", ".wav" => "sound", ".ogg" => "music", _ => null
+                ".png" => "image", ".wav" => "sound", ".ogg" => "music",
+                ".glb" or ".gltf" when models => "model", _ => null
             };
             if (kind == null) continue;
             string file = Path.GetRelativePath(data, full).Replace('\\', '/');
@@ -184,7 +191,7 @@ internal sealed class AssetInventory(string defaultScene)
                     using var input = File.OpenRead(path);
                     PngImage.Read(input);
                 }
-                else AudioFile.Open(path, kind == "music");
+                else if (kind != "model") AudioFile.Open(path, kind == "music");
             }) with { Listed = false });
         }
     }

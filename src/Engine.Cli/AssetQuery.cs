@@ -19,15 +19,16 @@ internal static class AssetQuery
     private static readonly string[] Kinds = ["clip", "font", "image", "music", "region", "scene", "sound"];
     private const string Unused = "Not referenced by a scene. Code may still use these assets.";
 
-    private static string[] Available(bool languages, bool particles)
+    private static string[] Available(bool languages, bool particles, bool models)
     {
         string[] kinds = languages ? [.. Kinds, "language"] : Kinds;
+        if (models) kinds = [.. kinds, "model"];
         return particles ? [.. kinds, "particle"] : kinds;
     }
 
-    public static object Description(bool languages, bool particles = false) => new
+    public static object Description(bool languages, bool particles = false, bool models = false) => new
     {
-        kinds = Available(languages, particles), references = "Mark a string with AssetReference. validate and play check all scenes.",
+        kinds = Available(languages, particles, models), references = "Mark a string with AssetReference. validate and play check all scenes.",
         lookup = "Use --name NAME to page through uses or --entity ID to find assets referenced by an entity.",
         unused = Unused, pageSize = 100
     };
@@ -37,7 +38,7 @@ internal static class AssetQuery
     {
         string? kind = options.GetValueOrDefault("--kind"), name = options.GetValueOrDefault("--name");
         string? entity = options.GetValueOrDefault("--entity");
-        var kinds = Available(cli.Ui?.Languages != null, cli.Particles != null);
+        var kinds = Available(cli.Ui?.Languages != null, cli.Particles != null, cli.Models != null);
         if (kind != null && !kinds.Contains(kind)) throw new ArgumentException($"Expected --kind {string.Join('|', kinds)}.");
         if (!bool.TryParse(options.GetValueOrDefault("--unused", "false"), out bool unused))
             throw new ArgumentException("Expected --unused true or false.");
@@ -63,7 +64,9 @@ internal static class AssetQuery
             .ThenBy(row => row.File, StringComparer.Ordinal).ToArray();
 
         // A name can occur in multiple kinds. Keep the matching rows on every page of locations.
-        AssetUse[]? locations = name == null ? null : matches.SelectMany(row => uses[(row.Kind, row.Name)])
+        // A model and each of its sidecars share the same scene references.
+        AssetUse[]? locations = name == null ? null : matches.Select(row => (row.Kind, row.Name)).Distinct()
+            .SelectMany(key => uses[key])
             .Where(use => entity == null || use.Entity == entity).ToArray();
         int total = locations?.Length ?? matches.Length;
         int remaining = Math.Max(0, Math.Max(0, total - from) - limit);

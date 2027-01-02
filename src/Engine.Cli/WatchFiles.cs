@@ -51,9 +51,14 @@ internal sealed class WatchFiles
 
     public string? ParticleFile { get; }
     private readonly bool particleImages;
+    private readonly FileInfo[] modelFiles;
+    private (long Size, DateTime Time)[]? initialModels;
+    private volatile bool modelChanged;
+    public bool ModelChanged => modelChanged;
 
-    public WatchFiles(string path, string? images, ParticleProfile? particles = null)
+    public WatchFiles(string path, string? images, ParticleProfile? particles = null, ModelSource? models = null)
     {
+        modelFiles = models?.Files().Select(path => new FileInfo(path)).ToArray() ?? [];
         scene = Path.GetFullPath(path);
         directory = Path.GetDirectoryName(scene)!;
         Manifest = images == null ? null : Path.GetFullPath(images);
@@ -105,6 +110,16 @@ internal sealed class WatchFiles
         catch (InvalidDataException e) { return new(size, time, hash, null, e.Message); }
     }
 
+    private static (long, DateTime) Stamp(FileInfo file)
+    {
+        try
+        {
+            file.Refresh();
+            return (file.Length, file.LastWriteTimeUtc);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (-1, default); }
+    }
+
     private WatchRevision Read()
     {
         WatchRevision revision = new();
@@ -112,6 +127,13 @@ internal sealed class WatchFiles
         var entries = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         try
         {
+            // Model edits require a restart. Keep them out of the scene hash and the replay path.
+            if (modelFiles.Length != 0 && !modelChanged)
+            {
+                var stamps = modelFiles.Select(Stamp).ToArray();
+                initialModels ??= stamps;
+                modelChanged = !stamps.SequenceEqual(initialModels);
+            }
             revision.Files[SceneFile] = revision.Scene = Text(scene);
             revision.List = SceneList.Parse(revision.Scene, file =>
             {

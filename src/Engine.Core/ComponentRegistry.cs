@@ -191,8 +191,8 @@ public sealed partial class ComponentRegistry
             {
                 if (context.PropertyInfo.PropertyType != typeof(string) || assetField.IsDefined(typeof(SceneReferenceAttribute)))
                     throw new InvalidOperationException("Use AssetReference on a single string without SceneReference.");
-                if (asset.Kind is not ("image" or "region" or "clip" or "sound" or "music" or "particle"))
-                    throw new InvalidOperationException("AssetReference expects image, region, clip, sound, music or particle.");
+                if (asset.Kind is not ("image" or "region" or "clip" or "sound" or "music" or "particle" or "model"))
+                    throw new InvalidOperationException("AssetReference expects image, region, clip, sound, music, particle or model.");
                 node["assetReference"] = asset.Kind;
             }
             return node;

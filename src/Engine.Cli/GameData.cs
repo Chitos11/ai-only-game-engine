@@ -20,6 +20,8 @@ internal sealed class GameData : IDisposable
         scope.Value = this;
     }
 
+    internal static GameData? Current => scope.Value;
+
     public static string Resolve(string file) =>
         scope.Value is { } data ? Path.Combine(data.directory, Path.GetFileName(file)) : file;
 

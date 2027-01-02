@@ -1,0 +1,206 @@
+"""Exercise the published SKYWAY template. All models are built here or in the shipped guide."""
+import base64
+import copy
+import json
+import re
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+from check_platform import WINDOWS, binary, require
+from check_render import call, decode
+
+
+def write_model(folder, name, doc):
+    path = folder / (name + ".gltf")
+    path.write_text(json.dumps(doc), encoding="utf8")
+    return {"file": path.name}
+
+
+def data_uri(content):
+    return "data:application/octet-stream;base64," + base64.b64encode(content).decode()
+
+
+def examples(folder):
+    # The small orange triangle occupies the upper left at z=0. Its mirror is lower right.
+    vertices = [(-1, .25, 0), (-.25, .25, 0), (-1, 1, 0)]
+    points = b"".join(struct.pack("<3f", *p) for p in vertices)
+    doc = {
+        "asset": {"version": "2.0"}, "scenes": [{"nodes": [0, 2]}, {"nodes": [3]}],
+        "nodes": [{"translation": [1, 0, 0], "children": [1]},
+                  {"matrix": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 1], "mesh": 0},
+                  {"scale": [-1, 1, 1], "translation": [0, -1.25, 0], "mesh": 0},
+                  {"translation": [99, 0, 0], "mesh": 0}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0}]}],
+        "materials": [{"pbrMetallicRoughness": {"baseColorFactor": [1, .25, .003, 1]}}],
+        "buffers": [{"byteLength": len(points), "uri": data_uri(points)}],
+        "bufferViews": [{"buffer": 0, "byteLength": len(points)}],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+                       "min": [-1, .25, 0], "max": [-.25, 1, 0]}]
+    }
+    models = {"pair": write_model(folder, "pair", doc)}
+    for size, fmt, component in [(1, "B", 5121), (2, "H", 5123), (4, "I", 5125)]:
+        variant = copy.deepcopy(doc)
+        blob = b"".join(struct.pack("<8f", *p, 0, 0, 1, 0, 1) for p in vertices)
+        blob += struct.pack("<3" + fmt, 0, 1, 2)
+        variant["buffers"] = [{"uri": data_uri(blob), "byteLength": len(blob)}]
+        variant["bufferViews"] = [{"buffer": 0, "byteLength": 96, "byteStride": 32, "target": 34962},
+                                  {"buffer": 0, "byteOffset": 96, "byteLength": 3 * size, "target": 34963}]
+        variant["accessors"] += [
+            {"bufferView": 0, "byteOffset": 12, "componentType": 5126, "count": 3, "type": "VEC3"},
+            {"bufferView": 0, "byteOffset": 24, "componentType": 5126, "count": 3, "type": "VEC2"},
+            {"bufferView": 1, "componentType": component, "count": 3, "type": "SCALAR"}]
+        prim = variant["meshes"][0]["primitives"][0]
+        prim["attributes"].update(NORMAL=1, TEXCOORD_0=2)
+        prim["indices"] = 3
+        key = f"index{8 * size}"
+        models[key] = write_model(folder, key, variant)
+    sparse = copy.deepcopy(doc)
+    sparse["buffers"] = [{"uri": data_uri(points + bytes(range(3))), "byteLength": 39}]
+    sparse["bufferViews"].append({"buffer": 0, "byteOffset": 36, "byteLength": 3})
+    del sparse["accessors"][0]["bufferView"]
+    sparse["accessors"][0]["sparse"] = {"count": 3, "indices": {"bufferView": 1, "componentType": 5121},
+                                        "values": {"bufferView": 0}}
+    models["sparse"] = write_model(folder, "sparse", sparse)
+
+    side = copy.deepcopy(variant)
+    (folder / "parts").mkdir()
+    (folder / "parts/a b.bin").write_bytes(blob)
+    side["buffers"][0]["uri"] = "parts/a%20b.bin"
+    side["images"] = [{"uri": "parts/dot.png"}]
+    (folder / "parts/dot.png").write_bytes(base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
+    side["textures"] = [{"source": 0}]
+    side["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"] = {"index": 0}
+    side["materials"][0].update(doubleSided=True, alphaMode="MASK")
+    models["side"] = write_model(folder, "side", side)
+    # A farther, green primitive drawn last must not cover the orange face.
+    far = copy.deepcopy(doc)
+    far["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"] = [0, 1, 0, 1]
+    far["nodes"][0]["translation"][2] = -1
+    far["nodes"][2]["translation"][2] = -1
+    models["far"] = write_model(folder, "far", far)
+    return models, doc, variant, points, blob
+
+
+def failures(app, folder, doc, indexed, points, blob):
+    bad, causes = {}, {}
+
+    def add(name, cause, mutate, source=doc):
+        case = copy.deepcopy(source)
+        mutate(case)
+        bad[name] = write_model(folder, name, case)
+        causes[name] = cause
+
+    def primitive(case):
+        return case["meshes"][0]["primitives"][0]
+
+    add("lines", "lines", lambda x: primitive(x).update(mode=1))
+    add("points", "points", lambda x: primitive(x).update(mode=0))
+    add("position", "POSITION", lambda x: primitive(x).update(attributes={}))
+    add("empty", "triangle", lambda x: x.update(scenes=[{"nodes": []}]))
+    add("required", "KHR_texture_transform", lambda x: x.update(extensionsRequired=["KHR_texture_transform"]))
+    add("cycle", "cycle", lambda x: x["nodes"][1].update(children=[0]))
+    add("nodes", "10001", lambda x: x.update(nodes=[{}] * 10001))
+    add("depth", "257", lambda x: x.update(nodes=[{"children": [i+1]} for i in range(256)] + [{}]))
+    add("triangles", "1000002", lambda x: x["accessors"][0].update(count=1500003))
+    add("nan", "Accessor", lambda x: x["buffers"][0].update(uri=data_uri(struct.pack("<f", float("nan")) + points[4:])))
+    add("index", "Accessor", lambda x: x["buffers"][0].update(uri=data_uri(blob[:-4] + struct.pack("<I", 8))), indexed)
+    add("short", "Accessor", lambda x: x["bufferViews"][0].update(byteLength=28))
+    for name, uri in [("parent", "%2e%2e/a.bin"), ("network", "https://example.invalid/file"), ("absolute", "/data/a.bin")]:
+        add(name, "relative", lambda x: x["buffers"][0].update(uri=uri))
+    add("missing", "missing.bin", lambda x: x["buffers"][0].update(uri="missing.bin"))
+    with (folder / "large.bin").open("wb") as stream:
+        stream.truncate(64 * 1024 * 1024)
+    add("huge", "67108864", lambda x: x["buffers"][0].update(uri="large.bin"))
+    (folder / "cut.glb").write_bytes(b"glTF")
+    bad["cut"] = {"file": "cut.glb"}
+    causes["cut"] = "GLB"
+    manifest = folder / "models.json"
+    manifest.write_text(json.dumps({"format": 1, "models": bad}))
+    result = call(app, "validate", "--data", folder, error="lines")
+    require(result["errorCount"] == len(bad), result)
+    for name, cause in causes.items():
+        error = next((e for e in result["errors"] if e["path"] == f"$.models['{name}'].file"), None)
+        require(error and bad[name]["file"] in error["message"] and cause.lower() in error["message"].lower(), (name, error))
+    manifest.write_text('{"format":1,"models":{"a":{"File":"flag.glb"},"a":{"file":"Flag.glb"}}}')
+    errors = call(app, "models", "--data", folder, error="Unknown field")["errors"]
+    require([e["path"] for e in errors] == ["$.models['a'].File", "$.models['a'].file",
+                                             "$.models['a']", "$.models['a'].file"], errors)
+
+
+
+def check_models(engine, project):
+    call(engine, "new", "--template", "skyway", "--name", "Flags", "--out", project)
+    folder = project / "data"
+    guide = (project / "docs/models.md").read_text(encoding="utf8")
+    code = dict(re.findall(r"```(\w+)\n(.*?)\n```", guide, re.S))
+    subprocess.run([sys.executable, "-c", code["python"]], cwd=project, check=True)
+    manifest = folder / "models.json"
+    manifest.write_text(code["json"])
+    scene = project / "SkyScene.cs"
+    source = scene.read_text(encoding="utf8")
+    pilot = "DrawPilot(game.Player, game.Tick);"
+    scene.write_text(source.replace(pilot, pilot + "\n        " + code["csharp"]), encoding="utf8")
+    app = binary(project, "Flags")
+
+    def build():
+        subprocess.run(["dotnet", "build", project, "-c", "Release", "-v:q"], check=True)
+
+    build()
+    require("MIT License" in (app.parent / "LICENSE-SharpGLTF.txt").read_text(), "Missing glTF license")
+    require(call(app, "validate")["models"] == 1, "Missing model count")
+    require(call(app, "models")["models"][0]["triangles"] == 1, "GLB triangle")
+    require("models" in call(app, "describe", "--section", "models"), "Model schema")
+    overview = subprocess.check_output(["dotnet", app, "overview"], cwd=project, encoding="utf8")
+    require(json.loads(overview)["ok"] and len(overview.strip()) <= 1500, "Overview")
+    png = project / "flag.png"
+    call(app, "render", "--out", png)
+    require(decode(png, 1024, 636).count(bytes([255, 137, 10, 255])) > 100, "Guide triangle missing")
+    models, doc, indexed, points, blob = examples(folder)
+    manifest.write_text(json.dumps({"format": 1, "models": models}))
+    result = call(app, "models", "--data", folder)
+    require(result["total"] == len(models), result)
+    for model in result["models"]:
+        z = -1 if model["name"] == "far" else 0
+        require(model["triangles"] == 2 and model["bounds"] == {"min": [-1, -1, z], "max": [1, 1, z]}, model)
+    args = ["models", "--data", folder, "--name", "side"]
+    page = call(app, *args, "--limit", "1")
+    require(len(page["nodes"]) == 1 and page["next"] and page["nodes"][0]["index"] == 0, page)
+    detail = call(app, *args)
+    require(detail["nodes"][1]["parent"] == 0 and detail["primitives"][0]["normals"]
+            and detail["primitives"][0]["uv0"] and detail["materials"][0]["baseColorImage"] == 0
+            and detail["images"][0]["mimeType"] == "image/png" and len(detail["notes"]) >= 2, detail)
+    (folder / "extra.gltf").write_text(json.dumps(doc))
+    assets = call(app, "assets", "--kind", "model", "--data", folder, "--unused", "true")
+    listed = {x["file"]: x["listed"] for x in assets["assets"]}
+    require(listed["parts/a b.bin"] and listed["parts/dot.png"] and not listed["extra.gltf"]
+            and not listed["flag.glb"], listed)
+
+    # Inspect renderer pixels before the HUD, using the same camera and mesh on all backends.
+    probe = """
+        _renderer.CullBackFaces = true;
+        _renderer.Begin(new Camera3D(new(0,0,3), Vector3.Zero, Vector3.UnitY), 0, 0);
+        _renderer.DrawModel(Program.Models["pair"], Matrix4x4.Identity);
+        _renderer.DrawModel(Program.Models["far"], Matrix4x4.Identity);
+        var pixels = _renderer.Pixels;
+        int center = _renderer.Width / 2 + _renderer.Width * (_renderer.Height / 2);
+        int offset = _renderer.Height / 5;
+        int upper = center - (_renderer.Height / 8) * _renderer.Width;
+        int lower = center + (_renderer.Height * 23 / 100) * _renderer.Width;
+        if ((pixels[upper - offset] & 0xffffff) != 0xff890a ||
+            (pixels[lower + offset] & 0xffffff) != 0xff890a ||
+            (pixels[upper + offset] & 0xffffff) != 0 ||
+            (pixels[lower - offset] & 0xffffff) != 0)
+            throw new Exception("Model axes, depth, winding or sRGB mismatch.");
+"""
+    start = source.index("        var camera = game.Camera;")
+    scene.write_text(source[:start] + probe + source[source.index("\n    }", start):], encoding="utf8")
+    build()
+    call(app, "render", "--out", project / "pair.png")
+    if WINDOWS:
+        for renderer in ("cpu", "warp"):
+            call(app, "capture", "--renderer", renderer, "--out", project / f"{renderer}.png")
+    failures(app, folder, doc, indexed, points, blob)
+    print("Static model guide, pixels, formats and validation passed", flush=True)

@@ -9,7 +9,8 @@ internal sealed class AssetNames
     private readonly Dictionary<string, HashSet<string>> names = [];
     private readonly string scene;
 
-    public AssetNames(string sceneFile, SpriteImages? images, SoundAssets? sounds, ParticleCatalog? particles = null)
+    public AssetNames(string sceneFile, SpriteImages? images, SoundAssets? sounds, ParticleCatalog? particles = null,
+        IReadOnlyCollection<string>? models = null)
     {
         scene = Path.GetFileNameWithoutExtension(sceneFile);
         if (images != null)
@@ -20,6 +21,7 @@ internal sealed class AssetNames
             names["clip"] = images.Entries.SelectMany(x => x.Clips.Keys.Select(key => x.Name + "/" + key))
                 .ToHashSet(StringComparer.Ordinal);
         }
+        if (models != null) names["model"] = models.ToHashSet(StringComparer.Ordinal);
         if (particles != null) names["particle"] = particles.Names.ToHashSet(StringComparer.Ordinal);
         if (sounds != null)
         {

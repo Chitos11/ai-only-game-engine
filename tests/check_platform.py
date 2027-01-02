@@ -40,7 +40,7 @@ def binary(project, name, desktop=WINDOWS):
     return project / "bin/Release" / ("net10.0-windows" if desktop else "net10.0") / f"{name}.dll"
 
 
-def check_portable(app, tool=False, sounds=True, render=True, window=False, images=False):
+def check_portable(app, tool=False, sounds=True, render=True, window=False, images=False, models=False):
     require(app.exists(), f"Missing portable build of {app.name}")
     config = app.with_suffix(".runtimeconfig.json").read_text(encoding="utf-8")
     deps = app.with_suffix(".deps.json").read_text(encoding="utf-8")
@@ -61,6 +61,10 @@ def check_portable(app, tool=False, sounds=True, render=True, window=False, imag
         expected.add("play")
     if images:
         expected.add("images")
+    if models:
+        expected.add("models")
+    for file in ("Engine.Models.dll", "SharpGLTF.Core.dll", "LICENSE-SharpGLTF.txt", "data/models.json"):
+        require((app.parent / file).is_file() == models, (app.name, file, models))
     require(set(help_text["commands"]) == expected and help_text["renderers"] == (["sdl"] if window else []), help_text)
     require((app.parent / "data/pickup.wav").is_file() == sounds, "Unexpected WAV inventory")
     require(not list(app.parent.rglob("*.hlsl")), "Headless games must exclude shaders")
@@ -317,13 +321,15 @@ def samples():
         data = project / "data"
         build(project)
         build(project, f"-p:EngineHeadless={str(WINDOWS).lower()}")
-        check_portable(binary(project, name, False), render=True, window=True)
+        check_portable(binary(project, name, False), render=True, window=True, models=name == "Skyway")
         require(binary(project, name, True).exists(), f"Missing Windows {name}")
         build(project, "--no-restore")
         app = binary(project, name)
         help_text = cli("run", "--project", project, "-c", "Release", "--no-build", "--", "--help")
         expected = COMMANDS | {"sound"} | ({"play", "capture"} if WINDOWS else set())
         expected.update(("play", "render"))
+        if name == "Skyway":
+            expected.add("models")
         require(set(help_text["commands"]) == expected, help_text)
         cli(app, "describe")
         cli(app, "validate", "--scene", data / "level.json")
@@ -434,7 +440,8 @@ def projects():
             # Use the native Linux default and exercise the override on Windows.
             build(project, *(["-p:EngineHeadless=true"] if WINDOWS else []))
             app = binary(project, "TestGame", False)
-            check_portable(app, sounds=template != "starter", render=True, window=True, images=template == "starter")
+            check_portable(app, sounds=template != "starter", render=True, window=True, images=template == "starter",
+                           models=template == "skyway")
             data = project / "data"
             replay = data / "win.json"
             cli(app, "validate")

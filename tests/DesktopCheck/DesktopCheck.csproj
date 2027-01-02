@@ -18,6 +18,7 @@
     <None Include="../../assets/fonts/*.otf" Link="data/fonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+    <ProjectReference Include="../../src/Engine.Models/Engine.Models.csproj" />
     <ProjectReference Include="../../src/Engine.Windows/Engine.Windows.csproj;../../src/Engine.Direct3D11/Engine.Direct3D11.csproj" />
     <Compile Include="../../samples/Sunpost/CityView.Windows.cs;../../samples/Skyway/SkyView.Windows.cs;../../samples/Skyway/Program*.cs;../../samples/Skyway/SkySounds.cs" />
     <Using Include="DesktopCheck" />
