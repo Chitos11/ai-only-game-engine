@@ -9,14 +9,20 @@ image="system-images;android-35;google_apis;x86_64"
 sdkmanager --install "emulator" "$image" </dev/null
 test -x "$ANDROID_HOME/emulator/emulator"
 test -d "$ANDROID_HOME/system-images/android-35/google_apis/x86_64"
-echo no | avdmanager create avd --name engine_probe --package "$image" --device pixel_5
+# avdmanager and the emulator can have different defaults for the AVD directory.
+export ANDROID_AVD_HOME="$RUNNER_TEMP/engine-avd"
+mkdir "$ANDROID_AVD_HOME"
+echo no | avdmanager create avd --name engine_probe --package "$image" --device pixel_5 \
+  --path "$ANDROID_AVD_HOME/engine_probe.avd"
+test -s "$ANDROID_AVD_HOME/engine_probe.ini"
+test -s "$ANDROID_AVD_HOME/engine_probe.avd/config.ini"
 test -c /dev/kvm
 runner=()
 if ! test -w /dev/kvm; then
   # Only the SDK emulator needs KVM. Use the GitHub-hosted runner's existing
   # sudo access without modifying device permissions, groups or runner policy.
   test "${RUNNER_ENVIRONMENT:-}" = github-hosted
-  runner=(sudo -n -- env "HOME=$HOME" "ANDROID_HOME=$ANDROID_HOME" "ANDROID_AVD_HOME=$HOME/.android/avd")
+  runner=(sudo -n -- env "HOME=$HOME" "ANDROID_HOME=$ANDROID_HOME" "ANDROID_AVD_HOME=$ANDROID_AVD_HOME")
 fi
 emulator="$ANDROID_HOME/emulator/emulator"
 log="$RUNNER_TEMP/engine-emulator.log"
