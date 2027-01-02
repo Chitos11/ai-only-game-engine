@@ -74,6 +74,14 @@ def check_queries(apps):
             at = select("--at", "512,300")
             if len(at) != 1 or at[0]["image"] != "scene3d" or "3D" not in page.get("spritePicking", ""):
                 raise ValueError("Expected one flat SKYWAY sprite")
+            if "frame3d" not in page["spritePicking"] or "frame3d" not in json.loads(
+                    run(app, "describe", "--command", "frame"))["description"]:
+                raise ValueError("Missing 3D picking guidance")
+            scene = json.loads(run(app, "frame3d", "--groups", "true", "--data", app.parent / "data"))
+            keys = {(g.get("entity"), g.get("name")) for g in scene["groups"]}
+            if not {("pilot", "pilot"), ("gate", "gate"), ("wall-1", "wall"), ("core-1", "core"),
+                    (None, "deck"), (None, "sky")} <= keys:
+                raise ValueError("Missing SKYWAY scene labels")
 
 
 def check_summaries(apps, out):
@@ -210,6 +218,14 @@ def record(out, work):
                     not all("visible" in c and "transform" in c and "clips" in c for c in frame["commands"])):
                 raise ValueError(f"Invalid frame at {key}")
             (out / f"frame-{key}.jsonl").write_bytes(raw)
+            if name == "skyway":
+                scene = run(app, "frame3d", *args, "--detail", "true", "--limit", "10000")
+                page = json.loads(scene)
+                if (page["tick"] != tick or not page["hashChecked"] or page["remaining"]
+                        or page["total"] != len(page["objects"]) or b"\r" in scene
+                        or sum(page[s] for s in ("visible", "hidden", "outside")) != page["total"]):
+                    raise ValueError(f"Invalid 3D frame at {key}")
+                (out / f"frame3d-{key}.jsonl").write_bytes(scene)
             if name == "relay":
                 if raw != run(current["relay_sample"], "frame", *args, "--detail", "true", "--limit", "10000"):
                     raise ValueError(f"Generated and sample RELAY lists differ at {key}")
@@ -281,6 +297,12 @@ def compare(root):
         print(f"{name} matched ({len(a)} bytes)")
     for case, ticks in CASES.items():
         for tick in ticks:
+            if case.startswith("skyway-"):
+                scene = f"frame3d-{case}-{tick}.jsonl"
+                a, b = [(root / f"{system}-traces" / scene).read_bytes() for system in ("windows", "linux")]
+                if a != b:
+                    raise ValueError(f"{scene} differs at {first_difference(json.loads(a), json.loads(b))}")
+                print(f"{scene} identical ({len(a)} bytes)")
             name = f"frame-{case}-{tick}.jsonl"
             a, b = [(root / f"{system}-traces" / name).read_bytes() for system in ("windows", "linux")]
             if a != b:

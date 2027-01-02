@@ -63,8 +63,25 @@ dotnet run -- validate
 dotnet run -- models
 dotnet run -- models --name flag
 dotnet run -- assets --kind model
+dotnet run -- frame3d --model flag
 dotnet run -- render --out flag.png
 ```
+
+## Find an object without opening a window
+
+Run `dotnet run -- frame3d --model flag`. Expect one visible model with one triangle, a world box from `[-2,1,0]` to `[0,3,0]` and a positive `pixels` count. Try these queries in the same project.
+
+- `dotnet run -- frame3d --entity pilot --detail true` shows each part of the pilot.
+- `dotnet run -- frame3d --at 512,300` returns the front object in `at`, or `null` for sky. Use integer **3D scene pixels**, starting at the top left. SKYWAY uses 1024 by 576. A game can place or scale this scene anywhere in its 2D frame. HUD elements do not affect the result.
+- `dotnet run -- frame3d --replay data/win.json --ticks 190 --state visible --groups true` sums visible draws by entity and name. Add `--name wall` to narrow the query.
+
+SKYWAY uses `SceneProfile.Create<SkyGame>` in `Program.cs`. Pass its width, height and draw callback to the window and render hosts and set `GameCli.Scene3D` to the same profile. Use `using (renderer.Group(entity: id, name: "wall"))` around draws to label them. Nested groups inherit any missing label. A group has no effect on normal rendering.
+
+Each `Draw` or `DrawModel` produces one zero-based row in draw order. `world` covers all referenced vertices after node and instance transforms. `distance` measures from the camera to the box center. `screen` is the projected box after clipping and before culling or occlusion. It is null for `outside` objects. `hidden` means the object intersects the view but owns zero pixels, including back faces or subpixel triangles. The camera uses a vertical field of view in radians.
+
+Combine `--scene`, `--data`, `--replay` and `--ticks` as for `frame`. Filters use exact names and apply after visibility is resolved. `objectsTotal` and the state counts cover the entire scene. `total` counts objects or groups before filters. Groups sum pixels and union screen boxes for matching members. The default page contains up to 100 rows. Append `next` to the same command to continue. Use `--detail true` separately from `--groups true` for the row-major transform, base color, lighting and effective two-sided setting. A mixed model reports null for a setting that differs between parts.
+
+The CPU renderer uses opaque IDs, up to 16,777,215 objects per scene. It ignores material pulses and alpha holes in `MASK` surfaces. Edge pixels can differ slightly from GPU rendering. No SDL device is needed.
 
 ## Loading and inspection
 

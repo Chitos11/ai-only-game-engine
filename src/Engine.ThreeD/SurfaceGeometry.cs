@@ -31,7 +31,7 @@ public sealed record PbrMaterial(
 }
 
 /// <summary>Immutable optional vertex channels shared by instances of a single primitive.</summary>
-public sealed class SurfaceGeometry(Mesh3D mesh,ImmutableArray<Vector3> normals, ImmutableArray<Vector2> uv0,
+public sealed class SurfaceGeometry(Mesh3D mesh, ImmutableArray<Vector3> normals, ImmutableArray<Vector2> uv0,
     ImmutableArray<Vector4> tangents, ImmutableArray<Vector4> colors)
 {
     public Mesh3D Mesh { get; } = mesh;
@@ -42,10 +42,18 @@ public sealed class SurfaceGeometry(Mesh3D mesh,ImmutableArray<Vector3> normals,
             (indices[i], indices[i + 1]) = (indices[i + 1], indices[i]);
         return new Mesh3D(mesh.Positions.ToArray(), indices);
     });
+    private static ImmutableArray<T> Channel<T>(Mesh3D mesh, ImmutableArray<T> values, string name)
+    {
+        if (values.IsDefaultOrEmpty) return [];
+        if (values.Length != mesh.Positions.Length)
+            throw new ArgumentException("Expected one value per vertex or an empty channel.", name);
+        return values;
+    }
+
     internal Mesh3D Oriented(bool mirror) => mirror ? reversed.Value : Mesh;
 
-    public ImmutableArray<Vector3> Normals { get; } = normals;
-    public ImmutableArray<Vector2> UV0 { get; } = uv0;
-    public ImmutableArray<Vector4> Tangents { get; } = tangents;
-    public ImmutableArray<Vector4> Colors { get; } = colors;
+    public ImmutableArray<Vector3> Normals { get; } = Channel(mesh, normals, nameof(normals));
+    public ImmutableArray<Vector2> UV0 { get; } = Channel(mesh, uv0, nameof(uv0));
+    public ImmutableArray<Vector4> Tangents { get; } = Channel(mesh, tangents, nameof(tangents));
+    public ImmutableArray<Vector4> Colors { get; } = Channel(mesh, colors, nameof(colors));
 }

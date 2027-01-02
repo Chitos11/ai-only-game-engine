@@ -44,6 +44,77 @@ public sealed class ModelTests : IDisposable
         return new(FileName("models.json"));
     }
 
+
+    [Fact]
+    public void OptionalSurfaceChannelsMustBeEmptyOrMatchTheVertices()
+    {
+        var mesh = Mesh3D.Box;
+        var empty = new SurfaceGeometry(mesh, [], [], [], []);
+        Assert.Empty(empty.UV0);
+        Assert.Throws<ArgumentException>(() => new SurfaceGeometry(mesh, [Vector3.Zero], [], [], []));
+        Assert.Throws<ArgumentException>(() => new SurfaceGeometry(mesh, [], [Vector2.Zero], [], []));
+        Assert.Throws<ArgumentException>(() => new SurfaceGeometry(mesh, [], [], [Vector4.One], []));
+        Assert.Throws<ArgumentException>(() => new SurfaceGeometry(mesh, [], [], [], [Vector4.One]));
+    }
+
+    [Fact]
+    public void JpegAllowsPaddingAndWarnsWhenTextureCoordinatesAreMissing()
+    {
+        var profile = Profile();
+        string file = FileName("flag.gltf");
+        File.WriteAllText(file, File.ReadAllText(file)
+            .Replace("\"scene\":1", "\"images\":[{\"uri\":\"orange.jpg\"}],\"textures\":[{\"source\":0}],\"scene\":1")
+            .Replace("\"metallicFactor\"", "\"baseColorTexture\":{\"index\":0},\"metallicFactor\""));
+        byte[] jpeg = Convert.FromBase64String(
+            "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAACAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABgf/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCtASg0f//Z");
+        File.WriteAllBytes(FileName("orange.jpg"), [.. jpeg, 0, 0]);
+        Assert.Contains(profile["flag"].Notes, note => note.Contains("UV0", StringComparison.Ordinal));
+
+        // An EOI embedded in an APP segment does not finish a truncated scan.
+        File.WriteAllBytes(FileName("orange.jpg"), [255, 216, 255, 225, 0, 4, 255, 217, .. jpeg[2..^3]]);
+        var truncated = new ModelProfile(FileName("models.json"));
+        var error = Assert.Throws<AssetManifestException>(() => truncated["flag"]);
+        Assert.Contains("Truncated JPEG", error.Message);
+    }
+
+
+    [Fact]
+    public void Frame3DReportsEachDrawModelOnceAcrossMirroredNodesAndMaterials()
+    {
+        var profile = Profile();
+        string file = FileName("flag.gltf");
+        string source = File.ReadAllText(file)
+            .Replace("\"scene\":1", "\"scene\":0")
+            .Replace("\"nodes\":[0]", "\"nodes\":[0,1]")
+            .Replace("[99,0,0]", "[0,0,0]")
+            .Replace("\"material\":0}", "\"material\":0},{\"attributes\":{\"POSITION\":0}}")
+            .Replace("\"pbrMetallicRoughness\"", "\"alphaMode\":\"MASK\",\"pbrMetallicRoughness\"");
+        File.WriteAllText(file, source);
+        var cli = new GameCli<Game, int>
+        {
+            Models = profile, DefaultScene = FileName("level.json"), Load = _ => new(Scene),
+            Inspect = (game, _) => new { game.Tick },
+            Scene3D = SceneProfile.Create<Game>(64, 64, (_, r) =>
+            {
+                r.Begin(new Camera3D(new(0, 0, 2), Vector3.Zero, Vector3.UnitY, MathF.PI / 2), 0, 0);
+                r.CullBackFaces = true;
+                r.DrawModel(profile["flag"], Matrix4x4.CreateScale(-1, 1, 1));
+            })
+        };
+        using var output = new StringWriter();
+        Assert.Equal(0, cli.Run(["frame3d", "--model", "flag", "--detail", "true"], output));
+        var result = System.Text.Json.Nodes.JsonNode.Parse(output.ToString())!;
+        var row = Assert.Single(result["objects"]!.AsArray())!;
+        Assert.Equal("model", (string?)row["kind"]);
+        Assert.Equal("flag", (string?)row["model"]);
+        Assert.Equal(4, (int)row["triangles"]!);
+        // Two 12-pixel right triangles including their diagonal, each drawn twice.
+        Assert.Equal(2 * 78, (int)row["pixels"]!);
+        Assert.Equal(-1, (double)row["world"]!["min"]![0]!);
+        Assert.Equal(1, (double)row["world"]!["max"]![0]!);
+        Assert.Contains("MASK", (string?)result["note"]);
+    }
+
     [Fact]
     public void AllAccessorsHaveAnAllocationBudgetEvenIfNotInTheSelectedScene()
     {

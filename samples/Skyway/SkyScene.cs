@@ -20,18 +20,38 @@ internal readonly struct SkyScene(IRenderer3D renderer, bool legacyGate = false)
         _renderer.FogDensity = .017f;
         _renderer.TimeSeconds = (float)game.Tick / game.TickRate;
         _renderer.Begin(camera, 0x79bbfa, 0xffd3c4);
-        DrawSky(camera.Position);
-        DrawDeck();
-        foreach (var wall in game.World.Read<Box3D>())
+        using (_renderer.Group(name: "sky")) DrawSky(camera.Position);
+        using (_renderer.Group(name: "deck")) DrawDeck();
+        var entities = game.World.Entities;
+        for (int i = 0; i < entities.Count; i++)
         {
+            var entity = entities[i];
+            if (!entity.Has<Box3D>()) continue;
+            var wall = entity.Get<Box3D>();
             // Keep a visible edge for reversing when a wall would obstruct the camera.
             float lift = Math.Clamp(1.8f + game.Player.Center.Z - wall.Center.Z, .23f, 1);
-            DrawWall(wall, lift);
+            using (_renderer.Group(entity.Id, "wall")) DrawWall(wall, lift);
         }
-        DrawGate(game.Gate, game.Collected == game.Total, game.Tick);
-        foreach (var core in game.World.Read<PowerCore>())
-            if (!core.Taken) DrawCore(core.Position, game.Tick);
-        DrawPilot(game.Player, game.Tick);
+        using (_renderer.Group(Owner<ExitGate>(game), "gate"))
+            DrawGate(game.Gate, game.Collected == game.Total, game.Tick);
+        for (int i = 0; i < entities.Count; i++)
+        {
+            var entity = entities[i];
+            if (!entity.Has<PowerCore>()) continue;
+            var core = entity.Get<PowerCore>();
+            if (!core.Taken)
+                using (_renderer.Group(entity.Id, "core")) DrawCore(core.Position, game.Tick);
+        }
+        using (_renderer.Group(Owner<BoxBody3D>(game), "pilot"))
+            DrawPilot(game.Player, game.Tick);
+    }
+
+    private static string Owner<T>(SkyGame game) where T : notnull
+    {
+        var entities = game.World.Entities;
+        for (int i = 0; i < entities.Count; ++i)
+            if (entities[i].Has<T>()) return entities[i].Id;
+        throw new InvalidOperationException($"Missing {typeof(T).Name}.");
     }
 
     private void Shape(Mesh3D mesh, Vector3 at, Vector3 size, int color, float yaw = 0, bool lit = true)

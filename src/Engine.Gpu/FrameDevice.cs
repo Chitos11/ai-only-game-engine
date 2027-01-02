@@ -320,7 +320,7 @@ public sealed partial class FrameDevice : IDisposable
     FramePixels? RenderPrepared(int w, int h, ref nint cmd, nint swap, bool capture)
     {
         Resize(w, h);
-        samplerSlots = 0;
+        SamplerSlots = 0;
         ModelSamplerBinds = 0;
         LastDrawCalls = batch.Batches.Length + (scene?.Render(cmd) ?? 0);
         Stage();
@@ -354,11 +354,11 @@ public sealed partial class FrameDevice : IDisposable
 
     // SDL D3D12 rolls both descriptor heaps over together, discarding the unused tail.
     // Count full material sets first, then the four samplers in each 2D batch.
-    int samplerSlots;
+    internal int SamplerSlots { get; private set; }
     bool ReserveSamplers(int count)
     {
-        bool rollover = samplerSlots + count > 2048;
-        samplerSlots = rollover ? count : samplerSlots + count;
+        bool rollover = SamplerSlots + count > 2048;
+        SamplerSlots = rollover ? count : SamplerSlots + count;
         return rollover;
     }
 

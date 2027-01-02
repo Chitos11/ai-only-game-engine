@@ -12,6 +12,21 @@ public sealed class Renderer3D : IRenderer3D
     private Matrix4x4 _viewProjection;
     private bool _started;
 
+    // A query can accumulate multiple draws into the bounds of one model instance.
+    internal DrawBounds? Bounds { get; set; }
+
+    internal sealed class DrawBounds
+    {
+        public Vector3 Min = new(float.PositiveInfinity), Max = new(float.NegativeInfinity);
+        public Vector3 ScreenMin = new(float.PositiveInfinity), ScreenMax = new(float.NegativeInfinity);
+
+        public void Include(Vector3 point)
+        {
+            Min = Vector3.Min(Min, point);
+            Max = Vector3.Max(Max, point);
+        }
+    }
+
     public int Width { get; }
     public int Height { get; }
     /// <summary>Skip triangles facing away from the camera. Leave false for two-sided geometry.</summary>
@@ -57,6 +72,9 @@ public sealed class Renderer3D : IRenderer3D
             vertices[i] = new(world, p, mask);
             shared &= mask;
         }
+        if (Bounds is { } bounds)
+            foreach (int index in mesh.Indices)
+                bounds.Include(vertices[index].World);
         if (shared != 0) return;
 
         var indices = mesh.Indices;
@@ -128,6 +146,12 @@ public sealed class Renderer3D : IRenderer3D
 
     private void Raster(Vector3 a, Vector3 b, Vector3 c, int color)
     {
+        // Clipping has already happened. Culled and occluded triangles still have screen bounds.
+        if (Bounds is { } bounds)
+        {
+            bounds.ScreenMin = Vector3.Min(bounds.ScreenMin, Vector3.Min(a, Vector3.Min(b, c)));
+            bounds.ScreenMax = Vector3.Max(bounds.ScreenMax, Vector3.Max(a, Vector3.Max(b, c)));
+        }
         var ab = b - a;
         var ac = c - a;
         var area = ab.X * ac.Y - ab.Y * ac.X;

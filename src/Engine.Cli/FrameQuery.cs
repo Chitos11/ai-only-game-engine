@@ -8,13 +8,14 @@ namespace Engine.Cli;
 
 internal static class FrameQuery
 {
-    private const string SpritePicking = "Sprites use the destination box. Transparent pixels and individual 3D objects cannot be queried.";
-    public const string Description = "Omitted visible means true. Missing entity, name, text or image means unset. " +
+    private static string SpritePicking(bool scene3D) => scene3D
+        ? "Sprites use the destination box. Transparent pixels cannot be queried. Use frame3d for individual 3D objects."
+        : "Sprites use the destination box. Transparent pixels and individual 3D objects cannot be queried.";
+    public static string Description(bool scene3D) => "Omitted visible means true. Missing entity, name, text or image means unset. " +
         "Bounds use screen coordinates and text uses its reference box. Use --detail true for local geometry, " +
-        "transforms, clips and styles. Use --groups true to summarize by entity and name without --detail. " + SpritePicking;
+        "transforms, clips and styles. Use --groups true to summarize by entity and name without --detail. " + SpritePicking(scene3D);
 
-    public static object Read<TGame, TInput>(TGame game, Action<TGame, Frame2D> draw,
-        Dictionary<string, string> options, SpriteImages? images = null) where TGame : Simulation<TInput> where TInput : struct
+    internal static (int From, int Limit, bool Detail, bool Groups) Page(Dictionary<string, string> options)
     {
         int Number(string key, int fallback)
         {
@@ -30,6 +31,14 @@ internal static class FrameQuery
             throw new ArgumentException("--groups requires true or false.");
         if (options.ContainsKey("--groups") && options.ContainsKey("--detail"))
             throw new ArgumentException("Use --groups or --detail separately.");
+        return (from, limit, detail, groups);
+    }
+
+    public static object Read<TGame, TInput>(TGame game, Action<TGame, Frame2D> draw,
+        Dictionary<string, string> options, SpriteImages? images = null, bool scene3D = false)
+        where TGame : Simulation<TInput> where TInput : struct
+    {
+        var (from, limit, detail, groups) = Page(options);
         Vector2? at = null;
         if (options.TryGetValue("--at", out var point))
         {
@@ -43,7 +52,7 @@ internal static class FrameQuery
         if (entity != null) game.World.Find(entity);
 
         var frame = Record<TGame, TInput>(game, draw, out bool hashChecked, images);
-        if (groups) return Summarize(frame, game.Tick, hashChecked, entity, name, at, from, limit);
+        if (groups) return Summarize(frame, game.Tick, hashChecked, entity, name, at, from, limit, scene3D);
 
         int matched = 0;
         List<object> commands = [];
@@ -62,7 +71,7 @@ internal static class FrameQuery
         {
             ok = true, game.Tick, frame.Width, frame.Height, total = frame.Count, matched, from, limit, remaining,
             next = remaining > 0 ? $"--from {from + commands.Count} --limit {limit}" : null,
-            hashChecked, spritePicking = sprites ? SpritePicking : null, commands
+            hashChecked, spritePicking = sprites ? SpritePicking(scene3D) : null, commands
         };
     }
 
@@ -70,11 +79,37 @@ internal static class FrameQuery
         SpriteImages? images = null)
         where TGame : Simulation<TInput> where TInput : struct
     {
-        string? before;
-        try { before = game.StateHash(); }
-        catch (InvalidDataException) { before = null; } // Legacy games can have unregistered state.
+        string? before = Hash(game);
         hashChecked = before != null;
         return Record<TGame, TInput>(game, draw, before, new Frame2D { Images = images });
+    }
+
+    private static string? Hash<TInput>(Simulation<TInput> game) where TInput : struct
+    {
+        try { return game.StateHash(); }
+        catch (InvalidDataException) { return null; } // Legacy games can have unregistered state.
+    }
+
+    internal static bool Record<TInput>(Simulation<TInput> game, Action draw) where TInput : struct
+    {
+        string? before = Hash(game);
+        long tick = game.Tick;
+        try
+        {
+            draw();
+            CheckState(game, before, tick);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            throw new GameFailure(ex, tick, "frame");
+        }
+        return before != null;
+    }
+
+    private static void CheckState<TInput>(Simulation<TInput> game, string? before, long tick) where TInput : struct
+    {
+        if (game.Tick != tick || before != null && before != game.StateHash())
+            throw new InvalidOperationException("Drawing changed the game state.");
     }
 
     // perf has already measured this hash, so it can also be used for the mutation check.
@@ -85,8 +120,7 @@ internal static class FrameQuery
         try
         {
             draw(game, frame);
-            if (game.Tick != tick || before != null && before != game.StateHash())
-                throw new InvalidOperationException("Drawing changed the game state.");
+            CheckState(game, before, tick);
             frame.End(id => game.World.Entities.Any(e => e.Id == id));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -100,7 +134,7 @@ internal static class FrameQuery
         (entity == null || c.Entity == entity) && (name == null || c.Name == name);
 
     private static object Summarize(Frame2D frame, long tick, bool hashChecked, string? entity, string? name,
-        Vector2? at, int from, int limit)
+        Vector2? at, int from, int limit, bool scene3D)
     {
         // Group indices so a large background doesn't duplicate every draw command.
         var all = Enumerable.Range(0, frame.Count).ToLookup(i => (frame[i].Entity, frame[i].Name));
@@ -144,7 +178,7 @@ internal static class FrameQuery
         {
             ok = true, tick, frame.Width, frame.Height, total = all.Count, matched, from, limit, remaining,
             next = remaining > 0 ? $"--from {from + groups.Count} --limit {limit}" : null,
-            hashChecked, spritePicking = sprites ? SpritePicking : null, groups
+            hashChecked, spritePicking = sprites ? SpritePicking(scene3D) : null, groups
         };
     }
 

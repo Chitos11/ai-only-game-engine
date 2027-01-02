@@ -6,10 +6,11 @@ import re
 import struct
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from check_platform import WINDOWS, binary, require
-from check_render import call, decode
+from check_render import NATIVE, call, decode
 
 
 def write_model(folder, name, doc):
@@ -163,6 +164,55 @@ def check_models(engine, project):
     call(app, "render", "--out", png)
     require(decode(png, 1024, 636).count(bytes([255, 137, 10, 255])) > 100, "Guide triangle missing")
     require(decode(png, 1024, 636).count(bytes([32, 218, 191, 255])) > 100, "Guide texture missing")
+    scene3d = call(app, "frame3d", "--model", "flag")
+    flag = scene3d["objects"][0]
+    require(scene3d["matched"] == 1 and flag["model"] == "flag" and flag["triangles"] == 1
+            and flag["world"] == {"min": [-2, 1, 0], "max": [0, 3, 0]}
+            and flag["state"] == "visible" and flag["pixels"] > 200, flag)
+    raw = subprocess.check_output(["dotnet", app, "frame3d"])
+    require(len(json.loads(raw)["objects"]) == 100, "Default 3D page")
+    print("SKYWAY with flag, default frame3d bytes", len(raw), flush=True)
+
+    # Instrument only this temporary project, after testing the unmodified guide.
+    # Capture the query's final IDs for a pixel-wise comparison with the SDL image.
+    measure = """
+        if (game.Tick == 1)
+        {
+            _renderer.Begin(new Camera3D(new(0,0,2), Vector3.Zero, Vector3.UnitY, MathF.PI / 2), 0, 0);
+            var column = Mesh3D.Column(250);
+            for (int i = 0; i < 500; ++i)
+                _renderer.Draw(column, Matrix4x4.CreateScale(.14f) *
+                    Matrix4x4.CreateTranslation((i % 25 - 12) * .24f, (i / 25 - 9.5f) * .18f, 0), 0);
+            return;
+        }
+"""
+    dump = """
+        File.WriteAllBytes(Path.Combine(AppContext.BaseDirectory, "ids.bin"),
+            System.Runtime.InteropServices.MemoryMarshal.AsBytes(_renderer.Pixels).ToArray());
+"""
+    scene.write_text(scene.read_text(encoding="utf8").replace("var camera = game.Camera;",
+                     measure + "        var camera = game.Camera;").replace(code["csharp"], code["csharp"] + dump),
+                     encoding="utf8")
+    build()
+    for lib in NATIVE["win-x64" if WINDOWS else "linux-x64"]:
+        (app.parent / lib).unlink()
+    query = call(app, "frame3d", "--model", "flag", "--scene", folder / "level.json")
+    require(query["objects"] == [flag], "Headless picking differs")
+    ids = (app.parent / "ids.bin").read_bytes()
+    cpu = {i for i, (v,) in enumerate(struct.iter_unpack("<I", ids)) if v & 0xffffff == flag["index"] + 1}
+    colors = {bytes([255,137,10,255]), bytes([32,218,191,255])}
+    rgba = decode(png, 1024, 636)
+    gpu = {i for i in range(1024*576) if rgba[4*i:4*i+4] in colors}
+    require(len(cpu) == flag["pixels"] and len(cpu & gpu) >= .99 * len(cpu | gpu), (len(cpu), len(gpu)))
+    for a, b in ((cpu, gpu), (gpu, cpu)):
+        require(all(any(i+dx+dy in b for dx in (-1, 0, 1) for dy in (-1024, 0, 1024)) for i in a-b),
+                "Flag differs beyond one edge pixel")
+    print("Flag pixels, CPU, SDL and symmetric difference", len(cpu), len(gpu), len(cpu ^ gpu), flush=True)
+    start_time = time.perf_counter()
+    many = call(app, "frame3d", "--ticks", "1", "--groups", "true")
+    elapsed = time.perf_counter() - start_time
+    require(many["groups"][0]["count"] == 500 and many["groups"][0]["pixels"] > 0, many)
+    print(f"frame3d 500 objects, 500000 triangles including startup {elapsed:.3f}s", flush=True)
     models, doc, indexed, points, blob = examples(folder)
     manifest.write_text(json.dumps({"format": 1, "models": models}))
     result = call(app, "models", "--data", folder)

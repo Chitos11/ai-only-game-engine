@@ -62,7 +62,7 @@ def check_portable(app, tool=False, sounds=True, render=True, window=False, imag
     if images:
         expected.add("images")
     if models:
-        expected.add("models")
+        expected.update(("models", "frame3d"))
     for file in ("Engine.Models.dll", "SharpGLTF.Core.dll", "LICENSE-SharpGLTF.txt", "StbImageSharp.dll", "LICENSE-StbImageSharp.txt", "data/models.json"):
         require((app.parent / file).is_file() == models, (app.name, file, models))
     require(set(help_text["commands"]) == expected and help_text["renderers"] == (["sdl"] if window else []), help_text)
@@ -329,7 +329,7 @@ def samples():
         expected = COMMANDS | {"sound"} | ({"play", "capture"} if WINDOWS else set())
         expected.update(("play", "render"))
         if name == "Skyway":
-            expected.add("models")
+            expected.update(("models", "frame3d"))
         require(set(help_text["commands"]) == expected, help_text)
         cli(app, "describe")
         cli(app, "validate", "--scene", data / "level.json")

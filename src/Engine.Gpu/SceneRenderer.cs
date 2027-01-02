@@ -182,11 +182,11 @@ public sealed partial class FrameDevice
             started = false;
             draw(this);
             if (!started) throw new InvalidOperationException("The scene must begin with a camera.");
-            Encode(command);
+            Encode(command, display: true);
             return 1 + items.Count; // Sky and one indexed draw per mesh instance.
         }
 
-        void Encode(nint command)
+        void Encode(nint command, bool display)
         {
             var target = new GPUColorTargetInfo { Texture = color.Handle, Cycle = true, LoadOp = GPULoadOp.DontCare, StoreOp = GPUStoreOp.Store };
             var z = new GPUDepthStencilTargetInfo
@@ -217,9 +217,13 @@ public sealed partial class FrameDevice
                     if (item.Surface >= 0 && last != surface.Textures)
                     {
                         last = surface.Textures;
-                        owner.ReserveSamplers(last.Length);
+                        // Pixels encodes into its own command buffer, with a separate descriptor heap.
+                        if (display)
+                        {
+                            owner.ReserveSamplers(last.Length);
+                            owner.ModelSamplerBinds++;
+                        }
                         BindGPUFragmentSamplers(pass, 0, last, (uint)last.Length);
-                        owner.ModelSamplerBinds++;
                     }
                     if (bound != item.Mesh.Vertices)
                     {
@@ -253,7 +257,7 @@ public sealed partial class FrameDevice
                 try
                 {
                     cmd = Need(AcquireGPUCommandBuffer(gpu));
-                    Encode(cmd);
+                    Encode(cmd, display: false);
                     var pass = Need(BeginGPUCopyPass(cmd));
                     var from = Region(color);
                     var to = new GPUTextureTransferInfo { TransferBuffer = buffer, PixelsPerRow = Pitch(Width) / 4, RowsPerLayer = (uint)Height };

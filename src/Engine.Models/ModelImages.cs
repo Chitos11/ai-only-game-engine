@@ -20,6 +20,35 @@ internal static class ModelImages
 
     private static bool IsJpeg(ReadOnlySpan<byte> data) => data.Length >= 2 && data[0] == 255 && data[1] == 216;
 
+    // Skip length-prefixed segments (including embedded thumbnails) and byte stuffing
+    // inside entropy-coded scans. Padding after the outer EOI is permitted.
+    private static bool HasJpegEnd(ReadOnlySpan<byte> data)
+    {
+        int offset = 2;
+        bool scanning = false;
+        while (offset < data.Length)
+        {
+            if (scanning)
+            {
+                int marker = data[offset..].IndexOf((byte)0xff);
+                if (marker < 0) return false;
+                offset += marker;
+            }
+            if (data[offset] != 0xff) return false;
+            while (offset < data.Length && data[offset] == 0xff) ++offset;
+            if (offset == data.Length) return false;
+            byte code = data[offset++];
+            if (code == 0xd9) return true;
+            if (scanning && code is 0 or >= 0xd0 and <= 0xd7) continue;
+            if (data.Length - offset < 2) return false;
+            int length = BinaryPrimitives.ReadUInt16BigEndian(data[offset..]);
+            if (length < 2 || length > data.Length - offset) return false;
+            offset += length;
+            scanning = code == 0xda;
+        }
+        return false;
+    }
+
     // Inspect all headers before allocating pixels for even the first image.
     public static SurfaceImage[] Decode(IReadOnlyList<Image> images, JsonElement[] sources)
     {
@@ -51,7 +80,7 @@ internal static class ModelImages
                 else if (IsJpeg(span))
                 {
                     jpeg[index] = true;
-                    if (span[^2] != 255 || span[^1] != 217)
+                    if (!HasJpegEnd(span))
                         throw new InvalidDataException("Truncated JPEG. Missing end marker.");
                     using var stream = Open(data);
                     var info = ImageInfo.FromStream(stream) ?? throw new InvalidDataException("Invalid JPEG header.");

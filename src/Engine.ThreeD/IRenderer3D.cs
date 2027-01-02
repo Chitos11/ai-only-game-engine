@@ -13,6 +13,14 @@ public interface IRenderer3D
     float FogDensity { get => 0; set { } }
     float Ambient { get => .62f; set { } }
     Vector4 Material { get => default; set { } }
+    /// <summary>Label draws for frame3d. Omitted labels inherit the enclosing group.</summary>
+    IDisposable Group(string? entity = null, string? name = null) => EmptyGroup.Instance;
+    private sealed class EmptyGroup : IDisposable
+    {
+        internal static readonly EmptyGroup Instance = new();
+        public void Dispose() { }
+    }
+
     void Begin(Camera3D camera, int skyTop, int skyBottom);
     void Draw(Mesh3D mesh, Matrix4x4 model, int color, bool lit = true);
     // CPU and legacy renderers retain indexed base colour drawing.

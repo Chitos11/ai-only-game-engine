@@ -32,6 +32,7 @@ public sealed class ModelPrimitive
 /// <summary>Static default scene. Source indices are retained even when another scene owns a node.</summary>
 public sealed class Model3D
 {
+    public string Name { get; }
     public ImmutableArray<ModelNode> Nodes { get; }
     public ImmutableArray<ModelPrimitive> Primitives { get; }
     public ImmutableArray<ModelMaterial> Materials { get; }
@@ -42,9 +43,10 @@ public sealed class Model3D
     public Vector3 Max { get; }
     internal readonly (ModelNode Node, ModelPrimitive[] Parts)[] Instances;
 
-    internal Model3D(ImmutableArray<ModelNode> nodes, ImmutableArray<ModelPrimitive> primitives,
+    internal Model3D(string name, ImmutableArray<ModelNode> nodes, ImmutableArray<ModelPrimitive> primitives,
         ImmutableArray<ModelMaterial> materials, ImmutableArray<ModelImage> images, ImmutableArray<string> notes)
     {
+        Name = name;
         (Nodes, Primitives, Materials, Images, Notes) = (nodes, primitives, materials, images, notes);
         var meshes = primitives.GroupBy(p => p.Mesh).ToDictionary(group => group.Key, group => group.ToArray());
         Instances = nodes.Where(n => n.Mesh.HasValue).Select(n => (n, meshes[n.Mesh!.Value])).ToArray();
@@ -71,6 +73,14 @@ public static class ModelRendering
 {
     /// <summary>Render a static scene with optional sunlight and its registered materials.</summary>
     public static void DrawModel(this IRenderer3D renderer, Model3D model, Matrix4x4 world, bool lit = true)
+    {
+        if (renderer is SceneRecorder recorder)
+            recorder.DrawModel(model, world, lit);
+        else
+            DrawParts(renderer, model, world, lit);
+    }
+
+    internal static void DrawParts(IRenderer3D renderer, Model3D model, Matrix4x4 world, bool lit)
     {
         bool cull = renderer.CullBackFaces;
         try

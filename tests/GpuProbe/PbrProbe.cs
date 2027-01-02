@@ -57,6 +57,7 @@ internal static class PbrProbe
     static void Alternating(Model3D red, Model3D green)
     {
         using var device = new FrameDevice();
+        bool readBack = false;
         device.RegisterScene("swatches", 300, 200, r =>
         {
             r.Begin(new(Vector3.UnitZ, Vector3.Zero, Vector3.UnitY, MathF.PI / 2), 0, 0);
@@ -65,6 +66,12 @@ internal static class PbrProbe
                 var world = Matrix4x4.CreateScale(.048f) *
                     Matrix4x4.CreateTranslation((i % 30 - 14.5f) / 10, (9.5f - i / 30) / 10, 0);
                 r.DrawModel(i % 2 == 0 ? red : green, world, lit: false);
+            }
+            if (readBack)
+            {
+                int before = device.SamplerSlots;
+                if (r.Pixels.Length != 300 * 200 || device.SamplerSlots != before)
+                    throw new InvalidDataException("Diagnostic pixels changed the display's sampler slots.");
             }
             // An adjacent use of the same material must not bind another five descriptors.
             r.DrawModel(green, Matrix4x4.CreateTranslation(10, 0, 0), lit: false);
@@ -80,6 +87,7 @@ internal static class PbrProbe
         }, 300, 205);
         for (int pass = 0; pass < 3; pass++)
         {
+            readBack = pass == 1;
             var pixels = device.Render(frame).Rgba;
             for (int i = 0; i < 600; i++)
             {

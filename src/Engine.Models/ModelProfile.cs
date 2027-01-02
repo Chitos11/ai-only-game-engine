@@ -58,7 +58,7 @@ public sealed class ModelProfile(string manifest) : ModelSource
                             continue;
                         }
 
-                        var reader = new ModelReader();
+                        var reader = new ModelReader(name);
                         Model3D model;
                         try { model = reader.Read(directory, file); }
                         catch (Exception ex) when (ex is not OutOfMemoryException)

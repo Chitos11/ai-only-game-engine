@@ -9,7 +9,7 @@ using SharpGLTF.Validation;
 namespace Engine.Models;
 
 /// <summary>Preflight the container and resource budgets before asking SharpGLTF to validate and decode.</summary>
-internal sealed class ModelReader
+internal sealed class ModelReader(string modelName)
 {
     private const int ByteLimit = 64 * 1024 * 1024;
     private readonly Dictionary<string, byte[]> content = new(StringComparer.Ordinal);
@@ -211,7 +211,7 @@ internal sealed class ModelReader
             Visit(node, null, Matrix4x4.Identity);
         var materials = root.LogicalMaterials.Select(m => MaterialInfo(m, source.GetProperty("materials")[m.LogicalIndex], pixels)).ToArray();
         var images = root.LogicalImages.Select(i => new ModelImage(i.Name, i.Content.MimeType, i.Content.Content.Length));
-        return new([.. nodes.OrderBy(n => n.Index)], [.. parts.OrderBy(p => p.Mesh)], [.. materials], [.. images], [.. notes]);
+        return new(modelName, [.. nodes.OrderBy(n => n.Index)], [.. parts.OrderBy(p => p.Mesh)], [.. materials], [.. images], [.. notes]);
 
         void Visit(Node node, int? parent, Matrix4x4 world)
         {
@@ -231,6 +231,8 @@ internal sealed class ModelReader
                     }
                     var normal = part.GetVertexAccessor("NORMAL");
                     var uv = part.GetVertexAccessor("TEXCOORD_0");
+                    if (uv == null && part.Material is { } material && material.Channels.Any(c => c.Texture != null))
+                        notes.Add($"Mesh[{mesh.LogicalIndex}].Primitive[{part.LogicalIndex}] uses a texture without UV0. Sampling at (0,0).");
                     var tangent = part.GetVertexAccessor("TANGENT");
                     var color = part.GetVertexAccessor("COLOR_0");
                     if (indices.Count == 0)

@@ -18,8 +18,11 @@ internal static partial class Program
     private static readonly SoundProfile<SkyGame, Drive> Sounds = SkySounds.Create(
         Path.Combine(AppContext.BaseDirectory, "data", "sounds.json"));
 
+    private static readonly SceneProfile<SkyGame> View = SceneProfile.Create<SkyGame>(
+        SkyFrame.Width, SkyFrame.Height, (game, renderer) => new SkyScene(renderer).Draw(game));
+
     static void Scene(FrameDevice device, Func<SkyGame> current) =>
-        device.RegisterScene("scene3d", SkyFrame.Width, SkyFrame.Height, renderer => new SkyScene(renderer).Draw(current()));
+        device.RegisterScene("scene3d", View.Width, View.Height, renderer => View.Draw(current(), renderer));
 
     static PlaySession<SkyGame, Drive> CreateSession(SkyGame game, Recording<Drive>? tape, Action<string> play)
     {
@@ -75,6 +78,7 @@ internal static partial class Program
         Controls = Controls,
         Sounds = Sounds,
         Models = Models,
+        Scene3D = View,
         Load = SkyGame.Load,
         LoadSceneText = (json, _) => new SkyGame(json),
         Inspect = (game, id) => game.Snapshot(id),

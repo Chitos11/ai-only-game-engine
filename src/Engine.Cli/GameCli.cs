@@ -53,6 +53,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
     public SoundProfile<TGame, TInput>? Sounds { get; init; }
     public ParticleProfile? Particles { get; init; }
     public ModelSource? Models { get; init; }
+    public SceneSource<TGame>? Scene3D { get; init; }
     public ImageProfile? Images { get; init; }
     public Action<TGame, Frame2D>? DrawFrame { get; init; }
     public RenderCommand? Render { get; init; }
@@ -85,7 +86,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 return Math.Max(images.ExitCode, result is Mismatch ? 1 : 0);
             }
             string json = args.FirstOrDefault() == "api" ? ApiQuery.Serialize(result) : diagnostics.Serialize(result);
-            if (args.FirstOrDefault() is "api" or "frame" or "input" or "sound" or "perf" or "scene" or "images" or "models" or "particles" or "assets" or "collision" or "path" or "ui" or "translations" ||
+            if (args.FirstOrDefault() is "api" or "frame" or "frame3d" or "input" or "sound" or "perf" or "scene" or "images" or "models" or "particles" or "assets" or "collision" or "path" or "ui" or "translations" ||
                 args.FirstOrDefault() == "validate" && result is JsonObject body && (body.ContainsKey("images") || body.ContainsKey("models"))) output.Write(json + "\n");
             else output.WriteLine(json);
             if (args.FirstOrDefault() == "ui" && result is JsonObject page && page["ok"]?.GetValue<bool>() == false)
@@ -252,20 +253,23 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         "sound" => "Set GameCli.Sounds to a SoundProfile.",
         "particles" => "Set GameCli.Particles to a ParticleProfile.",
         "frame" => "Set GameCli.DrawFrame or GameCli.Ui.",
+        "frame3d" => "Set GameCli.Scene3D with SceneProfile.Create.",
         "render" => Render?.Unavailable ?? "Set GameCli.Render and supply GameCli.DrawFrame or GameCli.Ui.",
         "play" => "Set GameCli.Window for SDL or supply a Windows build with GameCli.Play or GameCli.OpenView.",
         "capture" => "Supply a Windows build with GameCli.Capture or GameCli.OpenView.",
         _ => null
     };
 
-    private static string Usage(string command) => command switch
+    private string Usage(string command) => command switch
     {
         "api" => "api [TYPE] lists engine types or signatures. Use api --find TEXT to search names and --from N --limit N to page.",
         "overview" => "Start with files, input, state and checks. Use --full true for all details.",
         "describe" => "List schemas, repeat --section NAME or use --command NAME for one command.",
         "verify" => "Use --checks FILE with optional --replay FILE or --cases FILE [--case NAME] with checks or observe ticks. Add --render DIR to save PNGs in a new numbered subdirectory each run.",
         "render" => "Save one frame to --out NEW.png after --ticks N updates.",
-        "frame" => FrameQuery.Description,
+        "frame" => FrameQuery.Description(Scene3D != null),
+        "frame3d" => "List 3D draws by model, entity, name or state (visible, hidden, outside). " +
+            "Use --at X,Y in 3D scene pixels, --groups true for totals or --detail true for transforms.",
         "perf" => PerfQuery.Description,
         "report" => "Draft a local issue in --out NEW.md. Review private data before sharing.",
         "play" => "Open the game window. Use --record NEW.json to save input.",
@@ -321,6 +325,9 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         }
         if (Ui != null)
             commands["ui"] = ["--scene", "--replay", "--ticks", "--size", "--name", "--at", "--from", "--limit", "--press", "--submit", "--record", "--measure", "--overflow"];
+        if (Scene3D != null)
+            commands["frame3d"] = ["--scene", "--replay", "--ticks", "--entity", "--name", "--model", "--state",
+                "--at", "--from", "--limit", "--detail", "--groups"];
         if (CanDraw)
             commands["frame"] = ["--scene", "--replay", "--ticks", "--entity", "--name", "--at", "--from", "--limit", "--detail", "--groups"];
         if (Expansion != null)
@@ -501,12 +508,13 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
                 scene = SceneType == null ? registry?.DescribeScene() : GameJson.Schema(SceneType),
                 replay = Replay<TInput>.Schema(), checks = Checks.Schema(Sounds?.Names),
                 cases = VerificationCase<TInput>.Schema(LoadWithSeed != null, Sounds?.Names) };
-            if (sections.Count == 0 && Window?.Name != "sdl" && !CanDraw && Controls == null && Sounds == null && Images == null && Models == null && Particles == null && LoadSceneText == null)
+            if (sections.Count == 0 && Window?.Name != "sdl" && !CanDraw && Scene3D == null && Controls == null && Sounds == null && Images == null && Models == null && Particles == null && LoadSceneText == null)
                 return description;
             var result = JsonObject.Create(GameJson.ToElement(description))!;
             if (Window?.Name == "sdl") result["drive"] = WindowDrive.Schema();
             if (LoadSceneText != null) result["sceneList"] = SceneList.Schema();
-            if (CanDraw) result["frame"] = FrameQuery.Description;
+            if (CanDraw) result["frame"] = Usage("frame");
+            if (Scene3D != null) result["frame3d"] = Usage("frame3d");
             if (commands.ContainsKey("render")) result["fonts"] = GameJson.Schema(Render!.Fonts!);
             if (Controls != null) result["inputBindings"] = InputQuery.Schema();
             if (Particles != null) result["particles"] = JsonObject.Create(GameJson.ToElement(ParticleProfile.Description));
@@ -529,7 +537,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         if (Particles?.Images != null && Particles.Images != Images)
             throw new ArgumentException("Use the same ImageProfile in Particles and Images.");
         if (command == "models") return Models!.Query(options);
-        if (command is "validate" or "render" or "capture" or "play" || options.ContainsKey("--render"))
+        if (command is "validate" or "frame3d" or "render" or "capture" or "play" || options.ContainsKey("--render"))
             Models?.LoadNames();
         if (command == "particles") return Particles!.Query(options);
         if (command == "input") return InputQuery.Read(Controls!, options);
@@ -750,7 +758,7 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
             var result = RunGame(game, command, options, replay?.Inputs ?? test?.Inputs ?? [], initial, diagnostics, before,
                 test, observations, perf, watch, audio);
             return list != null && result is not UiRejected &&
-                command is "ui" or "run" or "inspect" or "snapshot" or "trace" or "frame" or "scene" or "validate" or "collision" or "path"
+                command is "ui" or "run" or "inspect" or "snapshot" or "trace" or "frame" or "frame3d" or "scene" or "validate" or "collision" or "path"
                 ? SceneQuery.WithScene(game, command, result) : result;
         }
         catch (Exception ex) when (IsGameError(ex))
@@ -1010,7 +1018,9 @@ public sealed class GameCli<TGame, TInput> where TGame : Simulation<TInput> wher
         if (command == "path") return Pathfinding!(game, options);
         if (command == "collision") return Collision!(game, options);
         if (command == "sound") return log!.Result(game.Tick, assetsForLog!.Music.Count > 0, export?.Finish(game.Tick));
-        if (command == "frame") return FrameQuery.Read<TGame, TInput>(game, draw!, options, Images?.Load());
+        if (command == "frame3d")
+            return Scene3D!.Query(game, game.World, game.Tick, options, action => FrameQuery.Record(game, action));
+        if (command == "frame") return FrameQuery.Read<TGame, TInput>(game, draw!, options, Images?.Load(), Scene3D != null);
         if (command == "render" || command == "capture" && UsePortable(command, options))
         {
             string image = Path.GetFullPath(path!);
