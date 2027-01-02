@@ -28,6 +28,16 @@ internal sealed class SceneRecorder(int width, int height, World world) : IRende
         public int Triangles { get; private set; }
         public Renderer3D.DrawBounds Bounds { get; } = new();
         public int Pixels { get; set; }
+        public float Distance { get; private set; }
+
+        public void Finish(Vector3 eye)
+        {
+            if (Bounds.NonFiniteScreen || Screen is { } box &&
+                (!float.IsFinite(box.X) || !float.IsFinite(box.Y) || !float.IsFinite(box.Width) || !float.IsFinite(box.Height)))
+                throw NonFinite("screen bounds");
+            Distance = Vector3.Distance(eye, (Bounds.Min + Bounds.Max) * .5f);
+            if (!float.IsFinite(Distance)) throw NonFinite("distance");
+        }
 
         public void CheckMatrix(in Matrix4x4 matrix)
         {
@@ -130,6 +140,7 @@ internal sealed class SceneRecorder(int width, int height, World world) : IRende
     {
         _ = Camera;
         if (scope != null) throw new InvalidOperationException("Unclosed 3D group.");
+        foreach (var item in Items) item.Finish(Camera.Position);
         foreach (int pixel in Pixels)
         {
             int id = pixel & IdMask;

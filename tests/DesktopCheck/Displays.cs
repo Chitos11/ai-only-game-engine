@@ -21,7 +21,7 @@ internal interface IDisplay : IDisposable
 
 internal sealed class Display : IDisplay
 {
-    readonly Scene? scene;
+    readonly IDesktopScene? scene;
     readonly WindowSurface window;
     readonly Size size;
     nint cover;
@@ -30,7 +30,7 @@ internal sealed class Display : IDisplay
     public bool? Vsync => window.Vsync;
     public int? Calls => device.LastDrawCalls;
 
-    public Display(Results result, Scene? scene, bool sync, bool controlsOnly = false)
+    public Display(Results result, IDesktopScene? scene, bool sync, bool controlsOnly = false)
     {
         this.scene = scene;
         size = result.Quick || controlsOnly ? new(320, 180) : new(1920, 1080);
@@ -62,6 +62,9 @@ internal sealed class Display : IDisplay
         else if ((result.Gpu ?? "unknown") != window.Device || result.Resolution != resolution || result.RefreshHz != refresh)
             invalid = "Display or adapter changed";
     }
+
+    internal FrameDevice Device => device;
+    internal bool CaptureFirst() => window.Present(scene!.Frame, true, out var frame) && frame != null;
 
     public Cycle64Check CheckCycle64()
     {

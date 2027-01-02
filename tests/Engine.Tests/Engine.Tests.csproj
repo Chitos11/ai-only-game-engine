@@ -11,6 +11,8 @@
     <None Include="../audio/*.ogg" Link="audio/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../FrameProbes/EmptyShapes.cs" Link="EmptyShapes.cs" />
     <Compile Include="../DesktopCheck/Trial.cs" Link="Trial.cs" />
+    <Compile Include="../DesktopCheck/Scene3DResult.cs" Link="Scene3DResult.cs" />
+    <Compile Include="../GpuProbe/ScenePixels.cs" Link="ScenePixels.cs" />
     <Compile Include="../../templates/starter/Demo.cs" Link="starter/Demo.cs" />
     <Compile Include="../../samples/Relay/RelaySounds.cs;../../samples/Sunpost/CourierSounds.cs;../../samples/Skyway/SkySounds.cs" Link="sounds/%(Filename)%(Extension)" />
     <None Include="../../samples/Relay/data/pickup.wav" Link="data/pickup.wav" CopyToOutputDirectory="PreserveNewest" />

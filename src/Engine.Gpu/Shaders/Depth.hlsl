@@ -23,6 +23,7 @@ struct Vertex
 struct Pixel
 {
     float4 position : SV_POSITION;
+    float depth : TEXCOORD2;
 #ifdef MASK
     float2 uv : TEXCOORD0;
     float2 alphaCutoff : TEXCOORD1;
@@ -35,8 +36,10 @@ Pixel VSMain(Vertex input)
     float wave = sin(ShadowSettings.w * Material.w);
     float4 world = mul(float4(input.position * (1 + Material.z * wave), 1), Model);
     output.position = mul(world, LightProjection);
-    // Keep casters between the sun and the sphere, without hardware depth clamp.
-    output.position.z = max(0, output.position.z);
+    // Orthographic projection (w=1). Keep the entire primitive in the clip
+    // volume and interpolate its original plane before clamping the depth.
+    output.depth = output.position.z;
+    output.position.z = 0.5;
 #ifdef MASK
     output.uv = input.uv;
     output.alphaCutoff = float2(BaseColor.a * input.color.a, Material.x);
@@ -49,9 +52,10 @@ Texture2D albedoMap : register(t0, space2);
 SamplerState albedoSampler : register(s0, space2);
 #endif
 
-void PSMain(Pixel p)
+float PSMain(Pixel p) : SV_Depth
 {
 #ifdef MASK
     clip(p.alphaCutoff.x * albedoMap.Sample(albedoSampler, p.uv).a - p.alphaCutoff.y);
 #endif
+    return saturate(p.depth);
 }

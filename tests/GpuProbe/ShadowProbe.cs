@@ -3,14 +3,13 @@ using System.Numerics;
 using Engine.Gpu;
 using Engine.Models;
 using Engine.ThreeD;
+using static SceneChecks;
 
 // Camera at +Z. The receiver is z=0, so a world-space ray gives an independent
 // reference for both the shadow centre and its distance from the eye.
 internal static class ShadowProbe
 {
-    const int Size = 193;
-    static readonly Camera3D Camera = new(new(0, 0, 6), Vector3.Zero, Vector3.UnitY, MathF.PI / 2);
-    static readonly Mesh3D Plane = new([new(-8,-8,0), new(8,-8,0), new(8,8,0), new(-8,8,0)], [0,1,2, 0,2,3]);
+    const int Size = ScenePixels.Size;
 
     static void Check(bool ok, string message)
     {
@@ -105,13 +104,7 @@ internal static class ShadowProbe
                 CheckSettings(r);
                 validate = false;
             }
-            r.Ambient = .25f;
-            r.SunDirection = sun;
-            r.ShadowDistance = distance;
-            r.CullBackFaces = true;
-            r.Material = default;
-            r.TimeSeconds = MathF.PI / 2;
-            r.Begin(Camera, 0, 0);
+            BeginShadow(r, sun, distance);
             objects(r);
             if (read) pixels = r.Pixels.ToArray();
         });
@@ -121,11 +114,8 @@ internal static class ShadowProbe
             return device.Render(frame).Rgba;
         }
 
-        void Floor(IRenderer3D r) => r.Draw(Plane, Matrix4x4.Identity, 0xffffff);
-        void Box(IRenderer3D r, Vector3 at, bool lit = true) =>
-            r.Draw(Mesh3D.Box, Matrix4x4.CreateTranslation(at), 0x0000ff, lit);
-        Vector3 centre = new(0, 0, 2);
-        objects = r => { Floor(r); Box(r, centre); };
+        var centre = Centre;
+        objects = ShadowScene;
         var off = Render(0);
         Check(device.LastDrawCalls == 4 && device.SamplerSlots == 4, "Disabled shadow work");
         foreach (var direction in new[] { new Vector3(1,0,1), new Vector3(-.75f,1,1) })
@@ -158,13 +148,42 @@ internal static class ShadowProbe
             previous = value;
         }
 
+        // Interpolating *clamped vertices* changes the plane through the receiver.
+        // Clipping at z=0 by hand must give the same shadow as the original triangle.
+        var projection = ShadowProjection.Create(Camera, Size, Size, Vector3.Normalize(sun), 12).Matrix;
+        Check(Matrix4x4.Invert(projection, out var inverse), "Singular shadow matrix");
+        var point = Vector3.Transform(sample, projection);
+        Vector3 World(float x, float y, float z) => Vector3.Transform(new Vector3(point.X+x, point.Y+y, z), inverse);
+        var a = World(-.25f, -.25f, .9f);
+        var b = World(.25f, -.25f, .9f);
+        var c = World(0, .25f, -.5f);
+        var triangle = new Mesh3D([a,b,c], [0,1,2]);
+        var split = new Mesh3D([a,b,c, Vector3.Lerp(c,a,.5f/1.4f), Vector3.Lerp(c,b,.5f/1.4f)],
+            [0,1,3, 3,1,4, 3,4,2]);
+        List<int> samplesAtEdge = [];
+        foreach (string kind in new[] { "mesh", "opaque", "mask" })
+        foreach (var mesh in new[] { triangle, split })
+        {
+            var surface = new SurfaceGeometry(mesh, [], [], [], []);
+            var material = PbrMaterial.Default with { Cutoff = kind == "mask" ? .5f : -1, DoubleSided = true };
+            objects = r =>
+            {
+                Floor(r);
+                r.CullBackFaces = false;
+                if (kind == "mesh") r.Draw(mesh, Matrix4x4.Identity, 0xff0000);
+                else r.DrawSurface(surface, Matrix4x4.Identity, material, true);
+            };
+            samplesAtEdge.Add(Sample(Render(), sample));
+        }
+        Check(samplesAtEdge.All(v => v == 64), $"Light boundary (mesh, opaque, mask): {string.Join(", ", samplesAtEdge)}");
+
         objects = r => { Floor(r); Box(r, new(5, 0, 3)); };
         Check(Sample(Render(), new(2, 0, 0)) == 64, "Off-camera caster");
         objects = r => { Floor(r); Box(r, new(60, 0, 60)); };
         Check(Sample(Render(), Vector3.Zero) == 64, "Caster beyond light near plane");
         objects = r => { Floor(r); Box(r, centre, false); };
         Check(Sample(Render(), sample) > 190 && device.LastDrawCalls == 5, "Unlit caster");
-        objects = r => { r.Draw(Plane, Matrix4x4.Identity, 0xffffff, false); Box(r, centre); };
+        objects = r => { r.Draw(Receiver, Matrix4x4.Identity, 0xffffff, false); Box(r, centre); };
         Check(Sample(Render(), sample) == 255, "Unlit receiver");
         objects = r =>
         {
@@ -197,7 +216,7 @@ internal static class ShadowProbe
         }
 
         var sphere = Sphere();
-        foreach (var mesh in new[] { Plane, sphere })
+        foreach (var mesh in new[] { Receiver, sphere })
         foreach (var light in new[] { new Vector3(-.6f, .32f, 1), new Vector3(1, 0, .07f), Vector3.UnitY })
         {
             sun = light;
@@ -215,7 +234,7 @@ internal static class ShadowProbe
             Console.WriteLine($"Self shadow {mesh.TriangleCount} triangles, light {light}, max {max}, >2 codes: {changed}");
             // No plane pixels may differ by more than two codes. On a tessellated
             // sphere allow up to 0.1% of the frame for subpixel silhouette triangles.
-            Check(changed <= (mesh == Plane ? 0 : Size*Size/1000), "Self-shadowing");
+            Check(changed <= (mesh == Receiver ? 0 : Size*Size/1000), "Self-shadowing");
         }
         sun = new(-.6f, 1, .32f);
         var column = Mesh3D.Column(250);

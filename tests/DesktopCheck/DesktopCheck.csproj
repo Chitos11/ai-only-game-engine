@@ -9,6 +9,9 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Engine.Gpu/Engine.Gpu.csproj" />
+    <ProjectReference Include="../../src/Engine.Models/Engine.Models.csproj;../../src/Engine.TwoD/Engine.TwoD.csproj" />
+    <Compile Include="../GpuProbe/SceneChecks.cs;../GpuProbe/ScenePixels.cs" />
+    <None Include="../GpuProbe/shadow.png" Link="data/shadow.png" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../samples/Relay.Game/Relay.Game.csproj;../../samples/Sunpost.Game/Sunpost.Game.csproj;../../samples/Skyway.Game/Skyway.Game.csproj" />
     <!-- Build each real play command with its own data directory. -->
     <ProjectReference Include="../../samples/Relay/Relay.csproj;../../samples/Sunpost/Sunpost.csproj;../../samples/Skyway/Skyway.csproj"
@@ -18,7 +21,6 @@
     <None Include="../../assets/fonts/*.otf" Link="data/fonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
-    <ProjectReference Include="../../src/Engine.Models/Engine.Models.csproj" />
     <ProjectReference Include="../../src/Engine.Windows/Engine.Windows.csproj;../../src/Engine.Direct3D11/Engine.Direct3D11.csproj" />
     <Compile Include="../../samples/Sunpost/CityView.Windows.cs;../../samples/Skyway/SkyView.Windows.cs;../../samples/Skyway/Program*.cs;../../samples/Skyway/SkySounds.cs" />
     <Using Include="DesktopCheck" />

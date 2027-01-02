@@ -44,7 +44,7 @@ def run(*args, answers=None, cwd=Path("."), messages=()):
 
 def measure():
     data = run("measure", "--quick", messages=("요청", "실제", "재측정", "미지원"))
-    assert data["completed"] and data["quick"] and not data["reference"]
+    assert data["completed"] and data["quick"] and not data["reference"] and "scene3D" not in data
     assert data["gpuDebug"] == (os.getenv("ENGINE_GPU_DEBUG") == "1")
     assert data["drawable"] == "320x180"
     check = data["cycle64Check"]
@@ -108,6 +108,43 @@ def measure():
         if t["scene"] in ("single", "alternating", "cycle64"):
             assert t["drawCalls"]["median"] == (2500 if t["scene"] == "cycle64" else 1)
     print(f'DesktopCheck measured {len(sdl)} SDL and {len(legacy)} legacy trials, covered window rejected')
+
+
+def scene3d():
+    data = run("scene3d", "--quick", messages=("90초", "최소화", "무효"))
+    assert data["completed"] and data["quick"] and not data["timedOut"] and not data["reference"]
+    assert data["drawable"] == data["target"] == "320x180"
+    check = data["scene3D"]
+    assert check["pass"] is None and check["reason"]
+    assert check["swatches"]["pass"] and check["swatches"]["comparedPixels"] == 2100
+    assert check["shadow"]["pass"] and check["shadow"]["comparedPixels"] == 193 * 193
+    load = check["load"]
+    assert load["objects"] == 500 and load["triangles"] >= 500000 and load["models"] >= 10
+    assert load["materials"] >= 8 and load["fiveMaps"] * 2 >= load["materials"]
+    assert load["masked"] == load["mirrored"] == 50 and load["moving"] == 250
+    assert load["textureSize"] == 1024 and load["casters"] == 501
+    assert check["cpu"]["won"] and check["cpu"]["bodies"] == 6000
+    for field in ("shortRayUs", "diagonalRayUs", "tickUs"):
+        assert check["cpu"][field]["median"] >= 0
+    for field in ("modelReadMs", "uploadMs", "firstDrawMs"):
+        assert check[field] is not None and check[field] >= 0
+    cover = data["coverageProbe"]
+    assert not cover["valid"] and re.search("focus|covered|occluded", cover["reason"], re.I)
+    assert len(data["trials"]) == 8
+    for n in (1, 2):
+        trials = {t["scene"]: t for t in data["trials"] if t["round"] == n}
+        assert set(trials) == {"shadow", "plain", "paced", "Skyway"}
+        for name, t in trials.items():
+            assert t["requestedVsync"] == (name == "paced")
+            assert t["valid"] or t["unsupported"], t
+            assert t["frames"] >= 3 and t["startBytes"] and t["endBytes"] and t["drawCalls"]
+            assert t["intervalMs"] and t["cpuMs"] and t["gpuMs"] is None and t["gpuReason"]
+            assert t["pass"] is None
+        assert trials["shadow"]["drawCalls"]["median"] - trials["plain"]["drawCalls"]["median"] == load["casters"]
+        assert trials["paced"]["drawCalls"]["median"] == trials["shadow"]["drawCalls"]["median"]
+    if all(t["valid"] for t in data["trials"]):
+        assert len(check["shadowCostMs"]) == 2
+    print("DesktopCheck scene3d", load, check["swatches"], check["shadow"], flush=True)
 
 
 def controls():
@@ -182,6 +219,7 @@ if __name__ == "__main__":
     sentinel = Path(existing.name)
     try:
         measure()
+        scene3d()
         controls()
         play_exits()
         assert sentinel.read_bytes() == b"preserve"

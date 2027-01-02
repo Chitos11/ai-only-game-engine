@@ -106,7 +106,7 @@ public sealed class SceneProfile<TGame> : SceneSource<TGame>
             foreach (var item in all.Where(Matches))
             {
                 if (matched++ < from || rows.Count >= limit) continue;
-                rows.Add(Describe(item, camera.Position, detail));
+                rows.Add(Describe(item, detail));
             }
         }
         int remaining = Math.Max(0, matched - from - rows.Count);
@@ -124,7 +124,7 @@ public sealed class SceneProfile<TGame> : SceneSource<TGame>
     private static double Round(float value) => Math.Round((double)value, 3) + 0d;
     private static double[] Vector(Vector3 v) => [Round(v.X), Round(v.Y), Round(v.Z)];
 
-    private static object Describe(Item item, Vector3 eye, bool detail)
+    private static object Describe(Item item, bool detail)
     {
         var b = item.Bounds;
         var row = new Dictionary<string, object?>
@@ -132,7 +132,7 @@ public sealed class SceneProfile<TGame> : SceneSource<TGame>
             ["index"] = item.Index, ["kind"] = item.Model == null ? "mesh" : "model",
             ["triangles"] = item.Triangles, ["world"] = new { min = Vector(b.Min), max = Vector(b.Max) },
             ["screen"] = item.Screen is { } box ? FrameQuery.Box(box) : null,
-            ["distance"] = Round(Vector3.Distance(eye, (b.Min + b.Max) * .5f)),
+            ["distance"] = Round(item.Distance),
             ["pixels"] = item.Pixels, ["state"] = item.State
         };
         if (item.Model != null) row["model"] = item.Model;

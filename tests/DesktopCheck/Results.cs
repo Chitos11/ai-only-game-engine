@@ -46,6 +46,8 @@ internal sealed class Results(bool quick, bool answersOnly)
     public List<MemoryTrial> MemoryTrials { get; } = [];
     public List<PlayResult> Plays { get; } = [];
     public List<Response> Answers { get; } = [];
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Scene3DResult? Scene3D { get; set; }
     public Trial? CoverageProbe { get; set; }
     public Cycle64Check? Cycle64Check { get; set; }
     public string? PreflightSkippedReason { get; set; }
@@ -106,6 +108,13 @@ internal sealed class Results(bool quick, bool answersOnly)
     {
         Console.WriteLine($"\n요약  {file}");
         static string Grade(bool? value) => value switch { true => "통과", false => "실패", _ => "—" };
+        if (Scene3D is { } scene)
+        {
+            foreach (var trial in Trials.Where(t => t.Scene == "shadow"))
+                Console.WriteLine($"{trial.Round}회차  프레임 간격 p95 {trial.IntervalMs?.P95:F2} ms  CPU p95 {trial.CpuMs?.P95:F2} ms");
+            Console.WriteLine($"3D {(scene.Pass == null ? "무효" : Grade(scene.Pass))}  {scene.Reason}");
+            return;
+        }
         if (Cycle64Check is { } check)
             Console.WriteLine($"cycle64 그림 {Grade(check.Pass)}  비교 {check.ComparedPixels}픽셀  " +
                 $"다름 {check.DifferentPixels}픽셀  최대 채널 차이 {check.MaxDifference}");

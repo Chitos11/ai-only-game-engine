@@ -5,6 +5,87 @@ namespace Engine.Tests;
 public class DesktopCheckTests
 {
     [Theory]
+    [InlineData(16.7, 16.7, true, false, false, true)]
+    [InlineData(16.71, 1, true, false, false, false)]
+    [InlineData(1, 16.71, true, false, false, false)]
+    [InlineData(1, 1, false, false, false, null)]
+    [InlineData(1, 1, true, true, false, null)]
+    [InlineData(1, 1, true, false, true, null)]
+    public void Scene3DRequiresBothImmediateRoundsAndBothClocks(double interval, double cpu, bool reference,
+        bool software, bool timeout, bool? expected)
+    {
+        Trial Run(int round, string scene, bool paced, double frame, double work, double draws) =>
+            new(scene, "sdl", round, paced)
+            {
+                Vsync = paced, Frames = 100, IntervalMs = new(1, frame, 80, 100), CpuMs = new(1, work, 80, 100),
+                DrawCalls = new(draws, draws, draws, draws)
+            };
+        List<Trial> runs = [];
+        foreach (int round in new[] { 1, 2 })
+        {
+            runs.Add(Run(round, "shadow", false, round == 1 ? 1 : interval, round == 1 ? 1 : cpu, 1004));
+            runs.Add(Run(round, "plain", false, 30, 31, 503));
+            runs.Add(Run(round, "paced", true, 30, 31, 1004));
+            runs.Add(Run(round, "Skyway", false, 30, 31, 105));
+        }
+        var check = new Scene3DResult
+        {
+            Load = new(500, 512000, 10, 10, 5, 50, 50, 250, 501, 1024),
+            Swatches = new(2100, 0, 0, true), Shadow = new(193*193, 0, 0, true)
+        };
+        check.Grade(runs, reference, software, timeout);
+        Assert.Equal(expected, check.Pass);
+        Assert.False(string.IsNullOrEmpty(check.Reason));
+        Assert.All(runs.Where(t => t.Scene != "shadow"), t => Assert.Null(t.Pass));
+        var load = check.Load!;
+        check.Load = load with { Masked = 49 };
+        check.Grade(runs, true, false, false);
+        Assert.False(check.Pass);
+        check.Load = load;
+        runs[0].Reason = "covered";
+        check.Grade(runs, true, false, false);
+        Assert.Null(check.Pass);
+        runs[0].Reason = null;
+        runs[1].DrawCalls = new(504, 504, 504, 504);
+        check.Grade(runs, true, false, false);
+        Assert.False(check.Pass);
+        runs[1].DrawCalls = runs[5].DrawCalls;
+        check.Swatches = new(2100, 1, 255, false);
+        check.Grade(runs, false, true, false);
+        Assert.False(check.Pass);
+    }
+
+    [Fact]
+    public void Scene3DRejectsBadSpritesAndShadowPixelsOutsideTheReferenceTolerance()
+    {
+        byte[] shadow = new byte[193*193*4], actual = new byte[shadow.Length];
+        Array.Fill(actual, (byte)2);
+        int allowed = 193 * 193 / 200;
+        for (int i = 0; i < allowed; i++) actual[4*i] = 3;
+        Assert.True(ScenePixels.CompareShadow(actual, shadow).Pass);
+        actual[^1] = 255;
+        var image = ScenePixels.CompareShadow(actual, shadow);
+        Assert.Equal(allowed + 1, image.DifferentPixels);
+        Assert.Equal(255, image.MaxDifference);
+        Assert.False(image.Pass);
+        byte[] swatches = new byte[300*205*4];
+        for (int i = 0; i < 600; i++)
+            swatches[4 * (300*(i/30*10+5) + i%30*10+5) + i%2] = 255;
+        for (int i = 0; i < 1500; i++)
+        {
+            int p = 4 * (60000+i);
+            swatches[p] = (byte)(i%8 * 30);
+            swatches[p+1] = 100;
+            swatches[p+2] = 250;
+        }
+        Assert.True(ScenePixels.CompareSwatches(swatches).Pass);
+        swatches[^2] = 230;
+        Assert.Equal(new ScenePixels(2100, 1, 20, false), ScenePixels.CompareSwatches(swatches));
+        Assert.False(Scene3DResult.Expired(84_999));
+        Assert.True(Scene3DResult.Expired(85_000));
+    }
+
+    [Theory]
     [InlineData(0, true)]
     [InlineData(1, true)]
     [InlineData(2, false)]

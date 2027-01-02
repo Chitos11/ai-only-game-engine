@@ -8,13 +8,21 @@ using Sunpost;
 
 namespace DesktopCheck;
 
-internal sealed class Scene(string name)
+internal interface IDesktopScene
+{
+    Frame2D Frame { get; }
+    void Register(FrameDevice device);
+    void Reset();
+    void Next();
+}
+
+internal sealed class Scene(string name, bool shadows = false) : IDesktopScene
 {
     public static readonly string[] Games = ["Relay", "Sunpost", "Skyway"];
     public static readonly string[] All = [.. Games, "single", "alternating", "cycle64", "alpha", "gradient"];
     static readonly string[] Cycle = Enumerable.Range(0, 64).Select(i => $"tile{i}").ToArray();
 
-    public readonly Frame2D Frame = new();
+    public Frame2D Frame { get; } = new();
     public SkyGame Sky { get; private set; } = null!;
     public Size Canvas => new(Frame.Width, Frame.Height);
     readonly RelayGame? relay = name == "Relay" ? RelayGame.Load("samples/Relay/data/level.json") : null;
@@ -44,7 +52,11 @@ internal sealed class Scene(string name)
         if (sky != null)
         {
             device.RegisterFont(SkyFrame.TitleFace, File.ReadAllBytes("assets/fonts/NotoSansKR-Regular.otf"));
-            device.RegisterScene("scene3d", SkyFrame.Width, SkyFrame.Height, r => new SkyScene(r).Draw(Sky));
+            device.RegisterScene("scene3d", SkyFrame.Width, SkyFrame.Height, r =>
+            {
+                if (shadows) r.ShadowDistance = 40;
+                new SkyScene(r).Draw(Sky);
+            });
         }
         else if (city != null) device.RegisterImage("courier", 100, 20, CourierArt.Rgba());
         else if (name == "cycle64")

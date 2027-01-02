@@ -129,6 +129,46 @@ CI uses `-- measure --quick` at 320×180 with three frame intervals, one-second 
 and a separate covered-window probe. `-- controls --answers-only` tests input and saving without opening the games.
 Neither mode certifies hardware performance or physical controls.
 
+### Measure 3D rendering
+
+From a fresh checkout, use the .NET 10 SDK on a visible x64 desktop with the graphics
+requirements above. Run this command from the repository root.
+
+```sh
+dotnet run --project tests/DesktopCheck -c Release -- scene3d
+```
+
+Leave the window uncovered and in focus for up to 90 seconds after launch. The tool
+generates the models and 1024×1024 textures in temporary storage. It writes one
+`desktop-check-*.json` in the current directory and prints a Korean verdict and file name.
+The 85-second sampling deadline includes setup and retries. The last five seconds allow
+for finishing a pending frame, closing the window and saving the result.
+
+* `scene3D.swatches` checks 600 alternating MASK model centres and 1,500 sprites on the
+  selected adapter. `scene3D.shadow` compares 193×193 pixels against the bundled reference.
+  At most 0.5% of shadow pixels may differ by more than two channel levels. Either image
+  failure fails the check regardless of speed. The JSON contains counts and maximum
+  differences. The tool saves no screenshots.
+* `scene3D.load` counts the 500 model instances and their triangles separately from
+  the two-triangle receiving floor. All 501 draws cast shadows. `modelReadMs` measures
+  loading and decoding, `uploadMs` covers the first submission of each model including
+  lazy geometry and texture uploads and pipeline creation, and `firstDrawMs` covers the
+  rest of that first frame through synchronized readback. These are wall times.
+* Each of two shuffled rounds includes immediate `shadow` and `plain` trials,
+  a synchronized `paced` trial with shadows and immediate `Skyway` with shadows.
+  `shadowCostMs` gives the p95 interval difference (on minus off) per round. `missRatio`
+  uses the display refresh rate when available. SDL GPU exposes no timestamps here.
+  `gpuMs` stays null and the immediate presentation interval captures the slower side
+  of CPU and GPU work.
+* Only the reference Windows PC above at 1920×1080 receives a performance grade.
+  Both `shadow` rounds must reach p95 ≤ 16.7 ms for both interval and CPU time.
+  Window problems trigger one retry. Incomplete or timed-out measurements, software
+  devices and other PCs have no performance verdict. `scene3d --quick` uses a 320×180
+  test window and deliberately covers a separate trial to check detection.
+* `scene3D.cpu` reports short and long diagonal raycasts through a 6,000-body 2D world
+  and the winning SKYWAY replay in microseconds per call or tick. These extra checks
+  have a combined five-second budget and no speed threshold.
+
 ### Run a replay
 
 From the repository root, run the same command on either system.

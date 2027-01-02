@@ -197,6 +197,14 @@ internal sealed record Trial(string Scene, string Renderer, int Round, bool Requ
     public bool? MemoryPass => null;
     public string MemoryReason => "See memoryTrials for continuous working set measurements";
 
+    public void GradeScene3D(bool reference)
+    {
+        Pass = null;
+        PassReason = SkipReason(reference) ?? (Scene != "shadow" ? "Comparison only" :
+            Vsync != false || IntervalMs == null || CpuMs == null ? "Missing immediate presentation or CPU samples" : null);
+        if (PassReason == null) Pass = IntervalMs!.P95 <= 16.7 && CpuMs!.P95 <= 16.7;
+    }
+
     public void Grade(bool reference, Cycle64Check? cycle64 = null)
     {
         if (Valid && Scene == "cycle64" && cycle64 is { Pass: false })

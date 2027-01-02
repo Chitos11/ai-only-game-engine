@@ -79,9 +79,11 @@ public sealed class ModelTests : IDisposable
 
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Frame3DIdentifiesNonFiniteObjectsBeforeFiltering(bool matrix)
+    [InlineData("matrix")]
+    [InlineData("bounds")]
+    [InlineData("distance")]
+    [InlineData("screen")]
+    public void Frame3DIdentifiesNonFiniteObjectsBeforeFiltering(string field)
     {
         var profile = Profile();
         var cli = new GameCli<Game, int>
@@ -94,8 +96,13 @@ public sealed class ModelTests : IDisposable
                 r.Draw(Mesh3D.Box, Matrix4x4.Identity, 0);
                 using var group = r.Group(entity: "e", name: "banner");
                 var transform = Matrix4x4.Identity;
-                if (matrix) transform.M14 = float.NaN; // Not used by the CPU's Vector3 transform.
-                else transform.M11 = transform.M41 = float.MaxValue; // Mirrored node has x = +1.
+                switch (field)
+                {
+                    case "matrix": transform.M14 = float.NaN; break;
+                    case "bounds": transform.M11 = transform.M41 = float.MaxValue; break;
+                    case "distance": transform = Matrix4x4.CreateScale(1e30f); break;
+                    case "screen": transform.M11 = 2.5e38f; break; // Finite world, overflowing projection.
+                }
                 r.DrawModel(profile["flag"], transform);
             })
         };
@@ -103,8 +110,7 @@ public sealed class ModelTests : IDisposable
         using var error = new StringWriter();
         Assert.Equal(3, cli.Run(["frame3d", "--name", "other"], output, error));
         string message = output.ToString() + error;
-        foreach (string part in new[] { "index=1", "model=flag", "entity=e", "name=banner",
-                                         matrix ? "matrix" : "bounds" })
+        foreach (string part in new[] { "index=1", "model=flag", "entity=e", "name=banner", field })
             Assert.Contains(part, message);
     }
 

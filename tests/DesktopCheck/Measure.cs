@@ -5,7 +5,7 @@ using static SDL3.SDL;
 
 namespace DesktopCheck;
 
-internal sealed class Measure(Results result) : IDisposable
+internal sealed partial class Measure(Results result) : IDisposable
 {
     [DllImport("kernel32.dll")] static extern nint GetCurrentThread();
     [DllImport("kernel32.dll")] static extern bool GetThreadTimes(nint thread, out long start,
@@ -75,7 +75,8 @@ internal sealed class Measure(Results result) : IDisposable
 
     bool Expired(int neededMs = 0)
     {
-        if (Segment.OutOfTime(total.ElapsedMilliseconds, neededMs)) result.TimedOut = true;
+        if (result.Scene3D != null ? Scene3DResult.Expired(total.ElapsedMilliseconds) :
+            Segment.OutOfTime(total.ElapsedMilliseconds, neededMs)) result.TimedOut = true;
         return result.TimedOut;
     }
 
@@ -180,6 +181,11 @@ internal sealed class Measure(Results result) : IDisposable
             result.Save();
         }
         if (trial.Reason != null) return;
+        TimeTrial(trial, process, display, scene, cover);
+    }
+
+    void TimeTrial(Trial trial, Process process, IDisplay display, IDesktopScene scene, bool cover = false)
+    {
         var timer = Stopwatch.StartNew();
         do
         {

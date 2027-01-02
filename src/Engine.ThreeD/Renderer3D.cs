@@ -21,6 +21,7 @@ public sealed class Renderer3D : IRenderer3D
         public Vector3 ScreenMin = new(float.PositiveInfinity), ScreenMax = new(float.NegativeInfinity);
 
         public bool NonFinite { get; private set; }
+        public bool NonFiniteScreen { get; set; }
 
         public void Include(Vector3 point)
         {
@@ -86,8 +87,14 @@ public sealed class Renderer3D : IRenderer3D
         if (Bounds is { } bounds)
         {
             foreach (int index in mesh.Indices)
-                bounds.Include(vertices[index].World);
-            if (bounds.NonFinite) return;
+            {
+                var vertex = vertices[index];
+                bounds.Include(vertex.World);
+                var p = vertex.Clip;
+                if (!float.IsFinite(p.X) || !float.IsFinite(p.Y) || !float.IsFinite(p.Z) || !float.IsFinite(p.W))
+                    bounds.NonFiniteScreen = true;
+            }
+            if (bounds.NonFinite || bounds.NonFiniteScreen) return;
         }
         if (shared != 0) return;
 
@@ -163,6 +170,13 @@ public sealed class Renderer3D : IRenderer3D
         // Clipping has already happened. Culled and occluded triangles still have screen bounds.
         if (Bounds is { } bounds)
         {
+            // NaNs from clipping can disappear in the next Min/Max operation.
+            static bool Finite(Vector3 p) => float.IsFinite(p.X) && float.IsFinite(p.Y);
+            if (!Finite(a) || !Finite(b) || !Finite(c))
+            {
+                bounds.NonFiniteScreen = true;
+                return;
+            }
             bounds.ScreenMin = Vector3.Min(bounds.ScreenMin, Vector3.Min(a, Vector3.Min(b, c)));
             bounds.ScreenMax = Vector3.Max(bounds.ScreenMax, Vector3.Max(a, Vector3.Max(b, c)));
         }
