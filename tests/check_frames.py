@@ -272,6 +272,8 @@ def compare(root):
     check_input.compare(root)
     check_perf.compare(root)
     check_sound.compare(root)
+    from check_pbr import compare as compare_materials
+    compare_materials(root)
     for name in ("groups-starter", "groups-relay", "groups-sunpost", "groups-skyway", "verify-frame"):
         a, b = [(root / f"{system}-traces" / f"{name}.jsonl").read_bytes() for system in ("windows", "linux")]
         if a != b:

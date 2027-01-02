@@ -150,6 +150,7 @@ def check_models(engine, project):
 
     build()
     require("MIT License" in (app.parent / "LICENSE-SharpGLTF.txt").read_text(), "Missing glTF license")
+    require("MIT License" in (app.parent / "LICENSE-StbImageSharp.txt").read_text(), "Missing JPEG license")
     require(call(app, "validate")["models"] == 1, "Missing model count")
     require(call(app, "models")["models"][0]["triangles"] == 1, "GLB triangle")
     require("models" in call(app, "describe", "--section", "models"), "Model schema")
@@ -161,6 +162,7 @@ def check_models(engine, project):
     png = project / "flag.png"
     call(app, "render", "--out", png)
     require(decode(png, 1024, 636).count(bytes([255, 137, 10, 255])) > 100, "Guide triangle missing")
+    require(decode(png, 1024, 636).count(bytes([32, 218, 191, 255])) > 100, "Guide texture missing")
     models, doc, indexed, points, blob = examples(folder)
     manifest.write_text(json.dumps({"format": 1, "models": models}))
     result = call(app, "models", "--data", folder)
@@ -174,7 +176,7 @@ def check_models(engine, project):
     detail = call(app, *args)
     require(detail["nodes"][1]["parent"] == 0 and detail["primitives"][0]["normals"]
             and detail["primitives"][0]["uv0"] and detail["materials"][0]["baseColorImage"] == 0
-            and detail["images"][0]["mimeType"] == "image/png" and len(detail["notes"]) >= 2, detail)
+            and detail["images"][0]["mimeType"] == "image/png" and detail["notes"] == [] and detail["materials"][0]["alphaMode"] == "MASK", detail)
     (folder / "extra.gltf").write_text(json.dumps(doc))
     assets = call(app, "assets", "--kind", "model", "--data", folder, "--unused", "true")
     listed = {x["file"]: x["listed"] for x in assets["assets"]}
@@ -185,8 +187,8 @@ def check_models(engine, project):
     probe = """
         _renderer.CullBackFaces = true;
         _renderer.Begin(new Camera3D(new(0,0,3), Vector3.Zero, Vector3.UnitY), 0, 0);
-        _renderer.DrawModel(Program.Models["pair"], Matrix4x4.Identity);
-        _renderer.DrawModel(Program.Models["far"], Matrix4x4.Identity);
+        _renderer.DrawModel(Program.Models["pair"], Matrix4x4.Identity, lit: false);
+        _renderer.DrawModel(Program.Models["far"], Matrix4x4.Identity, lit: false);
         var pixels = _renderer.Pixels;
         int center = _renderer.Width / 2 + _renderer.Width * (_renderer.Height / 2);
         int offset = _renderer.Height / 5;

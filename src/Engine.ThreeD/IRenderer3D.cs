@@ -15,5 +15,8 @@ public interface IRenderer3D
     Vector4 Material { get => default; set { } }
     void Begin(Camera3D camera, int skyTop, int skyBottom);
     void Draw(Mesh3D mesh, Matrix4x4 model, int color, bool lit = true);
+    // CPU and legacy renderers retain indexed base colour drawing.
+    void DrawSurface(SurfaceGeometry geometry, Matrix4x4 model, PbrMaterial material, bool lit) =>
+        Draw(geometry.Oriented(model.GetDeterminant() < 0), model, material.FallbackColor, lit);
     ReadOnlySpan<int> Pixels { get; }
 }

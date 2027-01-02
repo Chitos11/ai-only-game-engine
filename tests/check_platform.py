@@ -63,7 +63,7 @@ def check_portable(app, tool=False, sounds=True, render=True, window=False, imag
         expected.add("images")
     if models:
         expected.add("models")
-    for file in ("Engine.Models.dll", "SharpGLTF.Core.dll", "LICENSE-SharpGLTF.txt", "data/models.json"):
+    for file in ("Engine.Models.dll", "SharpGLTF.Core.dll", "LICENSE-SharpGLTF.txt", "StbImageSharp.dll", "LICENSE-StbImageSharp.txt", "data/models.json"):
         require((app.parent / file).is_file() == models, (app.name, file, models))
     require(set(help_text["commands"]) == expected and help_text["renderers"] == (["sdl"] if window else []), help_text)
     require((app.parent / "data/pickup.wav").is_file() == sounds, "Unexpected WAV inventory")

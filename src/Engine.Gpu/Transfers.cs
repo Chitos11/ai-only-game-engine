@@ -14,12 +14,12 @@ public sealed partial class FrameDevice
         Texture = image.Handle, W = (uint)image.Width, H = (uint)image.Height, D = 1
     };
 
-    Texture CreateTexture(int width, int height, GPUTextureUsageFlags usage, GPUTextureFormat format = Format)
+    Texture CreateTexture(int width, int height, GPUTextureUsageFlags usage, GPUTextureFormat format = Format, uint levels = 1)
     {
         var info = new GPUTextureCreateInfo
         {
             Format = format, Width = (uint)width, Height = (uint)height,
-            LayerCountOrDepth = 1, NumLevels = 1, Usage = usage
+            LayerCountOrDepth = 1, NumLevels = levels, Usage = usage
         };
         return new(Need(CreateGPUTexture(device, in info)), width, height);
     }
@@ -87,7 +87,7 @@ public sealed partial class FrameDevice
         catch { ReleaseGPUTexture(device, image.Handle); throw; }
     }
 
-    unsafe void WriteTexture(Texture image, ReadOnlySpan<byte> rgba)
+    unsafe void WriteTexture(Texture image, ReadOnlySpan<byte> rgba, bool mips = false)
     {
         int w = image.Width, h = image.Height;
         int pitch = (int)Pitch(w);
@@ -110,6 +110,7 @@ public sealed partial class FrameDevice
             var to = Region(image);
             UploadToGPUTexture(pass, in from, in to, false);
             EndGPUCopyPass(pass);
+            if (mips) GenerateMipmapsForGPUTexture(cmd, image.Handle);
             Submit(ref cmd, wait: true);
         }
         finally { if (cmd != 0) CancelGPUCommandBuffer(cmd); }

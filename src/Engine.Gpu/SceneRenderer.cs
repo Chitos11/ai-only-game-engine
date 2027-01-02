@@ -25,7 +25,7 @@ public sealed partial class FrameDevice
         scene = new SceneRenderer(this, color, draw);
     }
 
-    sealed class SceneRenderer : IScene, IRenderer3D
+    sealed partial class SceneRenderer : IScene, IRenderer3D
     {
         // Same float4 packing and row vectors as the desktop b0 and b1 buffers.
         [StructLayout(LayoutKind.Sequential)]
@@ -34,7 +34,7 @@ public sealed partial class FrameDevice
         [StructLayout(LayoutKind.Sequential)]
         readonly record struct ObjectData(Matrix4x4 Model, Vector4 BaseColor, Vector4 Material);
         readonly record struct Geometry(nint Vertices, nint Indices, uint Count);
-        readonly record struct Item(Geometry Mesh, ObjectData Data, bool Cull);
+        readonly record struct Item(Geometry Mesh, ObjectData Data, bool Cull, int Surface = -1);
 
         readonly FrameDevice owner;
         readonly nint gpu;
@@ -69,15 +69,23 @@ public sealed partial class FrameDevice
             catch { Dispose(); throw; }
         }
 
-        unsafe nint Pipeline(bool background, bool cull)
+        unsafe nint Pipeline(bool background, bool cull, bool pbr = false, bool mirrored = false)
         {
-            string shader = background ? "Sky" : "Surface";
+            string shader = background ? "Sky" : pbr ? "Pbr" : "Surface";
             nint vs = owner.Shader(false, shader, background ? 0u : 2u), ps = 0;
             try
             {
                 ps = owner.Shader(true, shader, background ? 1u : 2u);
-                var layout = new GPUVertexBufferDescription { Pitch = 12 };
-                var attribute = new GPUVertexAttribute { Format = GPUVertexElementFormat.Float3 };
+                var layout = new GPUVertexBufferDescription { Pitch = pbr ? (uint)sizeof(ModelVertex) : 12u };
+                GPUVertexAttribute* attributes = stackalloc GPUVertexAttribute[5];
+                attributes[0] = new() { Format = GPUVertexElementFormat.Float3 };
+                if (pbr)
+                {
+                    attributes[1] = new() { Location = 1, Format = GPUVertexElementFormat.Float3, Offset = 12 };
+                    attributes[2] = new() { Location = 2, Format = GPUVertexElementFormat.Float4, Offset = 24 };
+                    attributes[3] = new() { Location = 3, Format = GPUVertexElementFormat.Float2, Offset = 40 };
+                    attributes[4] = new() { Location = 4, Format = GPUVertexElementFormat.Float4, Offset = 48 };
+                }
                 var output = new GPUColorTargetDescription { Format = Format };
                 var info = new GPUGraphicsPipelineCreateInfo
                 {
@@ -85,12 +93,12 @@ public sealed partial class FrameDevice
                     VertexInputState = background ? default : new()
                     {
                         VertexBufferDescriptions = (nint)(&layout), NumVertexBuffers = 1,
-                        VertexAttributes = (nint)(&attribute), NumVertexAttributes = 1
+                        VertexAttributes = (nint)attributes, NumVertexAttributes = pbr ? 5u : 1u
                     },
                     RasterizerState = new()
                     {
                         CullMode = cull ? GPUCullMode.Back : GPUCullMode.None,
-                        FrontFace = GPUFrontFace.CounterClockwise, EnableDepthClip = true
+                        FrontFace = mirrored ? GPUFrontFace.Clockwise : GPUFrontFace.CounterClockwise, EnableDepthClip = true
                     },
                     DepthStencilState = new()
                     {
@@ -122,6 +130,7 @@ public sealed partial class FrameDevice
             frame = new(camera.ViewProjection(Width, Height), new(camera.Position, TimeSeconds),
                 new(Vector3.Normalize(new(-.6f, 1, .32f)), Ambient), Color(skyTop, 1), Color(skyBottom, FogDensity));
             items.Clear();
+            surfaces.Clear();
             started = true;
         }
 
@@ -195,10 +204,23 @@ public sealed partial class FrameDevice
                 DrawGPUPrimitives(pass, 3, 1, 0, 0);
                 PushGPUVertexUniformData(command, 0, constants, (uint)constants.Length);
                 nint active = 0, bound = 0;
+                GPUTextureSamplerBinding[]? last = null;
                 foreach (ref readonly var item in CollectionsMarshal.AsSpan(items))
                 {
-                    var pipeline = item.Cull ? back : both;
-                    if (active != pipeline) BindGPUGraphicsPipeline(pass, active = pipeline);
+                    var surface = item.Surface < 0 ? default : surfaces[item.Surface];
+                    var pipeline = item.Surface >= 0 ? surface.Pipeline : item.Cull ? back : both;
+                    if (active != pipeline)
+                    {
+                        BindGPUGraphicsPipeline(pass, active = pipeline);
+                        last = null;
+                    }
+                    if (item.Surface >= 0 && last != surface.Textures)
+                    {
+                        last = surface.Textures;
+                        owner.ReserveSamplers(last.Length);
+                        BindGPUFragmentSamplers(pass, 0, last, (uint)last.Length);
+                        owner.ModelSamplerBinds++;
+                    }
                     if (bound != item.Mesh.Vertices)
                     {
                         var v = new GPUBufferBinding { Buffer = bound = item.Mesh.Vertices };
@@ -207,7 +229,10 @@ public sealed partial class FrameDevice
                         BindGPUIndexBuffer(pass, in i, GPUIndexElementSize.IndexElementSize32Bit);
                     }
                     var data = item.Data;
-                    var bytes = MemoryMarshal.AsBytes(new ReadOnlySpan<ObjectData>(in data));
+                    var model = surface.Uniforms;
+                    var bytes = item.Surface < 0
+                        ? MemoryMarshal.AsBytes(new ReadOnlySpan<ObjectData>(in data))
+                        : MemoryMarshal.AsBytes(new ReadOnlySpan<ModelData>(in model));
                     PushGPUVertexUniformData(command, 1, bytes, (uint)bytes.Length);
                     PushGPUFragmentUniformData(command, 1, bytes, (uint)bytes.Length);
                     DrawGPUIndexedPrimitives(pass, item.Mesh.Count, 1, 0, 0, 0);
@@ -259,6 +284,7 @@ public sealed partial class FrameDevice
 
         public void Dispose()
         {
+            DisposeModels();
             foreach (var data in meshes.Values)
             {
                 ReleaseGPUBuffer(gpu, data.Vertices);

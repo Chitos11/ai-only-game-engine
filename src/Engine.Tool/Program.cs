@@ -93,6 +93,8 @@ internal static class Program
             {
                 CopyLibrary("Engine.Models");
                 CopyLibrary("SharpGLTF.Core");
+                CopyLibrary("StbImageSharp");
+                File.Copy(Path.Combine(Root, "LICENSE-StbImageSharp.txt"), Path.Combine(staging, "LICENSE-StbImageSharp.txt"));
                 File.Copy(Path.Combine(Root, "LICENSE-SharpGLTF.txt"), Path.Combine(staging, "LICENSE-SharpGLTF.txt"));
             }
             CopyLibrary("NVorbis");
@@ -192,7 +194,7 @@ internal static class Program
           <ItemGroup>
             <Reference Include="lib/*.dll" />
             <Reference Include="lib/windows/*.dll" Condition="'$(EngineHeadless)' != 'true'" />
-            <None Update="data/**/*;ENGINE-LICENSE.txt;THIRD-PARTY-NOTICES.txt;REPORTING.md;ACTION2D.md;ACTION2D-NOTICES.txt{{(template == "skyway" ? ";LICENSE-SharpGLTF.txt" : "")}}" CopyToOutputDirectory="PreserveNewest" />
+            <None Update="data/**/*;ENGINE-LICENSE.txt;THIRD-PARTY-NOTICES.txt;REPORTING.md;ACTION2D.md;ACTION2D-NOTICES.txt{{(template == "skyway" ? ";LICENSE-SharpGLTF.txt;LICENSE-StbImageSharp.txt" : "")}}" CopyToOutputDirectory="PreserveNewest" />
             <None Update="data/**/*.hlsl" Condition="'$(EngineHeadless)' == 'true'" CopyToOutputDirectory="Never" />
           </ItemGroup>
         {{RendererFiles}}</Project>

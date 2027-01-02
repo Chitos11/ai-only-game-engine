@@ -239,6 +239,8 @@ def local(projects, work):
     subprocess.run(["dotnet", "publish", "src/Engine.Tool", "-c", "Release", "-o", sdk, "-v:q"], check=True)
     from check_models import check_models
     check_models(sdk / "engine.dll", work / "Flags")
+    from check_pbr import check_pbr
+    check_pbr(binary(work / "Flags", "Flags"), work / "Flags/data", Path("artifacts/traces/gpu/pbr.rgba"))
     from check_languages import check_language_fonts
     check_language_fonts(sdk / "engine.dll", work / "market", Path("artifacts/fonts/DejaVuSansMono.ttf"))
     projects.mkdir(parents=True)

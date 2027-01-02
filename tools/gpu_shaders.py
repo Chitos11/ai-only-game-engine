@@ -11,8 +11,8 @@ SHADERS = ROOT / "src/Engine.Gpu/Shaders"
 
 
 def compile_all(dxc, out):
-    for shader in ("Frame", "Sky", "Surface"):
-        folder = SHADERS if shader == "Frame" else ROOT / "src/Engine.Direct3D11/Shaders"
+    for shader in ("Frame", "Sky", "Surface", "Pbr"):
+        folder = SHADERS if shader in ("Frame", "Pbr") else ROOT / "src/Engine.Direct3D11/Shaders"
         source = (folder / (shader + ".hlsl")).read_text(encoding="utf-8")
         (out / (shader + ".hlsl")).write_text(source, encoding="utf-8", newline="\n")
         for entry, profile, space in (("VSMain", "vs_6_0", 1), ("PSMain", "ps_6_0", 3)):

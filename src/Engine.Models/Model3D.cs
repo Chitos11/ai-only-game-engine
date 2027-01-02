@@ -8,32 +8,25 @@ public sealed record ModelNode(int Index, string? Name, int? Parent, Matrix4x4 W
 public sealed record ModelImage(string? Name, string MimeType, int Bytes);
 public sealed record ModelMaterial(string? Name, Vector4 BaseColor, float Metallic, float Roughness, Vector3 Emissive,
     string AlphaMode, float AlphaCutoff, bool DoubleSided, int? BaseColorImage, int? MetallicRoughnessImage,
-    int? NormalImage, int? OcclusionImage, int? EmissiveImage);
+    int? NormalImage, int? OcclusionImage, int? EmissiveImage)
+{
+    internal PbrMaterial Surface { get; init; } = PbrMaterial.Default;
+}
 
 public sealed class ModelPrimitive
 {
     public int Mesh { get; }
     public int Index { get; }
     public int? Material { get; }
-    public Mesh3D Geometry { get; }
-    public ImmutableArray<Vector3> Normals { get; }
-    public ImmutableArray<Vector2> UV0 { get; }
-    private readonly Lazy<Mesh3D> reversed;
+    public Mesh3D Geometry => Surface.Mesh;
+    public ImmutableArray<Vector3> Normals => Surface.Normals;
+    public ImmutableArray<Vector2> UV0 => Surface.UV0;
+    public ImmutableArray<Vector4> Tangents => Surface.Tangents;
+    public ImmutableArray<Vector4> Colors => Surface.Colors;
+    internal SurfaceGeometry Surface { get; }
 
-    internal ModelPrimitive(int mesh, int index, int? material, Mesh3D geometry,
-        ImmutableArray<Vector3> normals, ImmutableArray<Vector2> uv0)
-    {
-        (Mesh, Index, Material, Geometry, Normals, UV0) = (mesh, index, material, geometry, normals, uv0);
-        reversed = new(() =>
-        {
-            int[] indices = geometry.TriangleIndices.ToArray();
-            for (int i = 0; i < indices.Length; i += 3)
-                (indices[i], indices[i + 1]) = (indices[i + 1], indices[i]);
-            return new Mesh3D(geometry.Positions.ToArray(), indices);
-        });
-    }
-
-    internal Mesh3D Oriented(bool mirror) => mirror ? reversed.Value : Geometry;
+    internal ModelPrimitive(int mesh, int index, int? material, SurfaceGeometry surface) =>
+        (Mesh, Index, Material, Surface) = (mesh, index, material, surface);
 }
 
 /// <summary>Static default scene. Source indices are retained even when another scene owns a node.</summary>
@@ -76,8 +69,8 @@ public sealed class Model3D
 
 public static class ModelRendering
 {
-    /// <summary>Draw opaque base colours. Reuse the same mesh for every instance of a given winding.</summary>
-    public static void DrawModel(this IRenderer3D renderer, Model3D model, Matrix4x4 world, bool lit = false)
+    /// <summary>Render a static scene with optional sunlight and its registered materials.</summary>
+    public static void DrawModel(this IRenderer3D renderer, Model3D model, Matrix4x4 world, bool lit = true)
     {
         bool cull = renderer.CullBackFaces;
         try
@@ -85,20 +78,14 @@ public static class ModelRendering
             foreach (var (node, parts) in model.Instances)
             {
                 var transform = node.World * world;
-                bool mirror = transform.GetDeterminant() < 0;
                 foreach (var part in parts)
                 {
                     var material = part.Material is int index ? model.Materials[index] : null;
                     renderer.CullBackFaces = cull && material?.DoubleSided != true;
-                    var color = material?.BaseColor ?? Vector4.One;
-                    int rgb = Srgb(color.X) << 16 | Srgb(color.Y) << 8 | Srgb(color.Z);
-                    renderer.Draw(part.Oriented(mirror), transform, rgb, lit);
+                    renderer.DrawSurface(part.Surface, transform, material?.Surface ?? PbrMaterial.Default, lit);
                 }
             }
         }
         finally { renderer.CullBackFaces = cull; }
     }
-
-    private static int Srgb(float x) => (int)MathF.Round(255 * (x <= .0031308f
-        ? 12.92f * x : 1.055f * MathF.Pow(x, 1 / 2.4f) - .055f));
 }

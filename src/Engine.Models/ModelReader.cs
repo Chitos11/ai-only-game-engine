@@ -78,8 +78,9 @@ internal sealed class ModelReader
         var reader = ReadContext.Create(uri => resources.TryGetValue(uri, out var bytes)
             ? bytes : throw new InvalidDataException("Undeclared glTF resource."));
         reader.Validation = ValidationMode.Strict;
+        reader.ImageDecoder = ModelImages.CheckFormat;
         using var input = new MemoryStream(data, writable: false);
-        return ConvertScene(ext == ".glb" ? reader.ReadBinarySchema2(input) : reader.ReadTextSchema2(input));
+        return ConvertScene(ext == ".glb" ? reader.ReadBinarySchema2(input) : reader.ReadTextSchema2(input), root);
     }
 
     private static ReadOnlyMemory<byte> GlbJson(byte[] data)
@@ -142,7 +143,10 @@ internal sealed class ModelReader
         int scene = root.TryGetProperty("scene", out var selected) ? selected.GetInt32() : 0;
         if ((uint)scene >= scenes.Length) throw new InvalidDataException($"Scene[{scene}] missing. No triangles to draw.");
         var accessors = Items(root, "accessors").ToArray();
+        for (int i = 0; i < accessors.Length; ++i)
+            Check($"Accessor[{i}] count", accessors[i].GetProperty("count").GetInt64(), 3_000_000);
         var meshes = Items(root, "meshes").ToArray();
+        long[] vertices = new long[meshes.Length];
         long[] triangles = new long[meshes.Length];
         for (int m = 0; m < meshes.Length; m++)
         {
@@ -155,6 +159,9 @@ internal sealed class ModelReader
                     throw new InvalidDataException($"{at}: points and lines are unsupported. Export triangles.");
                 if (!part.TryGetProperty("attributes", out var attrs) || !attrs.TryGetProperty("POSITION", out var pos))
                     throw new InvalidDataException($"{at}: missing POSITION.");
+                int position = pos.GetInt32();
+                if ((uint)position >= accessors.Length) throw new InvalidDataException($"{at}: missing Accessor[{position}].");
+                vertices[m] += accessors[position].GetProperty("count").GetInt32();
                 int a = part.TryGetProperty("indices", out var indices) ? indices.GetInt32() : pos.GetInt32();
                 if ((uint)a >= accessors.Length) throw new InvalidDataException($"{at}: missing Accessor[{a}].");
                 if (!accessors[a].TryGetProperty("count", out var length) || !length.TryGetInt32(out var size))
@@ -162,13 +169,12 @@ internal sealed class ModelReader
                 if (size < 3 || mode == 4 && size % 3 != 0)
                     throw new InvalidDataException($"{at}: Accessor[{a}] has an invalid triangle count ({size} entries).");
                 triangles[m] += mode == 4 ? size / 3 : size - 2;
-                if (attrs.EnumerateObject().Any(pair => pair.Name.StartsWith("COLOR_", StringComparison.Ordinal)))
-                    notes.Add("Vertex colors are ignored.");
                 if (part.TryGetProperty("targets", out _)) notes.Add("Morph targets are ignored. Showing the base pose.");
             }
         }
 
-        long total = 0;
+        long total = 0, loadedVertices = 0;
+        HashSet<int> used = [];
         Stack<int> chain = new();
         HashSet<int> visited = [];
         foreach (var node in Items(scenes[scene], "nodes")) chain.Push(node.GetInt32());
@@ -180,28 +186,30 @@ internal sealed class ModelReader
                 int m = mesh.GetInt32();
                 if ((uint)m >= meshes.Length) throw new InvalidDataException($"Node[{n}] refers to missing Mesh[{m}].");
                 total += triangles[m];
+                if (used.Add(m)) loadedVertices += vertices[m];
             }
             foreach (var child in Items(nodes[n], "children")) chain.Push(child.GetInt32());
         }
         Check("Scene triangles", total, 1_000_000);
+        Check("Primitive vertices", loadedVertices, 3_000_000);
         if (total == 0) throw new InvalidDataException($"Scene[{scene}] has no drawable triangles.");
     }
 
 
-    private Model3D ConvertScene(ModelRoot root)
+    private Model3D ConvertScene(ModelRoot root, JsonElement source)
     {
         if (root.LogicalSkins.Count != 0) notes.Add("Skins are ignored. Showing the base pose.");
         if (root.LogicalAnimations.Count != 0) notes.Add("Animations are ignored. Showing the base pose.");
         if (root.LogicalCameras.Count != 0) notes.Add("Cameras are ignored.");
         if (root.LogicalPunctualLights.Count != 0) notes.Add("Lights are ignored.");
-        if (root.LogicalTextures.Count != 0) notes.Add("Textures are ignored. Showing base colors only.");
+        var pixels = ModelImages.Decode(root.LogicalImages, Items(source, "images").ToArray());
 
         var nodes = new List<ModelNode>();
         var parts = new List<ModelPrimitive>();
         HashSet<int> loaded = [];
         foreach (var node in (root.DefaultScene ?? root.LogicalScenes[0]).VisualChildren)
             Visit(node, null, Matrix4x4.Identity);
-        var materials = root.LogicalMaterials.Select(MaterialInfo).ToArray();
+        var materials = root.LogicalMaterials.Select(m => MaterialInfo(m, source.GetProperty("materials")[m.LogicalIndex], pixels)).ToArray();
         var images = root.LogicalImages.Select(i => new ModelImage(i.Name, i.Content.MimeType, i.Content.Content.Length));
         return new([.. nodes.OrderBy(n => n.Index)], [.. parts.OrderBy(p => p.Mesh)], [.. materials], [.. images], [.. notes]);
 
@@ -223,27 +231,62 @@ internal sealed class ModelReader
                     }
                     var normal = part.GetVertexAccessor("NORMAL");
                     var uv = part.GetVertexAccessor("TEXCOORD_0");
+                    var tangent = part.GetVertexAccessor("TANGENT");
+                    var color = part.GetVertexAccessor("COLOR_0");
                     if (indices.Count == 0)
                         throw new InvalidDataException($"Mesh[{mesh.LogicalIndex}].Primitive[{part.LogicalIndex}] has no triangles.");
                     parts.Add(new(mesh.LogicalIndex, part.LogicalIndex, part.Material?.LogicalIndex,
-                        new Mesh3D(positions, indices.ToArray()),
-                        normal == null ? [] : [.. normal.AsVector3Array()], uv == null ? [] : [.. uv.AsVector2Array()]));
+                        new SurfaceGeometry(new Mesh3D(positions, indices.ToArray()),
+                            normal == null ? [] : [.. normal.AsVector3Array()], uv == null ? [] : [.. uv.AsVector2Array()],
+                            tangent == null ? [] : [.. tangent.AsVector4Array()], color == null ? [] : [.. color.AsColorArray(1)])));
                 }
             }
             foreach (var child in node.VisualChildren) Visit(child, node.LogicalIndex, world);
         }
     }
 
-    private ModelMaterial MaterialInfo(Material material)
+    private ModelMaterial MaterialInfo(Material material, JsonElement source, SurfaceImage[] pixels)
     {
         var pbr = material.FindChannel("MetallicRoughness");
         var emissive = material.FindChannel("Emissive")?.Color ?? Vector4.Zero;
-        if (material.Alpha != AlphaMode.OPAQUE) notes.Add($"{material.Alpha} materials are drawn opaque.");
-        return new(material.Name, material.FindChannel("BaseColor")?.Color ?? Vector4.One,
+        if (material.Alpha == AlphaMode.BLEND) notes.Add($"{material.Alpha} materials are drawn opaque.");
+        var info = new ModelMaterial(material.Name, material.FindChannel("BaseColor")?.Color ?? Vector4.One,
             pbr?.GetFactor("MetallicFactor") ?? 1, pbr?.GetFactor("RoughnessFactor") ?? 1,
             new(emissive.X, emissive.Y, emissive.Z), material.Alpha.ToString(), material.AlphaCutoff, material.DoubleSided,
             Image("BaseColor"), Image("MetallicRoughness"), Image("Normal"), Image("Occlusion"), Image("Emissive"));
 
+        return info with
+        {
+            Surface = new(info.BaseColor, info.Metallic, info.Roughness, info.Emissive,
+                material.Alpha == AlphaMode.MASK ? info.AlphaCutoff : -1, info.DoubleSided,
+                Factor("normalTexture", "scale"), Factor("occlusionTexture", "strength"),
+                Map("BaseColor"), Map("MetallicRoughness"), Map("Normal"), Map("Occlusion"), Map("Emissive"))
+        };
+
         int? Image(string channel) => material.FindChannel(channel)?.Texture?.PrimaryImage?.LogicalIndex;
+        float Factor(string key, string property) =>
+            source.TryGetProperty(key, out var map) && map.TryGetProperty(property, out var x) ? x.GetSingle() : 1;
+
+        SurfaceMap? Map(string channel)
+        {
+            if (Image(channel) is not int index) return null;
+            var slot = material.FindChannel(channel)!.Value;
+            if (slot.TextureCoordinate != 0)
+            {
+                notes.Add($"Material[{material.LogicalIndex}] {channel} texture uses TEXCOORD_{slot.TextureCoordinate}. Only UV0 is supported.");
+                return null;
+            }
+            var s = slot.TextureSampler;
+            if (s == null) return new(pixels[index], default);
+            // glTF sampler constants. Omitted filters default to linear with trilinear minification.
+            int min = (int)s.MinFilter;
+            return new(pixels[index], new(Wrap(s.WrapS), Wrap(s.WrapT), min is 9728 or 9984 or 9986,
+                (int)s.MagFilter == 9728, min is 9728 or 9729, min is 9984 or 9985));
+        }
+
+        static Wrap3D Wrap(TextureWrapMode mode) => (int)mode switch
+        {
+            33071 => Wrap3D.Clamp, 33648 => Wrap3D.MirroredRepeat, _ => Wrap3D.Repeat
+        };
     }
 }

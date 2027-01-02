@@ -32,6 +32,12 @@ static void FirstVolumeChange()
     Check(samples[0] is > 0 and < .375f && samples[^1] == 0, "Missing volume change");
 }
 
+if (args is ["pbr", var pbrDirectory])
+{
+    PbrProbe.Run(pbrDirectory);
+    return;
+}
+
 if (args is ["workers"])
 {
     WorkerProbe.Run();

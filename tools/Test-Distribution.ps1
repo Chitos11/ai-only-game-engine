@@ -21,7 +21,7 @@ foreach ($part in 'SDK', 'Games/Relay', 'Games/Sunpost', 'Games/Skyway') {
 }
 foreach ($part in 'SDK', 'Games/Relay', 'Games/Sunpost', 'Games/Skyway') {
     $models = $part -in 'SDK', 'Games/Skyway'
-    foreach ($file in 'Engine.Models.dll', 'SharpGLTF.Core.dll', 'LICENSE-SharpGLTF.txt') {
+    foreach ($file in 'Engine.Models.dll', 'SharpGLTF.Core.dll', 'LICENSE-SharpGLTF.txt', 'StbImageSharp.dll', 'LICENSE-StbImageSharp.txt') {
         if ((Test-Path -LiteralPath (Join-Path $folder "$part/$file") -PathType Leaf) -ne $models) {
             throw "Unexpected model library or notice inventory in $part for $file"
         }

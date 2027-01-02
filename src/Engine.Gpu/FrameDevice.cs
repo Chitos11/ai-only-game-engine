@@ -118,7 +118,7 @@ public sealed partial class FrameDevice : IDisposable
         {
             Stage = fragment ? GPUShaderStage.Fragment : GPUShaderStage.Vertex,
             Format = spirv ? GPUShaderFormat.SPIRV : GPUShaderFormat.DXIL,
-            NumSamplers = fragment && prefix == "" ? (uint)Batch.Capacity : 0,
+            NumSamplers = !fragment ? 0u : prefix switch { "" => Batch.Capacity, "Pbr" => 5u, _ => 0u },
             NumStorageBuffers = fragment && prefix == "" ? 1u : 0,
             NumUniformBuffers = uniforms
         };
@@ -320,6 +320,8 @@ public sealed partial class FrameDevice : IDisposable
     FramePixels? RenderPrepared(int w, int h, ref nint cmd, nint swap, bool capture)
     {
         Resize(w, h);
+        samplerSlots = 0;
+        ModelSamplerBinds = 0;
         LastDrawCalls = batch.Batches.Length + (scene?.Render(cmd) ?? 0);
         Stage();
         if (!batch.Vertices.IsEmpty) CopyBuffers(cmd);
@@ -350,6 +352,16 @@ public sealed partial class FrameDevice : IDisposable
         return fonts.Result(w, h, pixels, batch.Batches.Length);
     }
 
+    // SDL D3D12 rolls both descriptor heaps over together, discarding the unused tail.
+    // Count full material sets first, then the four samplers in each 2D batch.
+    int samplerSlots;
+    bool ReserveSamplers(int count)
+    {
+        bool rollover = samplerSlots + count > 2048;
+        samplerSlots = rollover ? count : samplerSlots + count;
+        return rollover;
+    }
+
     void Draw(nint cmd)
     {
         var targetInfo = new GPUColorTargetInfo
@@ -365,14 +377,13 @@ public sealed partial class FrameDevice : IDisposable
             // SDL D3D12 replaces both descriptor heaps when its 2048 samplers run out.
             // Rebinding the pipeline marks the command stream dirty even though its
             // buffer handle is unchanged. SDL writes samplers first, then the stream
-            // into the new heap. 3D uses no samplers and the swapchain blit comes last.
-            const int batchesPerHeap = 2048 / Batch.Capacity;
+            // into the new heap. A scene may already have populated this heap.
             var binding = new GPUBufferBinding { Buffer = vertices };
             Span<GPUTextureSamplerBinding> samplers = stackalloc GPUTextureSamplerBinding[Batch.Capacity];
             var runs = batch.Batches;
             for (int index = 0; index < runs.Length; ++index)
             {
-                if (index % batchesPerHeap == 0)
+                if (ReserveSamplers(Batch.Capacity) || index == 0)
                 {
                     BindGPUGraphicsPipeline(pass, pipeline);
                     Last2DPipelineBinds++;
